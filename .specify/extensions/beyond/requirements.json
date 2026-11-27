@@ -1,0 +1,150 @@
+{
+  "tools": ["claude-code", "codex", "antigravity", "cursor"],
+  "skillRoots": {
+    "claude-code": [".claude/skills", "~/.claude/skills", "~/.claude/plugins"],
+    "codex": [
+      ".agents/skills",
+      ".codex/skills",
+      "~/.agents/skills",
+      "~/.codex/skills",
+      "~/.codex/plugins"
+    ],
+    "antigravity": [
+      ".agents/skills",
+      ".agent/skills",
+      "~/.gemini/config/skills",
+      "~/.gemini/antigravity/skills"
+    ],
+    "cursor": [
+      ".agents/skills",
+      ".cursor/skills",
+      ".claude/skills",
+      "~/.agents/skills",
+      "~/.cursor/skills"
+    ]
+  },
+  "mcpConfigs": {
+    "claude-code": ["json:.mcp.json", "json:~/.claude.json"],
+    "codex": ["toml:.codex/config.toml", "toml:~/.codex/config.toml"],
+    "antigravity": [
+      "json:~/.gemini/antigravity/mcp_config.json",
+      "json:~/.gemini/settings.json",
+      "json:.gemini/settings.json"
+    ],
+    "cursor": ["json:.cursor/mcp.json", "json:~/.cursor/mcp.json"]
+  },
+  "binaries": [
+    {
+      "name": "git",
+      "install": "https://git-scm.com/downloads"
+    },
+    {
+      "name": "pwsh",
+      "platforms": ["win32"],
+      "install": "winget install Microsoft.PowerShell (or use WSL)"
+    }
+  ],
+  "skills": [
+    {
+      "name": "impeccable",
+      "install": "npx impeccable install (choose this project), then enable and approve its hooks in your tool",
+      "when": "design"
+    },
+    {
+      "name": "ponytail",
+      "tools": ["claude-code", "codex"],
+      "install": "Claude Code: /plugin install ponytail@ponytail. Codex: codex plugin add ponytail@ponytail. Then approve its hooks in /hooks."
+    },
+    {
+      "name": "security-audit",
+      "optional": true,
+      "install": "npx skills add cloudflare/security-audit-skill --skill security-audit -a codex -y  (lands in .agents/skills and skills-lock.json; commit both)",
+      "pin": true,
+      "add": ["cloudflare/security-audit-skill"]
+    }
+  ],
+  "rulesFallback": [
+    {
+      "name": "ponytail rules",
+      "tools": ["cursor", "antigravity"],
+      "paths": [
+        ".cursor/rules/ponytail.md",
+        ".cursor/rules/ponytail.mdc",
+        ".agents/rules/ponytail.md"
+      ],
+      "install": "No plugin for this tool: add Ponytail's rules file from github.com/DietrichGebert/ponytail (no hooks, so the ruleset is not re-injected every turn)"
+    }
+  ],
+  "designSources": {
+    "figma": {
+      "mcp": ["figma", "figma-desktop"],
+      "install": "Claude Code: claude mcp add --transport http figma https://mcp.figma.com/mcp. Other tools: add https://mcp.figma.com/mcp (only clients in Figma's MCP catalog can connect)."
+    },
+    "pencil": {
+      "mcp": ["pencil"],
+      "install": "Install Pencil (pencil.dev) and keep it open; its local MCP server registers itself. Support outside Claude Code, Codex and Cursor is unverified."
+    },
+    "openpencil": {
+      "mcp": ["open-pencil"],
+      "install": "Install OpenPencil (openpencil.dev) and its MCP server (bun add -g @open-pencil/mcp), register it as open-pencil (command openpencil-mcp) and keep the app open with the .fig loaded."
+    },
+    "none": {
+      "mcp": [],
+      "install": ""
+    }
+  },
+  "optionalMcp": [
+    {
+      "name": "tracker MCP",
+      "mcp": ["jira", "atlassian", "linear", "clickup"],
+      "install": "Connect the team tracker MCP (Jira, Linear or ClickUp)."
+    },
+    {
+      "name": "context7 MCP",
+      "mcp": ["context7"],
+      "install": "https://github.com/upstash/context7#installation (used by plan for library unknowns)"
+    },
+    {
+      "name": "playwright MCP",
+      "mcp": ["playwright"],
+      "install": "https://github.com/microsoft/playwright-mcp (UI projects: screenshots in verify)"
+    }
+  ],
+  "specKitExtensions": ["bug", "beyond"],
+  "devDependencies": [
+    {
+      "name": "@google/design.md",
+      "when": "design"
+    },
+    {
+      "name": "@playwright/test",
+      "when": "ui",
+      "install": "npm init playwright@latest (or the pnpm/yarn equivalent), then run speckit.beyond.setup step 8"
+    },
+    {
+      "name": "@axe-core/playwright",
+      "when": "ui",
+      "install": "npm i -D @axe-core/playwright (accessibility checks in screen tests)"
+    }
+  ],
+  "agentsMdMaxLines": 150,
+  "overrideAlertThreshold": 3,
+  "uiDependencies": [
+    "react",
+    "react-dom",
+    "vue",
+    "svelte",
+    "@sveltejs/kit",
+    "@angular/core",
+    "next",
+    "nuxt",
+    "solid-js",
+    "preact",
+    "astro",
+    "@remix-run/react",
+    "@builder.io/qwik",
+    "lit",
+    "react-native",
+    "expo"
+  ]
+}

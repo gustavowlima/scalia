@@ -1,0 +1,86 @@
+installed:
+- beyond
+- bug
+settings:
+  auto_execute_hooks: true
+hooks:
+  before_specify:
+  - extension: beyond
+    command: speckit.beyond.spec-rules
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.spec-rules?
+    description: Spec rules
+    condition: null
+  before_plan:
+  - extension: beyond
+    command: speckit.beyond.plan-rules
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.plan-rules?
+    description: Spec gate and lean plan rules
+    condition: null
+  after_tasks:
+  - extension: beyond
+    command: speckit.beyond.confirm
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.confirm?
+    description: Approval gate before implementation
+    condition: null
+  before_bug_fix:
+  - extension: beyond
+    command: speckit.beyond.regression-test
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.regression-test?
+    description: Failing test first
+    condition: null
+  after_bug_fix:
+  - extension: beyond
+    command: speckit.beyond.ui-check
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.ui-check?
+    description: Screen validation when the fix touched UI
+    condition: null
+  after_bug_test:
+  - extension: beyond
+    command: speckit.beyond.learn
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.learn?
+    description: Lesson or check from the bug
+    condition: null
+  before_implement:
+  - extension: beyond
+    command: speckit.beyond.acceptance
+    enabled: true
+    optional: false
+    priority: 10
+    prompt: Execute speckit.beyond.acceptance?
+    description: Acceptance tests first for endpoints, commands and libraries
+    condition: null
+  after_implement:
+  - extension: beyond
+    command: speckit.beyond.acceptance
+    enabled: true
+    optional: false
+    priority: 1
+    prompt: Execute speckit.beyond.acceptance?
+    description: Screen acceptance tests and full feature run
+    condition: null
+  - extension: beyond
+    command: speckit.beyond.verify
+    enabled: true
+    optional: false
+    priority: 2
+    prompt: Execute speckit.beyond.verify?
+    description: Behavior, interface and design verification
+    condition: null

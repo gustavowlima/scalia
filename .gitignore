@@ -1,0 +1,12 @@
+# beyond ai
+.specify/extensions/.cache/
+.specify/extensions/*/.specify-dev/
+
+# scalia
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store

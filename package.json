@@ -1,0 +1,30 @@
+{
+  "name": "scalia",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check --write .",
+    "ci:biome": "biome ci .",
+    "typecheck": "tsc -p packages/contracts && tsc -p packages/domain && tsc -p packages/edge && tsc -p packages/testkit && tsc -p apps/api && tsc -p apps/agent && tsc -p apps/cli",
+    "test": "bun test --pass-with-no-tests"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/bun": "1.4.5",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "1.0.0-rc.6",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "4.1.7",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.1.7",
+    "pg": "8.23.1"
+  }
+}

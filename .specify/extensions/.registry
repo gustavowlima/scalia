@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "bug": {
+      "version": "1.0.1",
+      "source": "local",
+      "manifest_hash": "sha256:0f8ca9b828f8855be72a17cdef1f355fba81d7173b16f349d500d2ab367384fb",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.bug.assess",
+          "speckit.bug.fix",
+          "speckit.bug.test"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-11-27T14:59:00.431525+00:00"
+    },
+    "beyond": {
+      "version": "0.7.0",
+      "source": "local",
+      "manifest_hash": "sha256:78cfcc4998fa393e206a70de5dccaf25ce3dc2599a14ea65cc27d821bdb976d9",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "claude": [
+          "speckit.beyond.setup",
+          "speckit.beyond.spec-rules",
+          "speckit.beyond.plan-rules",
+          "speckit.beyond.confirm",
+          "speckit.beyond.regression-test",
+          "speckit.beyond.acceptance",
+          "speckit.beyond.verify",
+          "speckit.beyond.ui-check",
+          "speckit.beyond.learn"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-11-27T14:59:02.541432+00:00"
+    }
+  }
+}

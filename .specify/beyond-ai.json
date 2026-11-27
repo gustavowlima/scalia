@@ -1,0 +1,5 @@
+{
+  "cliVersion": "0.1.19",
+  "specKit": "v1.2.2",
+  "tools": ["claude-code"]
+}

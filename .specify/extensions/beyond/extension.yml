@@ -1,0 +1,95 @@
+schema_version: "1.0"
+
+extension:
+  id: beyond
+  name: Beyond
+  version: 0.7.0
+  description: Approval gate, regression-first bugs, acceptance tests per requirement and verification for any project type
+  author: BeyondTheBytes
+  repository: https://github.com/BeyondTheBytes/Beyond-cli
+  license: Proprietary
+
+requires:
+  speckit_version: ">=1.2.0" # tested with v1.2.2
+  tools:
+    - name: git
+      required: true
+
+provides:
+  commands:
+    - name: speckit.beyond.setup
+      file: commands/setup.md
+      description: One-time project setup (requirements, stack, design source when there is a UI, constitution); manual only
+    - name: speckit.beyond.spec-rules
+      file: commands/spec-rules.md
+      description: Rules for the spec about to be written (requirement wording, approval, extra sections)
+    - name: speckit.beyond.plan-rules
+      file: commands/plan-rules.md
+      description: Spec gate and lean planning rules for the plan about to be written
+    - name: speckit.beyond.confirm
+      file: commands/confirm.md
+      description: Show a short scope summary after tasks and wait for the developer's approval
+    - name: speckit.beyond.regression-test
+      file: commands/regression-test.md
+      description: Write a failing test that reproduces the bug before any fix
+    - name: speckit.beyond.acceptance
+      file: commands/acceptance.md
+      description: One acceptance test per requirement at the interface the feature exposes; test-first where possible
+    - name: speckit.beyond.verify
+      file: commands/verify.md
+      description: Verify behavior, interfaces and (for UI) design fidelity and accessibility of the implemented feature
+    - name: speckit.beyond.ui-check
+      file: commands/ui-check.md
+      description: Validate changed screens (visual baselines, design frame, accessibility, UI quality)
+    - name: speckit.beyond.learn
+      file: commands/learn.md
+      description: After a verified bug fix, turn the cause into a project lesson or a proposed check
+  templates:
+    - name: agents-blocks
+      file: templates/agents-blocks.md
+      description: Managed AGENTS.md blocks (workflow rules, design source)
+    - name: constitution-principles
+      file: templates/constitution-principles.md
+      description: Base principles fed to speckit.constitution
+    - name: seed-spec
+      file: templates/seed.spec.ts
+      description: Playwright seed test (UI projects)
+
+hooks:
+  before_specify:
+    command: speckit.beyond.spec-rules
+    optional: false
+    description: Spec rules
+  before_plan:
+    command: speckit.beyond.plan-rules
+    optional: false
+    description: Spec gate and lean plan rules
+  after_tasks:
+    command: speckit.beyond.confirm
+    optional: false
+    description: Approval gate before implementation
+  before_bug_fix:
+    command: speckit.beyond.regression-test
+    optional: false
+    description: Failing test first
+  after_bug_fix:
+    command: speckit.beyond.ui-check
+    optional: false
+    description: Screen validation when the fix touched UI
+  after_bug_test:
+    command: speckit.beyond.learn
+    optional: false
+    description: Lesson or check from the bug
+  before_implement:
+    command: speckit.beyond.acceptance
+    optional: false
+    description: Acceptance tests first for endpoints, commands and libraries
+  after_implement:
+    - command: speckit.beyond.acceptance
+      optional: false
+      priority: 1
+      description: Screen acceptance tests and full feature run
+    - command: speckit.beyond.verify
+      optional: false
+      priority: 2
+      description: Behavior, interface and design verification

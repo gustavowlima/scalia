@@ -1,0 +1,1 @@
+../../../.specify/extensions/beyond/.specify-dev/agent-commands/claude/speckit-beyond-regression-test/SKILL.md
