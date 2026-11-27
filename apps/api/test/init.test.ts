@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { type PlanInput, planInit } from "@/init/plan";
+import { combineKek, InitError, splitKek } from "@/init/shamir";
+
+const kekOf = (length = 32): Uint8Array =>
+  crypto.getRandomValues(new Uint8Array(new ArrayBuffer(length)));
+
+const pick = (shares: readonly Uint8Array[], i: number): Uint8Array => {
+  const share = shares[i];
+  if (share === undefined) throw new Error(`test setup: no share at ${i}`);
+  return share;
+};
+
+// Returns the refusal code, or fails the test when the call does not refuse.
+const refusal = async (run: () => unknown): Promise<string> => {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof InitError) return error.code;
+    throw error;
+  }
+  throw new Error("expected a refusal, the call succeeded");
+};
+
+const validPlan: PlanInput = {
+  organization: "Acme",
+  adminEmail: "ana@example.com",
+  rootCaCommonName: "Scalia Root CA",
+  shareHolders: ["Ana", "Bruno", "Carla"],
+  threshold: 2,
+};
+
+// Walks every leaf of the plan and reports any typed-array value (key bytes).
+const containsBytes = (value: unknown): boolean => {
+  if (value instanceof Uint8Array) return true;
+  if (Array.isArray(value)) return value.some(containsBytes);
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).some(containsBytes);
+  }
+  return false;
+};
+
+describe("splitKek and combineKek", () => {
+  test("any threshold-sized subset rebuilds the same KEK", async () => {
+    const kek = kekOf();
+    const shares = await splitKek(kek, { threshold: 3, shares: 5 });
+    expect(shares).toHaveLength(5);
+
+    const subsets = [
+      [0, 1, 2],
+      [4, 2, 0],
+      [1, 3, 4],
+    ];
+    for (const subset of subsets) {
+      const rebuilt = await combineKek(subset.map((i) => pick(shares, i)));
+      expect(rebuilt.toBase64()).toBe(kek.toBase64());
+    }
+  });
+
+  test("combining fewer shares than the threshold is refused", async () => {
+    const shares = await splitKek(kekOf(), { threshold: 3, shares: 5 });
+    const code = await refusal(() => combineKek([pick(shares, 0), pick(shares, 1)]));
+    expect(code).toBe("TOO_FEW_SHARES");
+  });
+
+  test("a duplicate share index is refused", async () => {
+    const shares = await splitKek(kekOf(), { threshold: 2, shares: 3 });
+    const first = pick(shares, 0);
+    const code = await refusal(() => combineKek([first, first]));
+    expect(code).toBe("DUPLICATE_INDEX");
+  });
+
+  test("a 31-byte KEK is refused", async () => {
+    const code = await refusal(() => splitKek(kekOf(31), { threshold: 2, shares: 3 }));
+    expect(code).toBe("KEK_LENGTH");
+  });
+
+  test("threshold below 2 and shares below threshold are refused", async () => {
+    const kek = kekOf();
+    expect(await refusal(() => splitKek(kek, { threshold: 1, shares: 3 }))).toBe(
+      "THRESHOLD_TOO_LOW",
+    );
+    expect(await refusal(() => splitKek(kek, { threshold: 3, shares: 2 }))).toBe(
+      "SHARES_OUT_OF_RANGE",
+    );
+  });
+});
+
+describe("planInit", () => {
+  test("lists the steps in order, ending with one print step per holder", () => {
+    const plan = planInit(validPlan);
+    expect(plan.threshold).toBe(2);
+    expect(plan.shares).toBe(3);
+    expect(plan.steps.map((step) => step.kind)).toEqual([
+      "generate-root-ca-key",
+      "create-root-certificate",
+      "generate-kek",
+      "split-kek",
+      "seal-kek-tpm",
+      "create-first-admin",
+      "print-share",
+      "print-share",
+      "print-share",
+    ]);
+    expect(
+      plan.steps.slice(6).map((step) => (step.kind === "print-share" ? step.holder : "")),
+    ).toEqual(["Ana", "Bruno", "Carla"]);
+  });
+
+  test("the plan holds no key bytes", () => {
+    expect(containsBytes(planInit(validPlan))).toBe(false);
+  });
+
+  test("duplicate share holders are refused, ignoring case and spaces", async () => {
+    const code = await refusal(() => planInit({ ...validPlan, shareHolders: ["Ana", " ana "] }));
+    expect(code).toBe("DUPLICATE_HOLDER");
+  });
+
+  test("threshold 1 is refused", async () => {
+    expect(await refusal(() => planInit({ ...validPlan, threshold: 1 }))).toBe("THRESHOLD_TOO_LOW");
+  });
+
+  test("fewer holders than the threshold is refused", async () => {
+    expect(
+      await refusal(() => planInit({ ...validPlan, shareHolders: ["Ana"], threshold: 2 })),
+    ).toBe("HOLDERS_BELOW_THRESHOLD");
+  });
+
+  test("an invalid admin email is refused", async () => {
+    expect(await refusal(() => planInit({ ...validPlan, adminEmail: "ana at example" }))).toBe(
+      "INVALID_ADMIN_EMAIL",
+    );
+  });
+});
