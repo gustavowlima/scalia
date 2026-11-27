@@ -1,0 +1,115 @@
+// Boot recovery (T060, FR-064, RNF-14). Runs before the agent contacts the panel: the saved desired state
+// and the sealed secrets come from local disk, so the replicas come back while the panel is unreachable.
+// Each step is reported. A failed step does not stop the other independent step (secrets vs convergence).
+
+import type { Action } from "@/reconcile/converge";
+import { converge, planConverge } from "@/reconcile/converge";
+import type { DesiredStateStore, StoreRefusal } from "@/reconcile/store";
+import type { Executor, Refusal, Replica, Result } from "@/reconcile/types";
+import { fail, message } from "@/reconcile/types";
+
+// Unseals the saved secrets to their runtime location. Throws when a secret cannot be read.
+export type SealedSecrets = { readonly apply: () => Promise<void> };
+
+export type BootStep = {
+  readonly name: string;
+  readonly status: "applied" | "failed" | "not-attempted";
+  readonly cause?: string;
+  readonly fix?: string;
+};
+
+export type BootReport =
+  | { readonly kind: "no-saved-state" }
+  | {
+      readonly kind: "applied";
+      readonly version: number;
+      readonly steps: ReadonlyArray<BootStep>;
+    };
+
+export type BootRefusal = Refusal<"stale">;
+
+const stepName = (action: Action): string =>
+  `${action.kind} ${action.replica.id}@${action.replica.image}`;
+
+const stepOf = (action: Action, status: BootStep["status"]): BootStep => ({
+  name: stepName(action),
+  status,
+});
+
+const applySecrets = async (sealed: SealedSecrets): Promise<BootStep> => {
+  try {
+    await sealed.apply();
+    return { name: "sealed-secrets", status: "applied" };
+  } catch (error) {
+    return {
+      name: "sealed-secrets",
+      status: "failed",
+      cause: message(error),
+      fix: "check the sealed secrets are readable by the agent; replicas that need them fail until fixed",
+    };
+  }
+};
+
+// Converge reports the first failure and stops. That is deliberate: a stop must not run after a failed
+// start, or the copy it replaces is removed before its replacement runs. The rest of the plan is
+// reported as not-attempted.
+const convergeSteps = async (
+  replicas: ReadonlyArray<Replica>,
+  executor: Executor,
+): Promise<ReadonlyArray<BootStep>> => {
+  let actual: ReadonlyArray<Replica>;
+  try {
+    actual = await executor.list();
+  } catch (error) {
+    return [
+      {
+        name: "list-running",
+        status: "failed",
+        cause: message(error),
+        fix: "check the runtime is reachable; boot recovery retries on the next start",
+      },
+    ];
+  }
+  const plan = planConverge(replicas, actual);
+  const result = await converge(replicas, actual, executor);
+  if (result.ok) return plan.map((action) => stepOf(action, "applied"));
+  const done = result.error.done.length;
+  const applied = plan.slice(0, done).map((action) => stepOf(action, "applied"));
+  const pending = plan
+    .slice(done)
+    .map(
+      (action, index): BootStep =>
+        index === 0
+          ? { ...stepOf(action, "failed"), cause: result.error.cause, fix: result.error.fix }
+          : stepOf(action, "not-attempted"),
+    );
+  return [...applied, ...pending];
+};
+
+// Applies the saved state. Nothing runs when no state is saved, or when the saved version is older than
+// the last applied one (a replayed or rolled-back file). lastAppliedVersion comes from the caller; 0 on a first boot.
+export const bootRecovery = async (
+  store: DesiredStateStore,
+  executor: Executor,
+  sealedSecrets: SealedSecrets,
+  lastAppliedVersion: number,
+): Promise<Result<BootReport, StoreRefusal | BootRefusal>> => {
+  const loaded = await store.load();
+  if (!loaded.ok) {
+    if (loaded.error.kind === "no-state") return { ok: true, value: { kind: "no-saved-state" } };
+    return loaded;
+  }
+  const desired = loaded.value;
+  if (desired.version < lastAppliedVersion)
+    return fail(
+      "stale",
+      `saved state version ${desired.version} is older than the last applied version ${lastAppliedVersion}`,
+      "keep the newer applied state; restore the saved state only from a version at or above the last applied one",
+    );
+  const secrets = await applySecrets(sealedSecrets);
+  const replicas = await convergeSteps(desired.replicas, executor);
+  return {
+    ok: true,
+    value: { kind: "applied", version: desired.version, steps: [secrets, ...replicas] },
+  };
+};

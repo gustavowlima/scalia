@@ -1,0 +1,11 @@
+{
+  "name": "@scalia/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@scalia/domain": "workspace:*",
+    "effect": "4.1.7"
+  }
+}
