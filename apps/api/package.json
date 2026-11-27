@@ -1,0 +1,18 @@
+{
+  "name": "@scalia/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@better-auth/api-key": "1.7.28",
+    "@effect/platform-bun": "4.1.7",
+    "@peculiar/x509": "3.1.0",
+    "@scalia/contracts": "workspace:*",
+    "@scalia/domain": "workspace:*",
+    "@scalia/testkit": "workspace:*",
+    "better-auth": "1.7.28",
+    "evlog": "2.37.1",
+    "reflect-metadata": "0.2.2"
+  }
+}

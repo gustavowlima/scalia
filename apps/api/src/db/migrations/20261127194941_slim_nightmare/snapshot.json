@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "427f81cc-cce4-4d91-ba2b-381619f67c1f",
+  "prevIds": [
+    "e76b4602-20c9-48e4-90a9-accb7d8149f7"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "service",
+        "cpu_millicores"
+      ],
+      "writes": [
+        "s|col|public.service.cpu_millicores",
+        "n|col|public.service.cpu_millicores",
+        "e|col|public.service.cpu_millicores"
+      ],
+      "reads": [
+        "n|tbl|public.service",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "service",
+        "memory_mb"
+      ],
+      "writes": [
+        "s|col|public.service.memory_mb",
+        "n|col|public.service.memory_mb",
+        "e|col|public.service.memory_mb"
+      ],
+      "reads": [
+        "n|tbl|public.service",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "service",
+        "name": "cpu_millicores",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "service",
+        "name": "memory_mb",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -1,0 +1,231 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5383c959-6787-4955-a094-e9d55521fa6c",
+  "prevIds": ["316b2ac2-db8c-4459-9641-c7170b92db50"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "service", "scope_type"],
+      "writes": [
+        "s|col|public.service.scope_type",
+        "n|col|public.service.scope_type",
+        "e|col|public.service.scope_type"
+      ],
+      "reads": ["n|tbl|public.service", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "service", "scope_id"],
+      "writes": [
+        "s|col|public.service.scope_id",
+        "n|col|public.service.scope_id",
+        "e|col|public.service.scope_id"
+      ],
+      "reads": ["n|tbl|public.service", "n|sch|public"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "release", "secret_versions"],
+      "writes": ["s|colprop|public.release.secret_versions.notNull"],
+      "reads": ["n|tbl|public.release", "n|sch|public", "n|col|public.release.secret_versions"],
+      "sqlHash": "83d85ed3fb001fdd"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "release", "config_snapshot"],
+      "writes": ["s|colprop|public.release.config_snapshot.notNull"],
+      "reads": ["n|tbl|public.release", "n|sch|public", "n|col|public.release.config_snapshot"],
+      "sqlHash": "ab8de3be72658dbf"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "replica", "release_id"],
+      "writes": ["s|colprop|public.replica.release_id.notNull"],
+      "reads": ["n|tbl|public.replica", "n|sch|public", "n|col|public.replica.release_id"],
+      "sqlHash": "a29c0b6e7de3f7cb"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "replica", "ip"],
+      "writes": ["s|colprop|public.replica.ip.notNull"],
+      "reads": ["n|tbl|public.replica", "n|sch|public", "n|col|public.replica.ip"],
+      "sqlHash": "50b030b5844cda08"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "replica", "status"],
+      "writes": ["s|colprop|public.replica.status.notNull"],
+      "reads": ["n|tbl|public.replica", "n|sch|public", "n|col|public.replica.status"],
+      "sqlHash": "c9f4b3659db3f723"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "env_id"],
+      "writes": ["s|colprop|public.service.env_id.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.env_id"],
+      "sqlHash": "ec6648453927a8db"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "name"],
+      "writes": ["s|colprop|public.service.name.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.name"],
+      "sqlHash": "8d9b3c2599e1a840"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "port"],
+      "writes": ["s|colprop|public.service.port.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.port"],
+      "sqlHash": "79a7dd23e07ccea4"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "health_check"],
+      "writes": ["s|colprop|public.service.health_check.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.health_check"],
+      "sqlHash": "957479c3483ee5e8"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "resource_class"],
+      "writes": ["s|colprop|public.service.resource_class.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.resource_class"],
+      "sqlHash": "8789a4b938f90010"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "service", "replicas"],
+      "writes": ["s|colprop|public.service.replicas.notNull"],
+      "reads": ["n|tbl|public.service", "n|sch|public", "n|col|public.service.replicas"],
+      "sqlHash": "f3599cde185233fa"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "vm", "capabilities"],
+      "writes": ["s|colprop|public.vm.capabilities.notNull"],
+      "reads": ["n|tbl|public.vm", "n|sch|public", "n|col|public.vm.capabilities"],
+      "sqlHash": "afb34045b0995f84"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "service",
+        "name": "scope_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "service",
+        "name": "scope_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"release\",\"secret_versions\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"release\",\"config_snapshot\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"replica\",\"release_id\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"replica\",\"ip\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"replica\",\"status\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"env_id\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"name\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"port\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"health_check\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"resource_class\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"service\",\"replicas\"]",
+      "set": {
+        "notNull": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"vm\",\"capabilities\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

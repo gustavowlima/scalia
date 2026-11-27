@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e76b4602-20c9-48e4-90a9-accb7d8149f7",
+  "prevIds": [
+    "5383c959-6787-4955-a094-e9d55521fa6c"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "registration_token",
+        "roles"
+      ],
+      "writes": [
+        "s|col|public.registration_token.roles",
+        "n|col|public.registration_token.roles",
+        "e|col|public.registration_token.roles"
+      ],
+      "reads": [
+        "n|tbl|public.registration_token",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_token",
+        "name": "roles",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

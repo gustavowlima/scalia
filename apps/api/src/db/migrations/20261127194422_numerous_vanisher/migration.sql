@@ -1,0 +1,1 @@
+ALTER TABLE "registration_token" ADD COLUMN "roles" jsonb DEFAULT '[]' NOT NULL;
