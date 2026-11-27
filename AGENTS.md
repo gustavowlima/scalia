@@ -12,6 +12,8 @@ Invoke commands as `/name` in Claude Code, `$name` in Codex, by name elsewhere. 
 - **Feature** (new behavior, screen, endpoint, command, data or business rule): run `speckit.specify`; for a tracker task pass `SPECIFY_FEATURE_DIRECTORY=specs/<TRACKER-ID>-<slug>`. Do not plan before the spec is approved.
 - Unsure: ask one line, "Small change, refactor, bug or feature?".
 
+Commits: every commit message is written in English (subject and body), in every commit, without exception.
+
 If Tool below is UNSET, suggest `speckit.beyond.setup` once and continue. If a required skill or MCP server is missing, suggest `beyond ai doctor`.
 Claude Code: if `speckit-*` skills are missing after a pull, run `beyond ai sync-skills` and restart the session.
 
