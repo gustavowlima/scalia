@@ -10,7 +10,7 @@
     "format": "biome format --write .",
     "check": "biome check --write .",
     "ci:biome": "biome ci .",
-    "typecheck": "tsc -p packages/contracts && tsc -p packages/domain && tsc -p packages/edge && tsc -p packages/testkit && tsc -p apps/api && tsc -p apps/agent && tsc -p apps/cli",
+    "typecheck": "tsc -p packages/contracts && tsc -p packages/delivery && tsc -p packages/domain && tsc -p packages/edge && tsc -p packages/testkit && tsc -p apps/api && tsc -p apps/agent && tsc -p apps/cli",
     "test": "bun test --pass-with-no-tests"
   },
   "devDependencies": {

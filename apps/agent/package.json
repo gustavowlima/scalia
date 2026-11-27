@@ -5,6 +5,8 @@
   "type": "module",
   "main": "src/index.ts",
   "dependencies": {
+    "@scalia/contracts": "workspace:*",
+    "@scalia/delivery": "workspace:*",
     "@scalia/domain": "workspace:*",
     "effect": "4.1.7"
   }

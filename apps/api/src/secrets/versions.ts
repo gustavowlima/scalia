@@ -1,4 +1,5 @@
 import { NotFound } from "@scalia/contracts";
+import { versionAad } from "@scalia/delivery";
 import type { KeyBytes, Sealed } from "@/crypto/envelope";
 import { open, seal } from "@/crypto/envelope";
 
@@ -8,7 +9,7 @@ export type SecretScope = { readonly serviceId: string; readonly environmentId: 
 
 // AAD binds a sealed value to its scope, name and version, so a ciphertext cannot be moved to
 // another secret or version without failing authentication.
-export const versionAad = (binding: string, version: number): string => `${binding}#v${version}`;
+export { versionAad };
 
 export type SecretVersion = {
   readonly version: number;
