@@ -4,7 +4,8 @@ import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { DrainContext } from "evlog";
-import { createInMemoryChainState, installAuditDrain } from "@/audit/pipeline";
+import type { AuditSink } from "@/audit/pipeline";
+import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb } from "@/auth";
 import { PanelHandlers } from "@/rpc/handlers";
 import { createPostgresStore } from "@/rpc/pg-store";
@@ -82,6 +83,16 @@ export const toAuditRecord = (ctx: DrainContext): AuditRecord => {
   };
 };
 
+// Writes each audited record twice: the contract row (store.audit) and the whole hashed record for the chain
+// (store.auditChain, read by audit.query and audit.export). The row goes first: if the chain write fails, the row is
+// kept and audit.export refuses with a Conflict (it counts rows against chain records), so the gap is seen, not lost.
+export const auditSinkFor =
+  (store: Store): AuditSink =>
+  async (ctx) => {
+    await store.audit.append(toAuditRecord(ctx));
+    await store.auditChain.append(ctx);
+  };
+
 const rpcRoute = (options: ServerOptions) =>
   RpcServer.layerHttp({
     group: PanelRpc,
@@ -135,9 +146,9 @@ export const ServerLive = Layer.unwrap(
         baseURL,
       });
     }
-    const drain = installAuditDrain(async (ctx) => {
-      await store.audit.append(toAuditRecord(ctx));
-    }, createInMemoryChainState());
+    // The chains continue from the stored heads, so a restart does not break them (audit/pipeline.ts).
+    const heads = yield* Effect.promise(() => store.auditChain.heads());
+    const drain = installAuditDrain(auditSinkFor(store), heads);
     yield* Effect.addFinalizer(() => Effect.promise(() => drain.flush()));
     return makeServerLayer(port, { store, auth });
   }),

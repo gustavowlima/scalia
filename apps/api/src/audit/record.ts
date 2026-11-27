@@ -4,7 +4,13 @@ import type { PanelAuditAction } from "@/audit/actions";
 
 export type AuditActorRef = { readonly type: AuditInput["actor"]["type"]; readonly id: string };
 export type AuditTargetRef = { readonly type: string; readonly id: string };
-export type AuditSubject = { readonly actor: AuditActorRef; readonly target: AuditTargetRef };
+// orgId is the organization the record belongs to, taken from the authorization ancestry. Omitted or "" when it cannot be
+// resolved: such a record is kept, but no organization-scoped query returns it.
+export type AuditSubject = {
+  readonly actor: AuditActorRef;
+  readonly target: AuditTargetRef;
+  readonly orgId?: string;
+};
 
 export class AuditRefusedError extends Error {
   readonly field: string;
@@ -42,11 +48,14 @@ const emit = (
   assertNoSecret("actor.id", subject.actor.id);
   assertNoSecret("target.type", subject.target.type);
   assertNoSecret("target.id", subject.target.id);
+  const orgId = subject.orgId ?? "";
+  if (orgId !== "") assertNoSecret("orgId", orgId);
   if (reason !== undefined) assertNoSecret("reason", reason);
   audit(
     action({
       actor: subject.actor,
-      target: subject.target,
+      // The organization rides on the target as tenantId (audit/tenant.ts), so the chain can be split per organization.
+      target: orgId === "" ? subject.target : { ...subject.target, tenantId: orgId },
       outcome,
       ...(reason === undefined ? {} : { reason }),
     }),

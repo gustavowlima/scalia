@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   boolean,
   check,
   index,
@@ -531,7 +532,8 @@ export const operation = pgTable("operation", {
 
 // Append-only: the application never updates or deletes rows here (FR-074).
 export const auditEvent = pgTable("audit_event", {
-  id,
+  // The chain hash of the event (sha256 hex), not a UUID: the row is the contract view of its chain record (audit_chain).
+  id: text("id").primaryKey(),
   actor: text("actor").notNull(),
   action: text("action").notNull(),
   target: text("target").notNull(),
@@ -541,3 +543,18 @@ export const auditEvent = pgTable("audit_event", {
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   prevHash: text("prev_hash").notNull(),
 });
+
+// The hash chain: one row per audited event, as the drain wrote it. `record` is the exact JSON the chain hashed, kept as
+// text so the bytes read back verify (jsonb would reorder keys). Each organization is its own chain: `tenant` is its id,
+// "" for records with none (audit/tenant.ts). Append-only (FR-074).
+export const auditChain = pgTable(
+  "audit_chain",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    tenant: text("tenant").notNull(),
+    hash: text("hash").notNull().unique(),
+    prevHash: text("prev_hash"),
+    record: text("record").notNull(),
+  },
+  (table) => [index("audit_chain_tenant_seq").on(table.tenant, table.seq)],
+);

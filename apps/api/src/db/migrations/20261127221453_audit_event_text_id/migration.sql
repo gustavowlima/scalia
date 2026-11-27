@@ -1,0 +1,1 @@
+ALTER TABLE "audit_event" ALTER COLUMN "id" SET DATA TYPE text USING "id"::text;

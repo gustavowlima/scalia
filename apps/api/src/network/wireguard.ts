@@ -32,5 +32,5 @@ export const renderWireguardPeers = (
       "PersistentKeepalive = 25",
     );
   }
-  return lines.join("\n") + "\n";
+  return `${lines.join("\n")}\n`;
 };

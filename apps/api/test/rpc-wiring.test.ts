@@ -6,9 +6,8 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { mockAudit } from "evlog";
 import type { ProcedureTag } from "@/authz/procedures";
 import { authorizeProcedure } from "@/authz/procedures";
-import { buildHandlers } from "@/rpc/handlers";
+import { buildHandlers, defaultPorts } from "@/rpc/handlers";
 import type { Principal } from "@/rpc/ports";
-import { unavailableDeployDriver } from "@/rpc/ports";
 import { createInMemoryStore, type Store } from "@/rpc/store";
 import { makeServerLayer } from "@/server";
 
@@ -127,7 +126,7 @@ test("a project name the rules refuse returns ValidationError with cause and fix
 
 // Calls the handler itself. The wire decodes the payload first, so a bad slug never reaches the rules over RPC.
 test("project.create with an invalid slug returns the ValidationError with cause and fix", async () => {
-  const handlers = buildHandlers(await seededStore(), unavailableDeployDriver, authenticator);
+  const handlers = buildHandlers(await seededStore(), { ...defaultPorts, authenticator });
   // Only headers are read by the gate; the rest of the RPC options (client, span, rpc) are not used here.
   const options = {
     headers: Headers.fromInput({ authorization: "Bearer tok-owner" }),

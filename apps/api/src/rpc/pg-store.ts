@@ -4,20 +4,28 @@
 // A put writes the fields its record carries. Columns the record lacks stay NULL (see db/schema.ts), so no value is invented.
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Effect, ManagedRuntime } from "effect";
+import type { DrainContext } from "evlog";
+import { tenantOf } from "@/audit/tenant";
 import { ROLES, type Role } from "@/authz/policy";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import * as schema from "@/db/schema";
+import type { DeployPhase } from "@/deploy/operation";
 import { txtRecordFor } from "@/domains/custom";
 import type { HealthCheck } from "@/projects/rules";
 import type {
+  DatabaseRecord,
   EnvironmentRecord,
   MemberRecord,
   ProjectRecord,
+  RestoreRecord,
   Scope,
+  SecretRecord,
   ServiceRecord,
+  StorageRecord,
   Store,
   VmRecord,
 } from "@/rpc/store";
+import { secretBinding } from "@/rpc/store";
 import { VM_ROLES, type VmRole } from "@/vms/registration";
 
 type Db = Effect.Success<typeof makePanelDrizzle>;
@@ -107,6 +115,356 @@ const toService = (row: typeof schema.service.$inferSelect): SizedServiceRecord 
   };
 };
 
+type Run = <A>(use: (db: Db) => Effect.Effect<A, unknown>) => Promise<A>;
+type SecretRow = typeof schema.secret.$inferSelect;
+type StorageRow = typeof schema.storageConnection.$inferSelect;
+type DatabaseRow = typeof schema.managedDatabase.$inferSelect;
+type RestoreRow = typeof schema.restoreJob.$inferSelect;
+
+// The secret table has no deleted column, so a soft-deleted secret cannot be stored. put refuses it.
+// ponytail: one data key version until key rotation exists, so every version is written with dek_version 1.
+const DEK_VERSION = 1;
+
+const secretsStore = (run: Run): Store["secrets"] => {
+  const versionsOf = async (secretId: string, scope: Scope, name: string) => {
+    const rows = await run((db) =>
+      db
+        .select()
+        .from(schema.secretVersion)
+        .where(eq(schema.secretVersion.secretId, secretId))
+        .orderBy(asc(schema.secretVersion.version)),
+    );
+    return rows.map((row) => ({
+      version: row.version,
+      binding: secretBinding(scope, name),
+      sealed: { ciphertext: row.ciphertext, nonce: row.nonce },
+    }));
+  };
+  const findRow = (scope: Scope, name: string) =>
+    run((db) =>
+      db
+        .select()
+        .from(schema.secret)
+        .where(
+          and(
+            eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+            eq(schema.secret.scopeId, scope.scopeId),
+            eq(schema.secret.name, name),
+          ),
+        )
+        .limit(1),
+    );
+  const toRecord = async (row: SecretRow): Promise<SecretRecord> => {
+    if (row.scopeType === "environment" || row.scopeType === "service")
+      throw new Error(
+        `secret "${row.name}" has scope "${row.scopeType}", which the panel does not read`,
+      );
+    const scope = { scopeType: storeScopeType(row.scopeType), scopeId: row.scopeId };
+    return {
+      ...scope,
+      name: row.name,
+      deleted: false,
+      versions: await versionsOf(row.id, scope, row.name),
+    };
+  };
+  return {
+    get: async (scope, name) => {
+      const [row] = await findRow(scope, name);
+      return row === undefined ? undefined : toRecord(row);
+    },
+    list: async (scope) => {
+      const rows = await run((db) =>
+        db
+          .select()
+          .from(schema.secret)
+          .where(
+            and(
+              eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+              eq(schema.secret.scopeId, scope.scopeId),
+            ),
+          ),
+      );
+      return Promise.all(rows.map(toRecord));
+    },
+    put: async (record) => {
+      if (record.deleted)
+        throw new Error(
+          "secret soft delete cannot be stored: the secret table has no deleted column (db/schema.ts)",
+        );
+      const scope = { scopeType: record.scopeType, scopeId: record.scopeId };
+      const secretId = await run((db) =>
+        Effect.gen(function* () {
+          const [existing] = yield* db
+            .select({ id: schema.secret.id })
+            .from(schema.secret)
+            .where(
+              and(
+                eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+                eq(schema.secret.scopeId, scope.scopeId),
+                eq(schema.secret.name, record.name),
+              ),
+            )
+            .limit(1);
+          if (existing !== undefined) return existing.id;
+          const [created] = yield* db
+            .insert(schema.secret)
+            .values({
+              scopeType: dbScopeType(scope.scopeType),
+              scopeId: scope.scopeId,
+              name: record.name,
+            })
+            .returning({ id: schema.secret.id });
+          if (created === undefined) throw new Error(`secret "${record.name}" was not created`);
+          return created.id;
+        }),
+      );
+      // Versions are append-only: a version already stored is left as it is.
+      for (const version of record.versions) {
+        await run((db) =>
+          db
+            .insert(schema.secretVersion)
+            .values({
+              secretId,
+              version: version.version,
+              ciphertext: version.sealed.ciphertext,
+              nonce: version.sealed.nonce,
+              dekVersion: DEK_VERSION,
+            })
+            .onConflictDoNothing({
+              target: [schema.secretVersion.secretId, schema.secretVersion.version],
+            }),
+        );
+      }
+    },
+  };
+};
+
+const storageStore = (run: Run): Store["storage"] => {
+  // The connection names its credential secret by name; the row keeps the secret's id.
+  const credentialNameOf = async (credentialSecretId: string | null): Promise<string> => {
+    if (credentialSecretId === null) return "";
+    const [row] = await run((db) =>
+      db
+        .select({ name: schema.secret.name })
+        .from(schema.secret)
+        .where(eq(schema.secret.id, credentialSecretId))
+        .limit(1),
+    );
+    return row?.name ?? "";
+  };
+  const toRecord = async (row: StorageRow): Promise<StorageRecord> => {
+    const credentialSecretName = await credentialNameOf(row.credentialSecretId);
+    const prefix = row.prefix;
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      name: row.name,
+      // ponytail: the row stores only the effective Object Lock value, so the declared one reads back as the same value.
+      declared: {
+        endpoint: row.endpoint,
+        bucket: row.bucket,
+        region: row.region,
+        prefix,
+        objectLock: row.objectLock,
+        credentialSecretName,
+        organizationRequiresObjectLock: false,
+      },
+      connection: {
+        endpoint: row.endpoint,
+        bucket: row.bucket,
+        region: row.region,
+        prefix,
+        objectLock: row.objectLock,
+        credentialSecretName,
+        status: row.status === "validated" ? "validated" : "failed",
+      },
+    };
+  };
+  return {
+    put: async (record) => {
+      const { credentialSecretName } = record.connection;
+      let credentialSecretId: string | null = null;
+      if (credentialSecretName !== "") {
+        const [secret] = await run((db) =>
+          db
+            .select({ id: schema.secret.id })
+            .from(schema.secret)
+            .where(
+              and(
+                eq(schema.secret.scopeType, "organization"),
+                eq(schema.secret.scopeId, record.orgId),
+                eq(schema.secret.name, credentialSecretName),
+              ),
+            )
+            .limit(1),
+        );
+        if (secret === undefined)
+          throw new Error(
+            `credential secret "${credentialSecretName}" does not exist in the organization`,
+          );
+        credentialSecretId = secret.id;
+      }
+      const fields = {
+        orgId: record.orgId,
+        name: record.name,
+        endpoint: record.connection.endpoint,
+        bucket: record.connection.bucket,
+        region: record.connection.region,
+        prefix: record.connection.prefix,
+        credentialSecretId,
+        objectLock: record.connection.objectLock,
+        status: record.connection.status,
+        lastValidatedAt: new Date(),
+        updatedAt: new Date(),
+      };
+      await run((db) =>
+        db
+          .insert(schema.storageConnection)
+          .values({ id: record.id, ...fields })
+          .onConflictDoUpdate({ target: schema.storageConnection.id, set: fields }),
+      );
+    },
+    get: async (storageId) => {
+      const [row] = await run((db) =>
+        db
+          .select()
+          .from(schema.storageConnection)
+          .where(eq(schema.storageConnection.id, storageId))
+          .limit(1),
+      );
+      return row === undefined ? undefined : toRecord(row);
+    },
+    list: async (orgId) => {
+      const rows = await run((db) =>
+        db.select().from(schema.storageConnection).where(eq(schema.storageConnection.orgId, orgId)),
+      );
+      return Promise.all(rows.map(toRecord));
+    },
+    remove: async (storageId) => {
+      await run((db) =>
+        db.delete(schema.storageConnection).where(eq(schema.storageConnection.id, storageId)),
+      );
+    },
+  };
+};
+
+const isErrorShape = (value: unknown): value is { readonly cause: string; readonly fix: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  "cause" in value &&
+  typeof value.cause === "string" &&
+  "fix" in value &&
+  typeof value.fix === "string";
+
+const DEPLOY_PHASES: ReadonlyArray<string> = [
+  "pending",
+  "scaling_new",
+  "health_wait",
+  "shifting_traffic",
+  "done",
+  "rolling_back",
+  "rolled_back",
+];
+const isDeployPhase = (value: string): value is DeployPhase => DEPLOY_PHASES.includes(value);
+const checkedDeployPhase = (value: string): DeployPhase => {
+  if (!isDeployPhase(value)) throw new Error(`operation phase "${value}" is not a deploy phase`);
+  return value;
+};
+
+const toDatabase = (row: DatabaseRow): DatabaseRecord => ({
+  id: row.id,
+  envId: row.envId,
+  version: row.version,
+  sizeClass: row.sizeClass,
+  storageId: row.storageConnectionId,
+  status: row.status,
+});
+
+const databasesStore = (run: Run): Store["databases"] => ({
+  put: async (record) => {
+    // ponytail: the schema makes storage_connection_id NOT NULL, so a preview database without storage cannot be stored yet.
+    if (record.storageId === null)
+      throw new Error(
+        "managed database has no storage connection; managed_database.storage_connection_id is NOT NULL in db/schema.ts",
+      );
+    const fields = {
+      envId: record.envId,
+      version: record.version,
+      sizeClass: record.sizeClass,
+      storageConnectionId: record.storageId,
+      status: record.status,
+      updatedAt: new Date(),
+    };
+    await run((db) =>
+      db
+        .insert(schema.managedDatabase)
+        .values({ id: record.id, ...fields })
+        .onConflictDoUpdate({ target: schema.managedDatabase.id, set: fields }),
+    );
+  },
+  get: async (databaseId) => {
+    const [row] = await run((db) =>
+      db
+        .select()
+        .from(schema.managedDatabase)
+        .where(eq(schema.managedDatabase.id, databaseId))
+        .limit(1),
+    );
+    return row === undefined ? undefined : toDatabase(row);
+  },
+  usingStorage: async (storageId) => {
+    const rows = await run((db) =>
+      db
+        .select()
+        .from(schema.managedDatabase)
+        .where(eq(schema.managedDatabase.storageConnectionId, storageId)),
+    );
+    return rows.map(toDatabase);
+  },
+  remove: async (databaseId) => {
+    await run((db) =>
+      db.delete(schema.managedDatabase).where(eq(schema.managedDatabase.id, databaseId)),
+    );
+  },
+});
+
+// restore_job has no instance column: the restore id is the instance id, and completed phases are not stored.
+const restoresStore = (run: Run): Store["restores"] => ({
+  put: async (record) => {
+    const fields = {
+      databaseId: record.databaseId,
+      pointInTime: record.job.pointInTime,
+      status: record.job.phase,
+      updatedAt: new Date(),
+    };
+    await run((db) =>
+      db
+        .insert(schema.restoreJob)
+        .values({ id: record.id, ...fields })
+        .onConflictDoUpdate({ target: schema.restoreJob.id, set: fields }),
+    );
+  },
+  get: async (restoreId) => {
+    const [row] = await run((db) =>
+      db.select().from(schema.restoreJob).where(eq(schema.restoreJob.id, restoreId)).limit(1),
+    );
+    if (row === undefined) return undefined;
+    return toRestore(row);
+  },
+});
+
+const toRestore = (row: RestoreRow): RestoreRecord => ({
+  id: row.id,
+  databaseId: row.databaseId,
+  job: {
+    id: row.id,
+    instanceId: row.id,
+    pointInTime: row.pointInTime,
+    phase: row.status,
+    completed: [],
+  },
+});
+
 export const createPostgresStore = (): Store => {
   // ponytail: one runtime per process; the pool closes at process exit. Add an explicit dispose when graceful shutdown needs it.
   const runtime = ManagedRuntime.make(PanelDbLive);
@@ -114,6 +472,10 @@ export const createPostgresStore = (): Store => {
     runtime.runPromise(Effect.flatMap(makePanelDrizzle, use));
 
   return {
+    secrets: secretsStore(run),
+    storage: storageStore(run),
+    databases: databasesStore(run),
+    restores: restoresStore(run),
     members: {
       put: async (member) => {
         if (member.scopeType === "project") {
@@ -345,6 +707,21 @@ export const createPostgresStore = (): Store => {
             .onConflictDoNothing({ target: schema.domain.id }),
         );
       },
+      update: async (record) => {
+        await run((db) =>
+          db
+            .update(schema.domain)
+            .set({
+              status: record.status,
+              ...(record.status === "verified" ? { verifiedAt: new Date() } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.domain.id, record.id)),
+        );
+      },
+      remove: async (domainId) => {
+        await run((db) => db.delete(schema.domain).where(eq(schema.domain.id, domainId)));
+      },
       // expectedTxt is not a column: it is rebuilt from the host and token, the same way domain.add builds it.
       byHost: async (host) => {
         const [row] = await run((db) =>
@@ -446,12 +823,33 @@ export const createPostgresStore = (): Store => {
       },
     },
     operations: {
+      get: async (operationId) => {
+        const [row] = await run((db) =>
+          db.select().from(schema.operation).where(eq(schema.operation.id, operationId)).limit(1),
+        );
+        if (row === undefined) return undefined;
+        if (row.kind !== "deploy" && row.kind !== "rollback")
+          throw new Error(
+            `operation "${row.id}" has kind "${row.kind}", which the deploy store does not read`,
+          );
+        // The table keeps a step count, not the completed steps, so completedSteps reads back empty.
+        const error = isErrorShape(row.error) ? row.error : undefined;
+        return {
+          id: row.id,
+          phase: checkedDeployPhase(row.phase),
+          completedSteps: [],
+          kind: row.kind,
+          targetId: row.targetId,
+          ...(error === undefined ? {} : { error }),
+        };
+      },
       // The operation id is the idempotency key: the engine persists every step under the same id, so a repeat updates the row.
       // The table stores a step count, not the step names; no read path uses the names yet.
       put: async (record) => {
         const fields = {
           phase: record.phase,
           step: record.completedSteps.length,
+          error: record.error ?? null,
           updatedAt: new Date(),
         };
         await run((db) =>
@@ -506,6 +904,49 @@ export const createPostgresStore = (): Store => {
           result: row.result,
           at: row.at.toISOString(),
         }));
+      },
+    },
+    // The hash chain (audit_chain). Insert only. A record whose hash is already stored is left as it is, so a retried write
+    // of the same record does not duplicate it.
+    auditChain: {
+      append: async (ctx) => {
+        const audit = ctx.event.audit;
+        const hash = audit?.hash;
+        if (audit === undefined || hash === undefined)
+          throw new Error("audit record has no hash, so the chain cannot store it");
+        const prevHash = audit.prevHash ?? null;
+        await run((db) =>
+          db
+            .insert(schema.auditChain)
+            .values({
+              tenant: tenantOf(ctx),
+              hash,
+              prevHash,
+              record: JSON.stringify(ctx),
+            })
+            .onConflictDoNothing({ target: schema.auditChain.hash }),
+        );
+      },
+      list: async () => {
+        const rows = await run((db) =>
+          db
+            .select({ record: schema.auditChain.record })
+            .from(schema.auditChain)
+            .orderBy(asc(schema.auditChain.seq)),
+        );
+        return rows.map((row): DrainContext => JSON.parse(row.record));
+      },
+      heads: async () => {
+        // ponytail: reads every row to keep the newest hash per organization. Use DISTINCT ON (tenant) when the trail grows.
+        const rows = await run((db) =>
+          db
+            .select({ tenant: schema.auditChain.tenant, hash: schema.auditChain.hash })
+            .from(schema.auditChain)
+            .orderBy(asc(schema.auditChain.seq)),
+        );
+        const newest = new Map<string, string>();
+        for (const row of rows) newest.set(row.tenant, row.hash);
+        return newest;
       },
     },
   };

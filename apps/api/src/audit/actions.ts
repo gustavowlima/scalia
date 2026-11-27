@@ -35,3 +35,21 @@ export const panelAuditActions = {
 
 // Each factory is DefinedAuditAction<name, {}>: call it with { actor, target?, outcome?, reason? } and it returns the AuditInput that audit() takes.
 export type PanelAuditAction = (typeof panelAuditActions)[keyof typeof panelAuditActions];
+
+// Actions recorded by the RPC handlers for procedures outside panelAuditActions. Names are stored in the trail: renaming one is breaking.
+export const localAuditActions = {
+  secretSet: defineAuditAction("secret.set"),
+  secretDelete: defineAuditAction("secret.delete"),
+  storageConnect: defineAuditAction("storage.connect"),
+  storageRemove: defineAuditAction("storage.remove"),
+  databaseCreate: defineAuditAction("database.create"),
+  databaseDelete: defineAuditAction("database.delete"),
+  restoreConfirm: defineAuditAction("restore.confirm"),
+  restoreDiscard: defineAuditAction("restore.discard"),
+  domainVerify: defineAuditAction("domain.verify"),
+  domainRemove: defineAuditAction("domain.remove"),
+  vmCordon: defineAuditAction("vm.cordon"),
+  vmUncordon: defineAuditAction("vm.uncordon"),
+  auditQuery: defineAuditAction("audit.query"),
+  auditExport: defineAuditAction("audit.export"),
+} as const;

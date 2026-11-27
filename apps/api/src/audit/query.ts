@@ -1,6 +1,7 @@
 import { ValidationError } from "@scalia/contracts";
 import type { AuditFields, DrainContext } from "evlog";
 import { signed } from "evlog";
+import { tenantOf } from "@/audit/tenant";
 
 // Read side of the audit trail (T086). Pure: the caller supplies the records in chain order.
 
@@ -10,6 +11,8 @@ export const AUDIT_QUERY_MAX_LIMIT = 500;
 export type AuditRecord = DrainContext;
 
 export type AuditFilters = {
+  // The organization the records belong to. A record with no organization never matches a filter that names one.
+  readonly orgId?: string;
   readonly action?: string;
   // Matches actor.id, the stable id of the user, token or system that acted.
   readonly actor?: string;
@@ -62,6 +65,7 @@ const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) =
     if (!audit) return false;
     const at = Date.parse(record.event.timestamp);
     return (
+      (filters.orgId === undefined || tenantOf(record) === filters.orgId) &&
       (filters.action === undefined || audit.action === filters.action) &&
       (filters.actor === undefined || audit.actor.id === filters.actor) &&
       (filters.outcome === undefined || audit.outcome === filters.outcome) &&
@@ -70,6 +74,12 @@ const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) =
     );
   };
 };
+
+// One organization's records, in chain order. Its chain is its own (installAuditDrain), so the export of this slice verifies alone.
+export const recordsOfOrg = (
+  records: ReadonlyArray<AuditRecord>,
+  orgId: string,
+): ReadonlyArray<AuditRecord> => records.filter((record) => tenantOf(record) === orgId);
 
 export const queryAuditTrail = (input: {
   readonly records: ReadonlyArray<AuditRecord>;

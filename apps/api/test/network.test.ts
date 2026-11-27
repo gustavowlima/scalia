@@ -14,7 +14,7 @@ test("address plan follows ADR-023", () => {
 });
 
 test("wireguard config carries no private key and limits AllowedIPs", () => {
-  const key = "A".repeat(43) + "=";
+  const key = `${"A".repeat(43)}=`;
   const text = renderWireguardPeers({ wgIp: "10.200.0.11", listenPort: 51820 }, [
     {
       publicKey: key,

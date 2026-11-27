@@ -1,0 +1,39 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5b72f7b9-a27d-4915-87c9-147ab4f6f1fb",
+  "prevIds": [
+    "a4ccf197-0eeb-45e1-bab5-996993b3f02f"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "audit_event",
+        "id"
+      ],
+      "writes": [
+        "s|colprop|public.audit_event.id.type",
+        "s|colprop|public.audit_event.id.default"
+      ],
+      "reads": [
+        "n|tbl|public.audit_event",
+        "n|sch|public",
+        "n|col|public.audit_event.id"
+      ],
+      "sqlHash": "d188aba6a86568ef"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"audit_event\",\"id\"]",
+      "set": {
+        "type": "text"
+      }
+    }
+  ]
+}
