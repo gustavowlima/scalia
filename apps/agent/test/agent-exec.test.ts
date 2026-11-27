@@ -32,7 +32,7 @@ const unit = renderReplicaUnit({
   ip: "10.96.0.34",
   network: "prod-app",
   memoryMb: 256,
-  pidsLimit: 128,
+  pidsLimit: 256,
   uid: 10000,
   command: ["sleep", "86400"],
   env: {},

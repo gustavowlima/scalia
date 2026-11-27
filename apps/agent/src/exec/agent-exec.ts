@@ -65,6 +65,45 @@ const CaddyReload = Schema.Struct({
 const ServiceStart = Schema.Struct({ op: Schema.Literal("service.start"), unit: UnitName });
 const ServiceStop = Schema.Struct({ op: Schema.Literal("service.stop"), unit: UnitName });
 
+// Point-in-time restore (T068, T071): a restored instance is a data directory under PITR_ROOT, run as the postgres user.
+// Every field that reaches a path or an argv is pinned by pattern: an instance is a UUID, a stanza is a pgBackRest name,
+// and the point in time is an ISO 8601 instant in UTC (pgBackRest reads a target without a zone as local time).
+const InstanceId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+const StanzaName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/));
+const PointInTime = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/));
+const InstancePort = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }));
+const PitrRestore = Schema.Struct({
+  op: Schema.Literal("pitr.restore"),
+  instance: InstanceId,
+  stanza: StanzaName,
+  pointInTime: PointInTime,
+});
+const PitrStart = Schema.Struct({
+  op: Schema.Literal("pitr.start"),
+  instance: InstanceId,
+  port: InstancePort,
+});
+const PitrCheck = Schema.Struct({
+  op: Schema.Literal("pitr.check"),
+  instance: InstanceId,
+  port: InstancePort,
+});
+const PitrStop = Schema.Struct({ op: Schema.Literal("pitr.stop"), instance: InstanceId });
+const PitrDiscard = Schema.Struct({ op: Schema.Literal("pitr.discard"), instance: InstanceId });
+
+// Per-project bridge (T050). The name is scalia- and 8 hex characters: 15 characters, the interface name limit.
+const BridgeName = Schema.String.check(Schema.isPattern(/^scalia-[0-9a-f]{8}$/));
+const Cidr = Schema.String.check(Schema.isPattern(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/));
+const BridgeMtu = Schema.Int.check(Schema.isBetween({ minimum: 576, maximum: 9000 }));
+const BridgeApply = Schema.Struct({
+  op: Schema.Literal("bridge.apply"),
+  name: BridgeName,
+  address: Cidr,
+  mtu: BridgeMtu,
+});
+
 export const AgentOperation = Schema.Union([
   QuadletApply,
   NftablesApply,
@@ -72,6 +111,12 @@ export const AgentOperation = Schema.Union([
   CaddyReload,
   ServiceStart,
   ServiceStop,
+  PitrRestore,
+  PitrStart,
+  PitrCheck,
+  PitrStop,
+  PitrDiscard,
+  BridgeApply,
 ]);
 export type AgentOperation = typeof AgentOperation.Type;
 
@@ -83,6 +128,12 @@ export const OPERATION_NAMES: ReadonlyArray<string> = [
   "caddy.reload",
   "service.start",
   "service.stop",
+  "pitr.restore",
+  "pitr.start",
+  "pitr.check",
+  "pitr.stop",
+  "pitr.discard",
+  "bridge.apply",
 ];
 
 const QUADLET_DIR = "/etc/containers/systemd";
@@ -94,7 +145,24 @@ const WG_INTERFACE = "wg0";
 type Plan = {
   readonly files: ReadonlyArray<{ readonly path: string; readonly contents: string }>;
   readonly commands: ReadonlyArray<ReadonlyArray<string>>;
+  // Commands whose failure is the desired state when their output says so: an object already in place (bridge.apply) or
+  // already gone (pitr.discard). Any other failure still stops the operation.
+  readonly tolerated?: ReadonlyArray<{
+    readonly index: number;
+    readonly outputs: ReadonlyArray<string>;
+  }>;
 };
+
+const PG_BIN = "/usr/lib/postgresql/18/bin";
+// ponytail: PostgreSQL 18 paths are fixed; a second major version needs the version in the operation.
+const AS_POSTGRES = ["runuser", "-u", "postgres", "--"];
+const PITR_ROOT = "/var/lib/scalia/restores";
+const instanceDir = (instance: string): string => `${PITR_ROOT}/${instance}`;
+const socketDir = (instance: string): string => `/run/scalia/pg-${instance}`;
+// The restored server listens only on its unix socket and on the given port (no TCP listener), so a restored copy
+// never answers the network. Local access is by the postgres OS user (peer), which the planner's hba file allows.
+const instanceConf = (instance: string, port: number): string =>
+  `port = ${port}\nlisten_addresses = ''\nunix_socket_directories = '${socketDir(instance)}'\narchive_mode = off\nhot_standby = off\n`;
 
 // Pure: maps a validated operation to its plan. Only validated fields reach an argv.
 export const planOperation = (op: AgentOperation): Plan => {
@@ -134,6 +202,136 @@ export const planOperation = (op: AgentOperation): Plan => {
       return { files: [], commands: [["systemctl", "start", `${op.unit}.service`]] };
     case "service.stop":
       return { files: [], commands: [["systemctl", "stop", `${op.unit}.service`]] };
+    case "pitr.restore": {
+      // pgBackRest wants an empty data directory, so the directory is created here and filled by the restore alone.
+      const target = op.pointInTime.replace("T", " ").replace("Z", "+00");
+      return {
+        files: [],
+        commands: [
+          ["install", "-d", "-o", "postgres", "-g", "postgres", "-m", "700", PITR_ROOT],
+          [
+            "install",
+            "-d",
+            "-o",
+            "postgres",
+            "-g",
+            "postgres",
+            "-m",
+            "700",
+            instanceDir(op.instance),
+          ],
+          [
+            ...AS_POSTGRES,
+            "pgbackrest",
+            `--stanza=${op.stanza}`,
+            `--pg1-path=${instanceDir(op.instance)}`,
+            "--type=time",
+            `--target=${target}`,
+            "--target-action=promote",
+            "restore",
+          ],
+        ],
+      };
+    }
+    case "pitr.start": {
+      const dir = instanceDir(op.instance);
+      return {
+        files: [
+          { path: `${dir}/postgresql.conf`, contents: instanceConf(op.instance, op.port) },
+          {
+            path: `${dir}/pg_hba.conf`,
+            contents: "local all postgres peer\nlocal all all reject\n",
+          },
+          { path: `${dir}/pg_ident.conf`, contents: "# no user maps\n" },
+        ],
+        commands: [
+          [
+            "install",
+            "-d",
+            "-o",
+            "postgres",
+            "-g",
+            "postgres",
+            "-m",
+            "755",
+            socketDir(op.instance),
+          ],
+          [
+            ...AS_POSTGRES,
+            `${PG_BIN}/pg_ctl`,
+            "-D",
+            dir,
+            "-l",
+            `${dir}/server.log`,
+            "-w",
+            "-t",
+            "60",
+            "start",
+          ],
+        ],
+      };
+    }
+    case "pitr.check":
+      // Passes only when the server answers on its socket and is out of recovery: a promoted instance.
+      return {
+        files: [],
+        commands: [
+          [
+            ...AS_POSTGRES,
+            `${PG_BIN}/psql`,
+            "-h",
+            socketDir(op.instance),
+            "-p",
+            String(op.port),
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-Atc",
+            "select 1/(1 - pg_is_in_recovery()::int)",
+          ],
+        ],
+      };
+    case "pitr.stop":
+      return {
+        files: [],
+        commands: [
+          [
+            ...AS_POSTGRES,
+            `${PG_BIN}/pg_ctl`,
+            "-D",
+            instanceDir(op.instance),
+            "-m",
+            "fast",
+            "-w",
+            "-t",
+            "60",
+            "stop",
+          ],
+        ],
+      };
+    case "pitr.discard":
+      // Removes only the directories of this instance. The driver stops the server before it discards.
+      return {
+        files: [],
+        commands: [
+          ["rm", "-rf", instanceDir(op.instance)],
+          ["rm", "-rf", socketDir(op.instance)],
+        ],
+      };
+    case "bridge.apply":
+      return {
+        files: [],
+        commands: [
+          ["ip", "link", "add", op.name, "type", "bridge"],
+          ["ip", "address", "replace", op.address, "dev", op.name],
+          ["ip", "link", "set", "dev", op.name, "mtu", String(op.mtu), "up"],
+        ],
+        tolerated: [{ index: 0, outputs: ["File exists"] }],
+      };
   }
 };
 
@@ -213,12 +411,16 @@ export const runOperation = async (
       "check that the agent user can write the target directory",
     );
   }
-  for (const args of plan.commands) {
+  for (const [index, args] of plan.commands.entries()) {
     const result = await executor.run([...args]).catch((error: unknown) => ({
       exitCode: -1,
       output: message(error),
     }));
-    if (result.exitCode !== 0)
+    // A tolerated failure is the desired state: the object is already in place, or already gone.
+    const alreadyThere = (plan.tolerated ?? []).some(
+      (rule) => rule.index === index && rule.outputs.some((text) => result.output.includes(text)),
+    );
+    if (result.exitCode !== 0 && !alreadyThere)
       return fail(
         "executor",
         `${args[0]} exited ${result.exitCode}: ${result.output.slice(0, MAX_OUTPUT_CHARS)}`,

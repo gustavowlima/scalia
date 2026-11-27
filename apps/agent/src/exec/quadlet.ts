@@ -38,8 +38,10 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     if (NO_LINE_BREAKS.test(arg)) throw new Error("command argument contains a line break");
   if (!Number.isSafeInteger(spec.uid) || spec.uid < 1)
     throw new Error("uid must be a non-root integer (1 or more)");
-  if (spec.memoryMb < 16 || spec.pidsLimit < 16)
-    throw new Error("memory and pids limits are too small to run anything");
+  if (spec.memoryMb < 16) throw new Error("memory limit is too small to run anything");
+  // Measured: the gVisor sentry does not start with fewer than 256 tasks in its cgroup (32 and 64 failed).
+  if (spec.pidsLimit < 256)
+    throw new Error("the task limit must be at least 256: the gVisor sentry needs that many tasks");
   const env = Object.entries(spec.env).map(([key, value]) => `Environment=${key}=${value}`);
   return [
     "[Unit]",
@@ -59,11 +61,13 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     "ReadOnly=true",
     "Tmpfs=/tmp",
     `Memory=${spec.memoryMb}m`,
-    `PidsLimit=${spec.pidsLimit}`,
     ...env,
     "",
     "[Service]",
     "Restart=always",
+    // The task limit is set on the unit's cgroup, not by podman: with runsc, podman --pids-limit failed to start
+    // the sandbox intermittently, while the cgroup limit holds. gVisor needs more than 32 tasks for its own sentry.
+    `TasksMax=${spec.pidsLimit}`,
     "",
     "[Install]",
     "WantedBy=multi-user.target",
