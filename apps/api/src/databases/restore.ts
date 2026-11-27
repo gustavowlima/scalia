@@ -135,7 +135,8 @@ export const applyRestoreStep = async (
   confirmation?: SwitchConfirmation,
 ): Promise<RestoreStepOutcome> => {
   if (job.completed.includes(to)) return { ok: true, job, applied: false };
-  if (!canTransition(RestoreStatus, job.phase, to))
+  // A step may run again in the phase it failed in (a failed validation stays in validating); other moves must be legal.
+  if (job.phase !== to && !canTransition(RestoreStatus, job.phase, to))
     return {
       ok: false,
       job,
@@ -162,10 +163,11 @@ export const applyRestoreStep = async (
       fix: `Run the step again; the job stays in ${job.phase} and resumes from there`,
     };
   }
+  // The job moves to validating, where the validation failed, so it can be discarded or validated again.
   if (!valid)
     return {
       ok: false,
-      job,
+      job: { ...job, phase: to },
       cause: "validation failed on the restored instance",
       fix: "Discard the restore and run it again from a different point in time",
     };
@@ -175,4 +177,19 @@ export const applyRestoreStep = async (
     applied: true,
     job: { ...job, phase: to, completed: [...job.completed, to] },
   };
+};
+
+// Continues a job from the phase it stopped in: the automatic steps run in order, and each step already in
+// job.completed is skipped. The job stops at awaiting_confirmation, because the switch is a person's decision.
+export const resumeRestoreJob = async (
+  job: RestoreJob,
+  driver: RestoreDriver,
+): Promise<RestoreStepOutcome> => {
+  let current = job;
+  for (const to of ["restoring", "validating", "awaiting_confirmation"] as const) {
+    const outcome = await applyRestoreStep(current, to, driver);
+    if (!outcome.ok) return outcome;
+    current = outcome.job;
+  }
+  return { ok: true, applied: true, job: current };
 };

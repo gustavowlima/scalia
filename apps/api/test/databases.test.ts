@@ -220,8 +220,8 @@ test("a failed validation keeps the restore in validating, where it can be disca
   job = await step(job, "restoring", failing);
   const outcome = await applyRestoreStep(job, "validating", failing);
   expect(outcome.ok).toBe(false);
-  if (!outcome.ok) expect(outcome.job.phase).toBe("restoring");
-  job = await step(job, "validating", driver);
+  if (!outcome.ok) expect(outcome.job.phase).toBe("validating");
+  job = await step(outcome.job, "validating", driver);
   job = await step(job, "discarded", driver);
   expect(job.phase).toBe("discarded");
   expect(calls).toContain("discard:shop-prod-restore-1");
@@ -232,4 +232,17 @@ test("an illegal jump is refused without calling the driver", async () => {
   const outcome = await applyRestoreStep(newJob(), "validating", driver);
   expect(outcome.ok).toBe(false);
   expect(calls).toEqual([]);
+});
+
+test("a failed validation can be discarded straight away, without validating again", async () => {
+  const { driver, calls } = fakeDriver();
+  const failing: RestoreDriver = { ...driver, validate: async () => false };
+  let job = newJob();
+  job = await step(job, "restoring", failing);
+  const failed = await applyRestoreStep(job, "validating", failing);
+  expect(failed.ok).toBe(false);
+  const discarded = await applyRestoreStep(failed.job, "discarded", driver);
+  expect(discarded.ok).toBe(true);
+  expect(discarded.job.phase).toBe("discarded");
+  expect(calls).toContain("discard:shop-prod-restore-1");
 });

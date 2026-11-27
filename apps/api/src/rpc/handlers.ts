@@ -1913,19 +1913,26 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           );
         }
         const records = yield* Effect.promise(() => store.auditChain.list());
-        // Every stored row needs its chain record, or the export would leave rows out of the check.
-        const rows = yield* Effect.promise(() => store.audit.list());
-        if (rows.length !== records.length) {
+        // Only this organization's slice is exported; its chain is its own, so the slice verifies alone.
+        const slice = recordsOfOrg(records, payload.orgId);
+        // Every record of this organization needs its audit row (the row id is the chain hash). A gap in another
+        // organization is not this organization's to see, and its count is not revealed here.
+        const rowIds = new Set(
+          (yield* Effect.promise(() => store.audit.list())).map((row) => row.id),
+        );
+        const missing = slice.filter(
+          (record) => !rowIds.has(record.event.audit?.hash ?? ""),
+        ).length;
+        if (missing > 0) {
           return yield* Effect.fail(
             new Conflict({
-              cause: `${rows.length - records.length} audit row(s) have no chain record, so the trail cannot be checked`,
-              fix: "Connect the audit chain to the store so every record is kept with its hash",
+              cause: `${missing} of this organization's audit record(s) have no audit row, so the trail cannot be checked`,
+              fix: "Connect the audit store so every record of the organization is kept with its hash",
             }),
           );
         }
         const exported = yield* Effect.tryPromise({
-          // Only this organization's slice is exported; its chain is its own, so the slice verifies alone.
-          try: () => exportAuditTrail(recordsOfOrg(records, payload.orgId), { from, to }),
+          try: () => exportAuditTrail(slice, { from, to }),
           catch: toRefusal,
         });
         // The whole trail is checked, not only the window: a break outside the window still refuses the export.
@@ -1940,7 +1947,8 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         }
         const fromMs = Date.parse(from);
         const toMs = Date.parse(to);
-        const events = records
+        // Only this organization's events leave the handler: the trail of other organizations is not part of the export.
+        const events = slice
           .filter((record) => {
             const at = Date.parse(record.event.timestamp);
             return at >= fromMs && at <= toMs;

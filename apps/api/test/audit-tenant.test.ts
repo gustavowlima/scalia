@@ -11,6 +11,7 @@ import {
   createTenantAuditDrain,
 } from "@/audit/pipeline";
 import { recordsOfOrg, verifyChain } from "@/audit/query";
+import { tenantOf } from "@/audit/tenant";
 import type { Principal } from "@/rpc/ports";
 import { createInMemoryStore, type Store } from "@/rpc/store";
 import { makeServerLayer } from "@/server";
@@ -118,4 +119,81 @@ test("each organization's records verify as their own chain", async () => {
   const other = await verifyChain(recordsOfOrg(collected, "org_other"));
   expect(acme).toEqual({ ok: true, checked: 2 });
   expect(other).toEqual({ ok: true, checked: 2 });
+});
+
+// Signs the events through the tenant drain, then stores each record in the chain and, when withRow says so, its audit row.
+const writeTrail = async (
+  store: Store,
+  events: ReadonlyArray<DrainContext>,
+  withRow: (ctx: DrainContext) => boolean,
+): Promise<void> => {
+  const signed: Array<DrainContext> = [];
+  const drain = createTenantAuditDrain(async (ctx) => {
+    signed.push(ctx);
+  });
+  for (const event of events) await drain(event);
+  for (const ctx of signed) {
+    await store.auditChain.append(ctx);
+    if (withRow(ctx)) {
+      await store.audit.append({
+        id: ctx.event.audit?.hash ?? "",
+        actor: "user:usr_owner",
+        action: "project.create",
+        target: "project:x",
+        result: "success",
+        at: ctx.event.timestamp,
+      });
+    }
+  }
+};
+
+const exportRange = { orgId: "org_acme", from: "2026-11-27T00:00:00Z", to: "2026-11-27T23:59:59Z" };
+
+const ownerStore = async (): Promise<Store> => {
+  const store = createInMemoryStore();
+  await store.members.put({
+    id: "mem_owner",
+    userId: "usr_owner",
+    scopeType: "org",
+    scopeId: "org_acme",
+    role: "owner",
+  });
+  return store;
+};
+
+test("an organization's export succeeds while another organization has a gap", async () => {
+  const store = await ownerStore();
+  await writeTrail(
+    store,
+    [eventFor(1, "org_acme"), eventFor(2, "org_acme"), eventFor(3, "org_other")],
+    (ctx) => tenantOf(ctx) !== "org_other",
+  );
+  const { url, dispose } = await serve(store);
+  try {
+    const exit = await callAs(url, "tok-owner", "audit.export", exportRange);
+    expect(Exit.isSuccess(exit)).toBe(true);
+    const events = Exit.isSuccess(exit) ? (exit.value as ReadonlyArray<unknown>) : [];
+    expect(events.length).toBe(2);
+  } finally {
+    await dispose();
+  }
+});
+
+test("a gap in the organization's own records refuses the export and counts only its records", async () => {
+  const store = await ownerStore();
+  await writeTrail(
+    store,
+    [eventFor(1, "org_acme"), eventFor(2, "org_acme"), eventFor(3, "org_other")],
+    (ctx) => tenantOf(ctx) === "org_other" || ctx.event.timestamp.endsWith("01Z"),
+  );
+  const { url, dispose } = await serve(store);
+  try {
+    const exit = await callAs(url, "tok-owner", "audit.export", exportRange);
+    expect(Exit.isFailure(exit)).toBe(true);
+    const cause = JSON.stringify(exit);
+    expect(cause).toContain("Conflict");
+    expect(cause).toContain("1 of this organization");
+  } finally {
+    await dispose();
+  }
 });
