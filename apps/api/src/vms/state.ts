@@ -3,7 +3,7 @@
 
 import { canTransition, VmState } from "@scalia/domain";
 
-type VmStateName = keyof typeof VmState;
+export type VmStateName = keyof typeof VmState;
 export type OsDigestResult = "match" | "drift" | "unknown";
 export type Result<T> =
   | { readonly ok: true; readonly value: T }

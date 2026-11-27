@@ -1,0 +1,1 @@
+ALTER TABLE "operation" ADD COLUMN "completed_steps" jsonb DEFAULT '[]' NOT NULL;

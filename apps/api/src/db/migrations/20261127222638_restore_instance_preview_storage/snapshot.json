@@ -1,0 +1,106 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "10f02080-2e8f-4415-85c6-f195f2a225fa",
+  "prevIds": [
+    "5b72f7b9-a27d-4915-87c9-147ab4f6f1fb"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "restore_job",
+        "instance_id"
+      ],
+      "writes": [
+        "s|col|public.restore_job.instance_id",
+        "n|col|public.restore_job.instance_id",
+        "e|col|public.restore_job.instance_id"
+      ],
+      "reads": [
+        "n|tbl|public.restore_job",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "restore_job",
+        "completed"
+      ],
+      "writes": [
+        "s|col|public.restore_job.completed",
+        "n|col|public.restore_job.completed",
+        "e|col|public.restore_job.completed"
+      ],
+      "reads": [
+        "n|tbl|public.restore_job",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managed_database",
+        "storage_connection_id"
+      ],
+      "writes": [
+        "s|colprop|public.managed_database.storage_connection_id.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.managed_database",
+        "n|sch|public",
+        "n|col|public.managed_database.storage_connection_id"
+      ],
+      "sqlHash": "ff3ff7d6d3f06f7d"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_job",
+        "name": "instance_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_job",
+        "name": "completed",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"managed_database\",\"storage_connection_id\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

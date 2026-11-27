@@ -2,10 +2,49 @@ import { expect, test } from "bun:test";
 import { place } from "@/scheduler/schedule";
 
 const vms = [
-  { id: "vm-a", roles: ["worker"], kvm: false, freeMemMb: 1024, freeCpu: 2 },
-  { id: "vm-b", roles: ["worker"], kvm: false, freeMemMb: 512, freeCpu: 2 },
-  { id: "vm-c", roles: ["control"], kvm: false, freeMemMb: 4096, freeCpu: 8 },
+  {
+    id: "vm-a",
+    roles: ["worker"],
+    kvm: false,
+    freeMemMb: 1024,
+    freeCpu: 2,
+    state: "ready" as const,
+  },
+  {
+    id: "vm-b",
+    roles: ["worker"],
+    kvm: false,
+    freeMemMb: 512,
+    freeCpu: 2,
+    state: "ready" as const,
+  },
+  {
+    id: "vm-c",
+    roles: ["control"],
+    kvm: false,
+    freeMemMb: 4096,
+    freeCpu: 8,
+    state: "ready" as const,
+  },
 ];
+
+test("a VM in drift or cordoned gets no replica, even with room to spare", () => {
+  const roomy = { roles: ["worker"], kvm: false, freeMemMb: 8192, freeCpu: 8 };
+  const pool = [
+    { ...roomy, id: "vm-drift", state: "drift" as const },
+    { ...roomy, id: "vm-cordoned", state: "cordoned" as const },
+    { ...roomy, id: "vm-ready", state: "ready" as const },
+  ];
+  expect(place(pool, { replicas: 1, memMb: 128, cpu: 1, needsKvm: false })).toEqual({
+    ok: true,
+    vmIds: ["vm-ready"],
+  });
+  // The only schedulable VM takes both replicas: the isolated ones never appear.
+  expect(place(pool, { replicas: 2, memMb: 128, cpu: 1, needsKvm: false })).toEqual({
+    ok: true,
+    vmIds: ["vm-ready", "vm-ready"],
+  });
+});
 
 test("replicas spread across worker VMs before stacking", () => {
   const result = place(vms, { replicas: 2, memMb: 256, cpu: 1, needsKvm: false });

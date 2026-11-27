@@ -1,10 +1,14 @@
+import { isolatesFromScheduling, type VmStateName } from "@/vms/state";
+
 // Places replicas on VMs (RF-23): role, capability, free resources, and spread across VMs first.
+// A VM in a state that isolates it from scheduling (drift, cordoned, draining, ...) never gets a replica (RF-53).
 export type VmSlot = {
   readonly id: string;
   readonly roles: ReadonlyArray<string>;
   readonly kvm: boolean;
   readonly freeMemMb: number;
   readonly freeCpu: number;
+  readonly state: VmStateName;
 };
 
 export type PlacementRequest = {
@@ -26,6 +30,7 @@ export const place = (vms: ReadonlyArray<VmSlot>, req: PlacementRequest): Placem
   for (let n = 0; n < req.replicas; n++) {
     const candidates = free
       .filter((vm) => vm.roles.includes("worker") && (!req.needsKvm || vm.kvm))
+      .filter((vm) => !isolatesFromScheduling(vm.state))
       .filter((vm) => vm.freeMemMb >= req.memMb && vm.freeCpu >= req.cpu)
       .sort((a, b) => Number(used.has(a.id)) - Number(used.has(b.id)) || b.freeMemMb - a.freeMemMb);
     const chosen = candidates[0];

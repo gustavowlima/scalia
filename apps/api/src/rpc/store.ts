@@ -176,6 +176,8 @@ export type Store = {
   readonly restores: {
     readonly put: (record: RestoreRecord) => Promise<void>;
     readonly get: (restoreId: string) => Promise<RestoreRecord | undefined>;
+    // Jobs not yet switched or discarded: what a restart resumes (databases/resume.ts).
+    readonly open: () => Promise<ReadonlyArray<RestoreRecord>>;
   };
   readonly vms: {
     readonly put: (vm: VmRecord) => Promise<void>;
@@ -328,6 +330,10 @@ export const createInMemoryStore = (): Store => {
         restores.set(record.id, record);
       },
       get: async (restoreId) => restores.get(restoreId),
+      open: async () =>
+        [...restores.values()].filter(
+          (record) => record.job.phase !== "switched" && record.job.phase !== "discarded",
+        ),
     },
     vms: {
       put: async (vm) => {

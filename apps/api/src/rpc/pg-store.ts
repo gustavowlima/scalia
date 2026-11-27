@@ -2,14 +2,15 @@
 // Queries run through the Effect Drizzle client in db/client.ts, on one runtime that owns the connection layer.
 // Ids pass through unchanged. The schema types them as uuid, so an id that is not a UUID is refused by Postgres.
 // A put writes the fields its record carries. Columns the record lacks stay NULL (see db/schema.ts), so no value is invented.
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, notInArray } from "drizzle-orm";
 import { Effect, ManagedRuntime } from "effect";
 import type { DrainContext } from "evlog";
 import { tenantOf } from "@/audit/tenant";
 import { ROLES, type Role } from "@/authz/policy";
+import type { RestorePhase } from "@/databases/restore";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import * as schema from "@/db/schema";
-import type { DeployPhase } from "@/deploy/operation";
+import type { DeployPhase, ForwardStep } from "@/deploy/operation";
 import { txtRecordFor } from "@/domains/custom";
 import type { HealthCheck } from "@/projects/rules";
 import type {
@@ -382,11 +383,6 @@ const toDatabase = (row: DatabaseRow): DatabaseRecord => ({
 
 const databasesStore = (run: Run): Store["databases"] => ({
   put: async (record) => {
-    // ponytail: the schema makes storage_connection_id NOT NULL, so a preview database without storage cannot be stored yet.
-    if (record.storageId === null)
-      throw new Error(
-        "managed database has no storage connection; managed_database.storage_connection_id is NOT NULL in db/schema.ts",
-      );
     const fields = {
       envId: record.envId,
       version: record.version,
@@ -428,13 +424,14 @@ const databasesStore = (run: Run): Store["databases"] => ({
   },
 });
 
-// restore_job has no instance column: the restore id is the instance id, and completed phases are not stored.
 const restoresStore = (run: Run): Store["restores"] => ({
   put: async (record) => {
     const fields = {
       databaseId: record.databaseId,
       pointInTime: record.job.pointInTime,
       status: record.job.phase,
+      instanceId: record.job.instanceId,
+      completed: [...record.job.completed],
       updatedAt: new Date(),
     };
     await run((db) =>
@@ -451,6 +448,15 @@ const restoresStore = (run: Run): Store["restores"] => ({
     if (row === undefined) return undefined;
     return toRestore(row);
   },
+  open: async () => {
+    const rows = await run((db) =>
+      db
+        .select()
+        .from(schema.restoreJob)
+        .where(notInArray(schema.restoreJob.status, ["switched", "discarded"])),
+    );
+    return rows.map(toRestore);
+  },
 });
 
 const toRestore = (row: RestoreRow): RestoreRecord => ({
@@ -458,10 +464,10 @@ const toRestore = (row: RestoreRow): RestoreRecord => ({
   databaseId: row.databaseId,
   job: {
     id: row.id,
-    instanceId: row.id,
+    instanceId: row.instanceId ?? row.id,
     pointInTime: row.pointInTime,
     phase: row.status,
-    completed: [],
+    completed: row.completed as ReadonlyArray<RestorePhase>,
   },
 });
 
@@ -832,23 +838,22 @@ export const createPostgresStore = (): Store => {
           throw new Error(
             `operation "${row.id}" has kind "${row.kind}", which the deploy store does not read`,
           );
-        // The table keeps a step count, not the completed steps, so completedSteps reads back empty.
         const error = isErrorShape(row.error) ? row.error : undefined;
         return {
           id: row.id,
           phase: checkedDeployPhase(row.phase),
-          completedSteps: [],
+          completedSteps: row.completedSteps as ReadonlyArray<ForwardStep>,
           kind: row.kind,
           targetId: row.targetId,
           ...(error === undefined ? {} : { error }),
         };
       },
       // The operation id is the idempotency key: the engine persists every step under the same id, so a repeat updates the row.
-      // The table stores a step count, not the step names; no read path uses the names yet.
       put: async (record) => {
         const fields = {
           phase: record.phase,
           step: record.completedSteps.length,
+          completedSteps: [...record.completedSteps],
           error: record.error ?? null,
           updatedAt: new Date(),
         };

@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9072297b-86db-4dc8-a5ae-dac30f196d84",
+  "prevIds": [
+    "10f02080-2e8f-4415-85c6-f195f2a225fa"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "operation",
+        "completed_steps"
+      ],
+      "writes": [
+        "s|col|public.operation.completed_steps",
+        "n|col|public.operation.completed_steps",
+        "e|col|public.operation.completed_steps"
+      ],
+      "reads": [
+        "n|tbl|public.operation",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "operation",
+        "name": "completed_steps",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

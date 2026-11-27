@@ -175,9 +175,9 @@
 
 - [ ] T064 [P] [US5] `storage.connect/validate/list/remove` com teste de gravar/ler/listar/apagar, detecção de Object Lock, política mínima gerada e bloqueio de remoção em uso em `apps/api/src/storage/`
 - [ ] T065 [US5] Imagem Postgres própria com pgBackRest, extensões aprovadas e assinatura no CI em `images/postgres/Containerfile`
-- [ ] T066 [US5] `database.create/get/delete` (recusa sem storage fora de preview; string de conexão como segredo) em `apps/api/src/databases/`
+- [x] T066 [US5] `database.create/get/delete` (recusa sem storage fora de preview; string de conexão como segredo) em `apps/api/src/databases/`
 - [ ] T067 [US5] Operações `db.create`, `db.backupCheck` no agente (Quadlet runtime `trusted` endurecido, pgBackRest com cifra no cliente e prefixo `org/projeto/ambiente/recurso/`) em `apps/agent/src/exec/postgres.ts` — unidade Quadlet do banco feita (apps/agent/src/exec/postgres.ts); falta o runtime real e o Core de Dados
-- [ ] T068 [US5] Restore PITR em instância nova com fases `pending → restoring → validating → awaiting_confirmation → switched | discarded`, retomável, em `apps/api/src/databases/restore.ts`
+- [~] T068 [US5] Restore PITR em instância nova com fases `pending → restoring → validating → awaiting_confirmation → switched | discarded`, retomável, em `apps/api/src/databases/restore.ts`
 - [ ] T069 [US5] Rotina de alerta: último backup além do RPO, WAL atrasado, storage inacessível em `apps/api/src/databases/monitor.ts` — avaliação de alertas feita (apps/api/src/databases/monitor.ts); falta a rotina agendada
 - [~] T070 [P] [US5] Comandos `scalia storage`, `scalia db`, `scalia restore` (com confirmação explícita da troca) em `apps/cli/src/commands/data.ts` — storage (listar, remover) e restauração (confirmar) ligados; criar banco e restaurar aguardam procedimentos
 - [ ] T071 [US5] Teste de integração: restore para o minuto anterior com perda ≤ 5 min em `tests/integration/pitr.test.ts`
@@ -191,7 +191,7 @@
 **Independent Test**: registrar 2 VMs, drenar uma sem erro visível, descomissionar e ver a conexão recusada.
 
 - [x] T072 [US6] `vm.createRegistrationToken` e consumo de uso único em `apps/api/src/vms/registration.ts` — token de registro de uso único, guardado só como hash, com comparação em tempo constante (apps/api/src/vms/registration.ts) — ligado ao RPC: vm.createRegistrationToken devolve o token uma vez; o Postgres ainda não aceita o token (falta a coluna de papéis) — persistido no Postgres com coluna de papéis (migração 20261127194422), guardando só o hash; testado com ida e volta
-- [ ] T073 [US6] Capacidades e `os_digest` reportados no registro e no boot; estado `drift` em `apps/agent/src/net/report.ts` e `apps/api/src/vms/state.ts`
+- [~] T073 [US6] Capacidades e `os_digest` reportados no registro e no boot; estado `drift` em `apps/agent/src/net/report.ts` e `apps/api/src/vms/state.ts`
 - [ ] T074 [US6] Operações cordon, drain (recria réplicas antes de remover; recusa se quebrar disponibilidade), manutenção e descomissionar (revoga certificado, limpa disco) em `apps/api/src/vms/actions.ts` — planejamento do drain feito (apps/api/src/vms/drain.ts); falta executar as operações
 - [~] T075 [P] [US6] Comando `scalia vm` (token, list, get, cordon, drain, maintenance, decommission com confirmação) em `apps/cli/src/commands/vm.ts` — VMs: listar, cordon, drain, decommission ligados; sair da manutenção sem procedimento no contrato (lacuna)
 - [ ] T076 [US6] Teste no simulador: drain sem perder réplicas disponíveis; VM descomissionada é recusada em `apps/api/test/vms.test.ts` — parcial: drain com disponibilidade e recusa testados no simulador (4 testes); faltam no simulador a transição cordon/drain e a remoção de VM para testar a recusa de VM descomissionada
@@ -258,3 +258,12 @@
 2. **Segurança mínima para uso interno**: + US2, US3, US4 (todas P1).
 3. **Completar o portão da fase**: + US5 (restore PITR), US6, US7; US8 por último.
 4. Fechar com T089 (portão) antes de iniciar a fase 2.
+
+## Notas de implementação (2026-11-27)
+
+- T066: banco de preview sem storage é gravado e lido (`managed_database.storage_connection_id` anulável, migração `20261127222638_restore_instance_preview_storage`). Teste em `apps/api/test/pg-preview-restore.test.ts`.
+- T068: o job de restore persiste a instância (`restore_job.instance_id`) e as fases concluídas (`restore_job.completed`). Ainda falta o executor durável que retoma o job sozinho após reinício, e a checagem de storage no restore.
+- T073: `place()` não escolhe VMs em estado que isola do agendamento (RF-53, `apps/api/test/scheduler.test.ts`). Ainda falta a comparação do `os_digest` com a API e o agente (`apps/agent/src/net/report.ts`).
+- (2026-11-27, segunda rodada) T044: os passos concluídos de uma operação de deploy são gravados e lidos do Postgres (`operation.completed_steps`), então uma retomada não repete passos. Teste: `apps/api/test/pg-operation.test.ts`.
+- (2026-11-27, segunda rodada) T068: `resumeOpenRestores` (`apps/api/src/databases/resume.ts`) retoma os jobs abertos a partir da fase guardada. Falha de validação mantém o job em `validating`, onde pode ser descartado (bug corrigido, `.specify/bugs/restore-failed-validation-phase`). Ainda falta disparar a retomada no boot, que depende do driver de restore no agente.
+- (2026-11-27, segunda rodada) audit.export: a verificação de linhas considera só os registros da organização, e o export devolve só os eventos dela (bug corrigido, `.specify/bugs/audit-export-row-count-scope`).

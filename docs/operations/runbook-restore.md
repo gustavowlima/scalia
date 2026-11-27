@@ -26,13 +26,13 @@ Status: **partial**. The CLI has `scalia restore --db <database> --at <time>` an
 3. Confirm: `scalia restore confirm <id>`. It asks for confirmation; `--yes` skips the prompt. The switch requires explicit confirmation, recorded with the name of the person who confirmed.
 4. If the result is not usable, discard it with the `restore.discard` procedure. It is allowed from `validating` or `awaiting_confirmation`. There is no CLI command for it yet.
 
-If a step fails, the job stays in the phase it was in, and a later call resumes it. For example, when validation fails, the job stays in `validating`, because the move to `awaiting_confirmation` did not happen. From there it can be discarded.
+If a step fails, the job stays in the phase it was in, and a later call resumes it. When validation fails, the job is in `validating`, and it can be discarded from there at once or validated again.
 
 ## If the panel restarts in the middle
 
-- Each completed phase is recorded and does not run again.
-- A step that was interrupted or failed stays in the previous phase. The next call resumes from there.
-- Resuming is not automatic yet. The durable executor that records phases and resumes the job does not exist (T068). ADR-018 requires durable execution for restore.
+- Each completed phase is stored with the job (`restore_job.completed`). A completed phase does not run again.
+- A step that was interrupted or failed stays in the previous phase. A resume continues from there.
+- The resume itself (`resumeOpenRestores` in `apps/api/src/databases/resume.ts`) runs the automatic steps of every open job. It is not started at boot yet: the restore driver that runs `pgBackRest` on the agent does not exist (T068). ADR-018 requires durable execution for restore.
 
 ## Expected time
 
@@ -42,5 +42,5 @@ Without a replica, the RTO is the time of a PITR restore, about 2 hours, dependi
 
 - Restore does not check the storage connection yet (T068).
 - No CLI command reads a job, or discards one (`restore.discard` exists only as RPC).
-- Durable execution and automatic resume (T068).
+- Resume at boot needs the restore driver on the agent (T068).
 - Restore test to one minute before the target (T071) and the weekly restore test (RF-44, phase 3).

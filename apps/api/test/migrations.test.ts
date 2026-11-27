@@ -45,40 +45,50 @@ const run = async (cmd: Array<string>) => {
     throw new Error(`${cmd.join(" ")} failed: ${await new Response(proc.stderr).text()}`);
 };
 
-const columnType = async (table: string, column: string): Promise<string | undefined> => {
+// The shape of the public schema: every column with its type and nullability. A migration that changes the shape
+// must be reverted by its down exactly, so the shape read after down + up is the shape read before.
+const schemaShape = async (): Promise<string> => {
   const sql = new Bun.SQL(url);
   try {
-    const rows = await sql`select data_type from information_schema.columns
-      where table_schema = 'public' and table_name = ${table} and column_name = ${column}`;
-    return rows[0]?.data_type;
+    const rows =
+      await sql`select table_name, column_name, data_type, is_nullable from information_schema.columns
+      where table_schema = 'public' order by table_name, column_name`;
+    const columns = rows as Array<{
+      table_name: string;
+      column_name: string;
+      data_type: string;
+      is_nullable: string;
+    }>;
+    return columns
+      .map((r) => `${r.table_name}.${r.column_name}:${r.data_type}:${r.is_nullable}`)
+      .join("\n");
   } finally {
     await sql.close();
   }
 };
 
-// down.ts reverts only the newest migration folder (today: audit_event_text_id, which changes audit_event.id from uuid to
-// text). Its down must put the column back to uuid, drop no table, and leave the earlier tables in place.
+// down.ts reverts only the newest migration folder. Its down must change the schema, leave the older tables in place,
+// and, once the migration is applied again, restore the schema exactly as it was.
 test.skipIf(!isTestDb)(
   "the newest migration goes down and back up, and the earlier tables stay",
   async () => {
     // Start from the fully migrated state, and always leave it migrated, even when an assertion fails.
     await run(["bunx", "drizzle-kit", "migrate"]);
-    const before = await countTables();
-    expect(await columnType("audit_event", "id")).toBe("text");
+    const before = await schemaShape();
+    const tablesBefore = await countTables();
     try {
       await run([process.execPath, "src/db/down.ts"]);
-      expect(await countTables()).toBe(before);
-      expect(await columnType("audit_event", "id")).toBe("uuid");
-      expect(await tableExists("audit_chain")).toBe(true);
+      expect(await schemaShape()).not.toBe(before);
+      expect(await countTables()).toBe(tablesBefore);
       expect(await tableExists("project_member")).toBe(true);
       expect(await tableExists("apikey")).toBe(true);
+      expect(await tableExists("audit_chain")).toBe(true);
       expect(await countColumn("service", "cpu_millicores")).toBe(1);
     } finally {
       await run(["bunx", "drizzle-kit", "migrate"]);
     }
-    expect(await countTables()).toBe(before);
-    expect(await columnType("audit_event", "id")).toBe("text");
-    expect(await tableExists("audit_chain")).toBe(true);
+    expect(await schemaShape()).toBe(before);
+    expect(await countTables()).toBe(tablesBefore);
   },
   120_000,
 );

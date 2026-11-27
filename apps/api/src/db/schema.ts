@@ -468,9 +468,8 @@ export const managedDatabase = pgTable("managed_database", {
     .references(() => environment.id),
   version: text("version").notNull(),
   sizeClass: text("size_class").notNull(),
-  storageConnectionId: uuid("storage_connection_id")
-    .notNull()
-    .references(() => storageConnection.id),
+  // Null for a preview database, which needs no storage (databases/create.ts).
+  storageConnectionId: uuid("storage_connection_id").references(() => storageConnection.id),
   vmId: uuid("vm_id").references(() => vm.id),
   status: text("status").notNull(),
   lastBackupAt: timestamp("last_backup_at", { withTimezone: true }),
@@ -487,6 +486,10 @@ export const restoreJob = pgTable("restore_job", {
   status: text("status", {
     enum: ["pending", "restoring", "validating", "awaiting_confirmation", "switched", "discarded"],
   }).notNull(),
+  // The instance the restore writes to. Null on rows written before this column existed: the restore id stands in.
+  instanceId: uuid("instance_id"),
+  // The phases already completed, in order, so a resumed job does not repeat them (databases/restore.ts).
+  completed: jsonb("completed").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   ...timestamps,
 });
 
@@ -524,6 +527,8 @@ export const operation = pgTable("operation", {
   targetId: uuid("target_id").notNull(),
   phase: text("phase").notNull(),
   step: integer("step").notNull().default(0),
+  // The steps already completed, in order. A resumed operation skips them (deploy/operation.ts).
+  completedSteps: jsonb("completed_steps").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   idempotencyKey: text("idempotency_key").notNull().unique(),
   deadline: timestamp("deadline", { withTimezone: true }),
   error: jsonb("error"),
