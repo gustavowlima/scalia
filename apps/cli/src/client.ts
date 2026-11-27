@@ -1,0 +1,254 @@
+import { Context, Effect, type FileSystem, type Path, Schema, Stream } from "effect";
+
+// One error type for panel failures and for refusals made before a call reaches the panel.
+// Every refusal names the cause and the fix so the user never has to guess.
+export class PlatError extends Schema.TaggedError<PlatError>()("PlatError", {
+  message: Schema.String,
+  cause: Schema.Unknown,
+  fix: Schema.String,
+}) {}
+
+export interface Project {
+  readonly name: string;
+}
+
+export interface Environment {
+  readonly project: string;
+  readonly name: string;
+}
+
+export interface Service {
+  readonly name: string;
+  readonly project: string;
+  readonly environment: string;
+  readonly image: string | null;
+  readonly replicas: number;
+  readonly port: number | null;
+}
+
+export interface Phase {
+  readonly name: string;
+  readonly status: string;
+}
+
+export interface Deployment {
+  readonly service: string;
+  readonly release: number;
+  readonly phases: ReadonlyArray<Phase>;
+}
+
+export interface Release {
+  readonly release: number;
+  readonly image: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+export interface ServiceStatus {
+  readonly name: string;
+  readonly status: string;
+  readonly release: number | null;
+}
+
+export interface Metric {
+  readonly name: string;
+  readonly value: number;
+  readonly unit: string;
+}
+
+export interface SecretVersion {
+  readonly name: string;
+  readonly version: number;
+}
+
+export interface Secret {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface Storage {
+  readonly name: string;
+  readonly endpoint: string;
+  readonly bucket: string;
+}
+
+export interface Database {
+  readonly name: string;
+  readonly status: string;
+}
+
+export interface Restore {
+  readonly id: string;
+  readonly db: string;
+  readonly at: string;
+  readonly status: string;
+  readonly phases: ReadonlyArray<Phase>;
+}
+
+export interface Vm {
+  readonly id: string;
+  readonly status: string;
+  readonly cordoned: boolean;
+  readonly maintenance: boolean;
+}
+
+export interface VmToken {
+  readonly token: string;
+  readonly expiresAt: string;
+}
+
+export interface DomainRecord {
+  readonly domain: string;
+  readonly txt: { readonly name: string; readonly value: string };
+}
+
+export interface DomainStatus {
+  readonly domain: string;
+  readonly certificate: string;
+  readonly expiresAt: string | null;
+}
+
+export interface AuditEvent {
+  readonly at: string;
+  readonly actor: string;
+  readonly action: string;
+  readonly target: string;
+}
+
+export interface AuditExport {
+  readonly format: string;
+  readonly content: string;
+}
+
+export interface Member {
+  readonly user: string;
+  readonly role: string;
+}
+
+// The token value is returned only by createToken; the panel never returns it again.
+export interface ApiToken {
+  readonly id: string;
+  readonly name: string;
+  readonly token: string;
+}
+
+// The live client reads the config file, so calls need the file system and path services; main.ts provides them.
+export type PanelRequirements = FileSystem.FileSystem | Path.Path;
+
+type Call<A> = Effect.Effect<A, PlatError, PanelRequirements>;
+
+// One method per panel operation the scalia commands need.
+export interface PanelClient {
+  createProject(input: { readonly name: string }): Call<Project>;
+  listProjects(): Call<ReadonlyArray<Project>>;
+  createEnvironment(input: { readonly project: string; readonly name: string }): Call<Environment>;
+  listEnvironments(input: { readonly project: string }): Call<ReadonlyArray<Environment>>;
+  createService(input: {
+    readonly project: string;
+    readonly environment: string;
+    readonly name: string;
+  }): Call<Service>;
+  getService(input: { readonly name: string }): Call<Service>;
+  updateService(input: {
+    readonly name: string;
+    readonly replicas?: number;
+    readonly port?: number;
+  }): Call<Service>;
+  deploy(input: { readonly service: string; readonly image: string }): Call<Deployment>;
+  rollback(input: { readonly service: string; readonly release: number }): Call<Deployment>;
+  listReleases(input: { readonly service: string }): Call<ReadonlyArray<Release>>;
+  status(): Call<ReadonlyArray<ServiceStatus>>;
+  streamLogs(input: {
+    readonly service: string;
+    readonly follow: boolean;
+    readonly release?: number;
+    readonly replica?: string;
+  }): Stream.Stream<string, PlatError, PanelRequirements>;
+  metrics(input: { readonly service: string }): Call<ReadonlyArray<Metric>>;
+  setSecret(input: { readonly name: string; readonly value: string }): Call<SecretVersion>;
+  revealSecret(input: { readonly name: string }): Call<Secret>;
+  connectStorage(input: {
+    readonly name: string;
+    readonly endpoint: string;
+    readonly bucket: string;
+  }): Call<Storage>;
+  listStorage(): Call<ReadonlyArray<Storage>>;
+  removeStorage(input: { readonly name: string }): Call<void>;
+  createDatabase(input: { readonly name: string }): Call<Database>;
+  getDatabase(input: { readonly name: string }): Call<Database>;
+  deleteDatabase(input: { readonly name: string }): Call<void>;
+  restoreDatabase(input: { readonly db: string; readonly at: string }): Call<Restore>;
+  confirmRestore(input: { readonly id: string }): Call<Restore>;
+  listVms(): Call<ReadonlyArray<Vm>>;
+  getVm(input: { readonly vm: string }): Call<Vm>;
+  issueVmToken(): Call<VmToken>;
+  cordonVm(input: { readonly vm: string }): Call<Vm>;
+  drainVm(input: { readonly vm: string }): Call<Vm>;
+  setVmMaintenance(input: { readonly vm: string; readonly enabled: boolean }): Call<Vm>;
+  decommissionVm(input: { readonly vm: string }): Call<void>;
+  addDomain(input: { readonly domain: string; readonly service: string }): Call<DomainRecord>;
+  domainStatus(input: { readonly domain: string }): Call<DomainStatus>;
+  queryAudit(input: {
+    readonly limit: number;
+    readonly since?: string;
+    readonly actor?: string;
+  }): Call<ReadonlyArray<AuditEvent>>;
+  exportAudit(input: { readonly format: string; readonly since?: string }): Call<AuditExport>;
+  setMember(input: { readonly user: string; readonly role: string }): Call<Member>;
+  removeMember(input: { readonly user: string }): Call<void>;
+  createToken(input: { readonly name: string }): Call<ApiToken>;
+  revokeToken(input: { readonly id: string }): Call<void>;
+}
+
+// Commands yield this service; main.ts provides it, tests provide a fake.
+export class PanelService extends Context.Service<PanelService, PanelClient>()("PanelClient") {}
+
+const notConnected = new PlatError({
+  message: "not connected to a panel yet",
+  cause: "This VM has no panel connection yet, so there is nothing to send the request to.",
+  fix: "Connect this VM to a panel with `scalia login` once the panel connection exists.",
+});
+
+const failNotConnected = Effect.fail(notConnected);
+
+// Used until the panel RPC client exists: every call fails with the same clear error.
+export const NotConnectedClient: PanelClient = {
+  createProject: () => failNotConnected,
+  listProjects: () => failNotConnected,
+  createEnvironment: () => failNotConnected,
+  listEnvironments: () => failNotConnected,
+  createService: () => failNotConnected,
+  getService: () => failNotConnected,
+  updateService: () => failNotConnected,
+  deploy: () => failNotConnected,
+  rollback: () => failNotConnected,
+  listReleases: () => failNotConnected,
+  status: () => failNotConnected,
+  streamLogs: () => Stream.fail(notConnected),
+  metrics: () => failNotConnected,
+  setSecret: () => failNotConnected,
+  revealSecret: () => failNotConnected,
+  connectStorage: () => failNotConnected,
+  listStorage: () => failNotConnected,
+  removeStorage: () => failNotConnected,
+  createDatabase: () => failNotConnected,
+  getDatabase: () => failNotConnected,
+  deleteDatabase: () => failNotConnected,
+  restoreDatabase: () => failNotConnected,
+  confirmRestore: () => failNotConnected,
+  listVms: () => failNotConnected,
+  getVm: () => failNotConnected,
+  issueVmToken: () => failNotConnected,
+  cordonVm: () => failNotConnected,
+  drainVm: () => failNotConnected,
+  setVmMaintenance: () => failNotConnected,
+  decommissionVm: () => failNotConnected,
+  addDomain: () => failNotConnected,
+  domainStatus: () => failNotConnected,
+  queryAudit: () => failNotConnected,
+  exportAudit: () => failNotConnected,
+  setMember: () => failNotConnected,
+  removeMember: () => failNotConnected,
+  createToken: () => failNotConnected,
+  revokeToken: () => failNotConnected,
+};

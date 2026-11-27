@@ -1,0 +1,116 @@
+import { Effect } from "effect";
+import { Argument, Command, Flag } from "effect/cli";
+import { PanelService, type Vm } from "@/client";
+import { confirmDestructive } from "@/commands/confirm";
+import { emit, runCommand } from "@/commands/output";
+
+const vmLine = (vm: Vm) =>
+  `${vm.id}  ${vm.status}${vm.cordoned ? "  cordoned" : ""}${vm.maintenance ? "  maintenance" : ""}`;
+
+const vmToken = Command.make("token", {}, () =>
+  runCommand("vm token", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const issued = yield* client.issueVmToken();
+      yield* emit(json, "vm token", { token: issued.token, expiresAt: issued.expiresAt }, [
+        `Enrollment token: ${issued.token}`,
+        `Expires at ${issued.expiresAt}. Use it once to connect a VM.`,
+      ]);
+    }),
+  ),
+).pipe(Command.withDescription("Issue an enrollment token for a new VM."));
+
+const vmList = Command.make("list", {}, () =>
+  runCommand("vm list", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const vms = yield* client.listVms();
+      yield* emit(json, "vm list", { vms }, vms.length === 0 ? ["No VMs."] : vms.map(vmLine));
+    }),
+  ),
+).pipe(Command.withDescription("List VMs."));
+
+const vmGet = Command.make("get", { vm: Argument.String("vm") }, ({ vm }) =>
+  runCommand("vm get", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const found = yield* client.getVm({ vm });
+      yield* emit(json, "vm get", { vm: found }, [vmLine(found)]);
+    }),
+  ),
+).pipe(Command.withDescription("Show a VM."));
+
+const vmCordon = Command.make("cordon", { vm: Argument.String("vm") }, ({ vm }) =>
+  runCommand("vm cordon", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const updated = yield* client.cordonVm({ vm });
+      yield* emit(json, "vm cordon", { vm: updated }, [
+        `Cordoned ${vm}: no new work will be placed.`,
+      ]);
+    }),
+  ),
+).pipe(Command.withDescription("Stop placing new work on a VM."));
+
+const vmDrain = Command.make("drain", { vm: Argument.String("vm") }, ({ vm }) =>
+  runCommand("vm drain", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const updated = yield* client.drainVm({ vm });
+      yield* emit(json, "vm drain", { vm: updated }, [`Draining ${vm}.`]);
+    }),
+  ),
+).pipe(Command.withDescription("Move the work off a VM."));
+
+const vmMaintenance = Command.make(
+  "maintenance",
+  {
+    vm: Argument.String("vm"),
+    enable: Flag.Boolean("enable").pipe(
+      Flag.withDescription("Enter maintenance; use --no-enable to leave it"),
+    ),
+  },
+  ({ vm, enable }) =>
+    runCommand("vm maintenance", (json) =>
+      Effect.gen(function* () {
+        const client = yield* PanelService;
+        const updated = yield* client.setVmMaintenance({ vm, enabled: enable });
+        yield* emit(json, "vm maintenance", { vm: updated }, [
+          `${vm} maintenance: ${enable ? "on" : "off"}.`,
+        ]);
+      }),
+    ),
+).pipe(Command.withDescription("Turn maintenance mode on or off for a VM."));
+
+const vmDecommission = Command.make(
+  "decommission",
+  {
+    vm: Argument.String("vm"),
+    yes: Flag.Boolean("yes").pipe(
+      Flag.withDescription("Skip the confirmation prompt"),
+      Flag.withDefault(false),
+    ),
+  },
+  ({ vm, yes }) =>
+    runCommand("vm decommission", (json) =>
+      Effect.gen(function* () {
+        yield* confirmDestructive(`decommission VM ${vm}`, yes);
+        const client = yield* PanelService;
+        yield* client.decommissionVm({ vm });
+        yield* emit(json, "vm decommission", { vm }, [`Decommissioned ${vm}.`]);
+      }),
+    ),
+).pipe(Command.withDescription("Remove a VM from the panel. Asks for confirmation first."));
+
+export const vm = Command.make("vm").pipe(
+  Command.withDescription("Manage VMs."),
+  Command.withSubcommands([
+    vmToken,
+    vmList,
+    vmGet,
+    vmCordon,
+    vmDrain,
+    vmMaintenance,
+    vmDecommission,
+  ]),
+);
