@@ -42,3 +42,24 @@ test("a linked database URL shows a link icon and the database it comes from, ne
   expect(screen.getByText("from orders-db")).toBeTruthy();
   expect(screen.queryByText("postgres://")).toBeNull();
 });
+
+// FR-025: the service's own secrets can be added and deleted from the tab; shared ones are read-only here.
+test("own secrets have a delete action, shared ones do not, and the add button is shown @002-web @FR-025", () => {
+  const deleted: string[] = [];
+  let added = 0;
+  render(
+    <VariablesView
+      secrets={[{ name: "API_KEY" }]}
+      shared={["SHARED_TOKEN"]}
+      onAdd={() => {
+        added += 1;
+      }}
+      onDelete={(name) => deleted.push(name)}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete API_KEY" }));
+  expect(deleted).toEqual(["API_KEY"]);
+  expect(screen.queryByRole("button", { name: "Delete SHARED_TOKEN" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
+  expect(added).toBe(1);
+});
