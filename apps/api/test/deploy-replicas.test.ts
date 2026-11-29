@@ -679,3 +679,43 @@ test.skipIf(!hasDb)(
     }
   },
 );
+
+// Bug placement-stacks-replicas: the spread counted the service's replicas of every release. With the live release stacked
+// on one worker, each new replica went to the other one, so the new release stacked too. The spread counts the replicas of
+// the release being placed; the superseded ones stop after the traffic shift.
+test.skipIf(!hasDb)(
+  "the replicas of a new release spread over the workers, whatever VM the live release holds",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update service set exposed = false where id = ${seeded.serviceId}`;
+      const [other] =
+        await sql`insert into vm (id, org_id, name, roles, state, capabilities, replica_block)
+        values (gen_random_uuid(), ${seeded.orgId}, ${`other-${crypto.randomUUID().slice(0, 8)}`}, '["worker"]'::jsonb,
+          'ready', '{"kvm":false,"vtpm":false,"cpus":2,"memoryMb":4096,"diskMb":10240}'::jsonb, '5') returning id`;
+      const live = crypto.randomUUID();
+      await sql`insert into release (id, service_id, number, image_digest, status)
+        values (${live}, ${seeded.serviceId}, 0, ${DIGEST}, 'live')`;
+      for (const index of [0, 1])
+        await sql`insert into replica (id, release_id, vm_id, ip, status)
+          values (${`${live}-${index}`}, ${live}, ${other.id}, ${`10.96.20.${index + 2}`}, 'running')`;
+      const { driver } = await driverFor(() => ({ ok: true }));
+      const ids = [`${seeded.releaseId}-0`, `${seeded.releaseId}-1`];
+      expect(
+        await driver.scaleNew(
+          seeded.serviceId,
+          DIGEST,
+          plan(
+            [],
+            ids.map((replicaId) => ({ releaseNumber: 1, replicaId })),
+          ),
+        ),
+      ).toEqual({ ok: true });
+      const vms = await Promise.all(ids.map(async (id) => (await rowOf(sql, id))?.vm_id));
+      expect(new Set(vms)).toEqual(new Set([seeded.vmId, other.id]));
+    } finally {
+      await sql.close();
+    }
+  },
+);

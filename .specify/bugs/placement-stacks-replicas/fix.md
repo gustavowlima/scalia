@@ -27,4 +27,7 @@ The scheduler spreads by the count of the service's replicas per VM, and a loade
 
 ## Deviations from Assessment
 
-None.
+- A third cause, found when verifying on OrbStack: with counts, the spread still counted the live release's replicas. The
+  live release was stacked on w2, so both new replicas went to w1. `placeReplica` now counts only the replicas of the release
+  being placed (the superseded ones stop after the shift). Test: deploy-replicas.test.ts "the replicas of a new release
+  spread over the workers, whatever VM the live release holds" (failed before, both on one VM). Full suite: 724 pass.

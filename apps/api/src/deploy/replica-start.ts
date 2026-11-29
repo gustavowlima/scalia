@@ -286,8 +286,9 @@ const placeReplica = Effect.fnUntraced(function* (input: CreateInput) {
     memMb: input.sizing.memoryMb,
     cpu: input.sizing.cpuMillicores,
     needsKvm: false,
+    // The spread counts this release's replicas (bug placement-stacks-replicas): the live release's stop after the shift.
     usedVmIds: loaded
-      .filter((replica) => replica.serviceId === input.service.id)
+      .filter((replica) => replica.releaseId === input.release.id)
       .map((replica) => replica.vmId),
   });
   if (!choice.ok)
