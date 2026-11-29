@@ -16,7 +16,7 @@ export function ServiceViewSwitch({
       : "rounded-control px-3 py-1 text-small font-medium text-text-muted no-underline hover:bg-fill hover:text-text";
   return (
     <nav
-      aria-label="Service views"
+      aria-label="Logs or metrics"
       className="flex gap-0.5 self-start rounded-control bg-fill-faint p-[3px]"
     >
       <Link

@@ -1,5 +1,5 @@
 import type { Vm } from "@scalia/contracts";
-import { IconChevronRight, IconPlus, IconServer2 } from "@tabler/icons-react";
+import { IconChevronRight, IconServer2 } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -43,14 +43,19 @@ export function ServersView({
   const addServer = (
     <RoleAction allowed={canManage} need="owner or admin">
       <Button tone="primary" size="sm" onClick={() => setAdding(true)}>
-        <IconPlus stroke={1.8} />
         Add server
       </Button>
     </RoleAction>
   );
 
   return (
-    <AppShell current="servers" title="Servers" width="wide" actions={addServer}>
+    // With no server the empty state holds the one primary action, so the header does not repeat it.
+    <AppShell
+      current="servers"
+      title="Servers"
+      width="wide"
+      actions={vms?.length === 0 && !error ? undefined : addServer}
+    >
       {error ? (
         error.tag === "Forbidden" ? (
           <Callout tone="warning">

@@ -2,19 +2,10 @@ import type { DeployRollbackRequest } from "@scalia/contracts";
 import { IconPackage } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  AppShell,
-  Button,
-  Callout,
-  EmptyState,
-  ErrorNotice,
-  RoleAction,
-  Status,
-} from "@/components";
-import { useActiveOperation } from "@/features/services/active-operation";
+import { Button, Callout, EmptyState, ErrorNotice, RoleAction, Status } from "@/components";
 import { shortDigest } from "@/features/services/deploy-view";
 import { isRollingBack } from "@/features/services/phases";
-import { ServiceTabs } from "@/features/services/service-tabs";
+import { ServiceShell, type ShellContext } from "@/features/services/service-shell";
 import { roleAtLeast, type ServiceScope, useMyRole } from "@/lib/scope";
 import type { Panel } from "@/rpc/client";
 import { toUiError, type UiError } from "@/rpc/errors";
@@ -112,12 +103,19 @@ function ReleaseState({ status }: { status: string }) {
 
 // The releases screen: reads release.list, rolls back with deploy.rollback, follows the operation it started.
 export function ServiceReleases({ scope }: { scope: ServiceScope }) {
+  return (
+    <ServiceShell scope={scope} current="releases">
+      {({ active }) => <ReleasesBody scope={scope} active={active} />}
+    </ServiceShell>
+  );
+}
+
+function ReleasesBody({ scope, active }: { scope: ServiceScope; active: ShellContext["active"] }) {
   const serviceId = scope.service.id;
   const releases = useQuery(
     rpcQuery(["release.list", serviceId], (panel: Panel) => panel["release.list"]({ serviceId })),
   );
   const role = useMyRole(scope.orgId, scope.project.id);
-  const active = useActiveOperation(serviceId);
   const [target, setTarget] = useState<number | undefined>(undefined);
   const [refusal, setRefusal] = useState<UiError | undefined>(undefined);
   const rollback = rpcMutation(
@@ -134,40 +132,32 @@ export function ServiceReleases({ scope }: { scope: ServiceScope }) {
       : undefined;
 
   return (
-    <AppShell
-      current="projects"
-      width="narrow"
-      crumbs={`${scope.project.name} / ${scope.env.name}`}
-      title={scope.service.name}
-    >
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 pb-[22px]">
-        <ServiceTabs scope={scope} current="releases" />
-        {releases.isPending && (
-          <p className="py-10 text-center text-body text-text-muted">Loading releases…</p>
-        )}
-        {releases.isError && <ErrorNotice error={toUiError(releases.error)} />}
-        {releases.isSuccess && (
-          <ReleasesView
-            releases={releases.data}
-            canRollback={roleAtLeast(role, "deployer")}
-            rollingBack={rollingBack}
-            refusal={refusal}
-            onRollback={async (releaseNumber) => {
-              setTarget(releaseNumber);
-              setRefusal(undefined);
-              try {
-                await rollback({
-                  serviceId,
-                  releaseNumber,
-                  idempotencyKey: globalThis.crypto.randomUUID(),
-                });
-              } catch (error) {
-                setRefusal(toUiError(error));
-              }
-            }}
-          />
-        )}
-      </div>
-    </AppShell>
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 pb-[22px]">
+      {releases.isPending && (
+        <p className="py-10 text-center text-body text-text-muted">Loading releases…</p>
+      )}
+      {releases.isError && <ErrorNotice error={toUiError(releases.error)} />}
+      {releases.isSuccess && (
+        <ReleasesView
+          releases={releases.data}
+          canRollback={roleAtLeast(role, "deployer")}
+          rollingBack={rollingBack}
+          refusal={refusal}
+          onRollback={async (releaseNumber) => {
+            setTarget(releaseNumber);
+            setRefusal(undefined);
+            try {
+              await rollback({
+                serviceId,
+                releaseNumber,
+                idempotencyKey: globalThis.crypto.randomUUID(),
+              });
+            } catch (error) {
+              setRefusal(toUiError(error));
+            }
+          }}
+        />
+      )}
+    </div>
   );
 }

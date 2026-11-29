@@ -158,3 +158,21 @@ Outros padrões que se repetem: o **botão primário aparece duplicado** no cabe
 
 - **S01, S02, S14, S16, Dashboard, Novo projeto 2 e 3, drawers (serviço, banco, deploy, deploy falho):** há frame, mas não há captura. Para fechar o T054 é preciso acrescentar essas rotas ao e2e de capturas (`a11y.spec.ts` ou um spec de capturas). Os drawers precisam de um passo que os abra.
 - **S13:** não tem frame (C-16) nem captura.
+
+## Aplicado em 2026-11-29
+
+Cada ajuste foi feito no lugar onde a peça é definida, não tela por tela.
+
+- **Resumo 1, SettingsNav.** Um só `SettingsShell` (`features/settings/settings-nav.tsx`) com o menu do frame: General, Members, API tokens, Backup destination, Account and security, com ícones, 200 px e 28 px até o conteúdo, no painel largo. General, Backup destination, Account and security, Members e Tokens usam o mesmo shell. Approvals, Registries e Integrations ficam ocultos até terem tela.
+- **Resumo 2, abas e ações do serviço.** Um `ServiceShell` (`features/services/service-shell.tsx`) com as abas Overview, Releases, Logs and metrics e Domains (nova), os botões "Edit settings" e "Deploy image", o diálogo de deploy e o drawer. Overview, Releases, Logs, Métricas e Domínios usam o shell. Em Logs, o segmentado Logs/Metrics divide a linha com a busca e os filtros.
+- **Resumo 4, abas e espaçamento.** As abas de rota (`NavTabs`, em `components/ui/tabs.tsx`) usam o mesmo desenho do `Tabs`: abas de 28 px num trilho de 3 px (34 px), com 6 px abaixo. O `GroupLabel` tem altura mínima de 24 px. Os rótulos "Service" (S07) passam a ser `GroupLabel`, com o recuo de 4 px. As abas do projeto (S05) usam o mesmo componente.
+- **Resumo 5, cor do estado.** O `Status` pinta o texto com a cor do tom também em `success` (verde), como o componente Status do frame. Isso contraria a regra de DESIGN.md ("green only on a status dot"), que precisa ser revista. No tema claro, `#248a3d` sobre a superfície ficava perto de 4,2:1 (T053); o verde do tema claro passou a `#1f7d36` (4,98:1 sobre `#fafafc`, 4,65:1 sobre `#f2f2f7`), e DESIGN.md foi atualizado.
+- **Repetidos.** S11 e S15: com a lista vazia, o primário fica só no EmptyState, e o cabeçalho não o repete. S17, S18 e S15: os botões do cabeçalho perdem o ícone "+". S03: "Replace", "New codes" e "Sign out" são ghost.
+
+### O que falta
+
+- Resumo 3 (vazio de Logs junto com as linhas): é defeito de estado e vai por `speckit.bug.assess`.
+- (dado) S04 StatTiles. S05 visão geral com tráfego. S10 subdomínio automático sempre listado. S11 grupo Organization. S17 nome e e-mail do membro. Activity StatTiles. S03 nome do navegador da sessão (dado parcial). S07 Replicas (dado parcial). Novo projeto: card de Registry (dado parcial).
+- Ajustes de tela ainda abertos: S03 chip "Current", limite de sessões, hierarquia de "You", tempo relativo. S04 campo Filter. S05 aba Secrets, segmentado de ambiente, avatar, "Manage" neutro. S06 coluna central, abas, "New service". S07 repositório antes do digest. S08 chip "Serving", meta em sans, número semibold. S09 ícone e "/" na busca, rodapé com o texto do frame, linhas de 25 px, rótulo de réplica. S09 métricas: Callout único, altura do segmentado, legenda. S10 "Add domain" no cabeçalho. S11 divisor sob o grupo. S17 "Remove" vermelho em cada linha, busca. S18 skeleton e EmptyState do sistema. General: `SettingRow` com descrição e "Check now" dentro da linha. Activity: Export no cabeçalho. Novo projeto: largura da coluna e tiles.
+- S07 sem release: "Deploy image" aparece no cabeçalho e no EmptyState (o mesmo padrão de S11 e S15, mas fora da lista pedida).
+- Capturas: as de `specs/002-web/screenshots` não foram refeitas (o Playwright não rodou).

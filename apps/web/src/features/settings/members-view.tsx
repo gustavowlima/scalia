@@ -1,9 +1,7 @@
 import type { Member, Person } from "@scalia/contracts";
-import { IconPlus } from "@tabler/icons-react";
 import type * as React from "react";
 import { useState } from "react";
 import {
-  AppShell,
   Button,
   Dialog,
   DialogContent,
@@ -21,7 +19,7 @@ import {
   SelectValue,
   Status,
 } from "@/components";
-import { SettingsNav } from "@/features/settings/settings-nav";
+import { SettingsShell } from "@/features/settings/settings-nav";
 import { choiceOf } from "@/lib/choice";
 import { MEMBER_ROLES, type MemberRole } from "@/lib/scope";
 import { toUiError, type UiError } from "@/rpc/errors";
@@ -64,78 +62,72 @@ export function MembersView(props: MembersViewProps) {
   };
 
   return (
-    <AppShell
-      current="settings"
-      crumbs="Settings"
+    <SettingsShell
+      current="members"
       title="Members"
-      width="wide"
       actions={
         <RoleAction allowed={canManage} need="owner">
           <Button tone="primary" size="sm" onClick={() => setAdding(true)}>
-            <IconPlus stroke={1.8} />
             Add member
           </Button>
         </RoleAction>
       }
     >
-      <div className="flex items-start gap-7">
-        <SettingsNav current="members" />
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          {props.scopePicker}
-          {shownError && <ErrorNotice error={shownError} />}
-          {members === undefined ? (
-            <p className="px-1 text-body text-text-muted">Loading members…</p>
-          ) : (
-            <>
-              <GroupLabel>Organization · {members.length}</GroupLabel>
-              <RowGroup>
-                {members.map((member) => (
-                  <ListRow
-                    key={member.id}
-                    title={<span className="font-mono text-small">{member.userId}</span>}
-                    desc={member.userId === me ? "you" : undefined}
-                    trailing={
-                      <div className="flex items-center gap-2">
-                        <RoleAction allowed={canManage} need="owner">
-                          <Select
-                            value={member.role}
-                            onValueChange={(v) => {
-                              const role = choiceOf(MEMBER_ROLES, v);
-                              if (role !== undefined)
-                                void attempt(() => onSetRole(member.userId, role));
-                            }}
+      <div className="flex w-full flex-col gap-2.5">
+        {props.scopePicker}
+        {shownError && <ErrorNotice error={shownError} />}
+        {members === undefined ? (
+          <p className="px-1 text-body text-text-muted">Loading members…</p>
+        ) : (
+          <>
+            <GroupLabel>Organization · {members.length}</GroupLabel>
+            <RowGroup>
+              {members.map((member) => (
+                <ListRow
+                  key={member.id}
+                  title={<span className="font-mono text-small">{member.userId}</span>}
+                  desc={member.userId === me ? "you" : undefined}
+                  trailing={
+                    <div className="flex items-center gap-2">
+                      <RoleAction allowed={canManage} need="owner">
+                        <Select
+                          value={member.role}
+                          onValueChange={(v) => {
+                            const role = choiceOf(MEMBER_ROLES, v);
+                            if (role !== undefined)
+                              void attempt(() => onSetRole(member.userId, role));
+                          }}
+                        >
+                          <SelectTrigger
+                            aria-label={`Role of ${member.userId}`}
+                            className="w-[150px]"
                           >
-                            <SelectTrigger
-                              aria-label={`Role of ${member.userId}`}
-                              className="w-[150px]"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {MEMBER_ROLES.map((role) => (
-                                <SelectItem key={role} value={role}>
-                                  {role}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </RoleAction>
-                        <RoleAction allowed={canManage} need="owner">
-                          <Button tone="danger" size="xs" onClick={() => setRemoving(member)}>
-                            Remove
-                          </Button>
-                        </RoleAction>
-                      </div>
-                    }
-                  />
-                ))}
-              </RowGroup>
-            </>
-          )}
-          {members !== undefined && members.length === 0 && (
-            <Status tone="muted">No members yet.</Status>
-          )}
-        </div>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {MEMBER_ROLES.map((role) => (
+                              <SelectItem key={role} value={role}>
+                                {role}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </RoleAction>
+                      <RoleAction allowed={canManage} need="owner">
+                        <Button tone="danger" size="xs" onClick={() => setRemoving(member)}>
+                          Remove
+                        </Button>
+                      </RoleAction>
+                    </div>
+                  }
+                />
+              ))}
+            </RowGroup>
+          </>
+        )}
+        {members !== undefined && members.length === 0 && (
+          <Status tone="muted">No members yet.</Status>
+        )}
       </div>
 
       {adding && (
@@ -171,7 +163,7 @@ export function MembersView(props: MembersViewProps) {
           }
         />
       </Dialog>
-    </AppShell>
+    </SettingsShell>
   );
 }
 

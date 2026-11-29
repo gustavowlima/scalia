@@ -9,12 +9,13 @@ export type StatusTone = "muted" | "primary" | "success" | "warning" | "danger";
 const statusText: Record<StatusTone, string> = {
   muted: "text-text-muted before:bg-text-dim",
   primary: "text-primary-text before:bg-primary",
-  success: "text-text-muted before:bg-success",
+  success: "text-success before:bg-success",
   warning: "text-warning before:bg-warning",
   danger: "text-danger before:bg-danger",
 };
 
-// A dot with a word for a state. Never colour alone. Quiet rule (DESIGN.md): "success" colours only the dot.
+// A dot with a word for a state. Never colour alone. The word takes the tone's colour, as the Doop Status component
+// (c72zqnhyck) draws it; muted stays grey.
 export function Status({
   tone = "muted",
   children,

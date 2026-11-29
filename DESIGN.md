@@ -15,7 +15,7 @@ Words: calm, clear, operational. Never like: a noisy dashboard where everything 
 - Design system source: Doop canvas "Design System" https://design.beyondthebytes.com.br/c/tAq7hTzYlC (tokens, ~45 components, dark and light themes, plus contrast themes).
 - Logo: "Rack em S" F1, three rounded bars offset into an S, middle bar primary blue, outer bars white on dark (https://design.beyondthebytes.com.br/a/YLgAgtJ8sf.svg). App icon: white bars on the blue tile.
 - Primary: `#0a84ff` (dark) / `#007aff` (light). Font: Inter; mono: JetBrains Mono.
-- Colour rule: neutral by default. Colour only carries meaning: red = failure, orange = warning or over a limit (meters from 60%), blue = in progress or the one primary action, green only on a status dot. Avatars and chips are neutral.
+- Colour rule: neutral by default. Colour only carries meaning: red = failure, orange = warning or over a limit (meters from 60%), blue = in progress or the one primary action, green only on a status (its dot and its label, as the frame's Status component). The light theme's green is #1f7d36, which keeps the label at 4.5:1 or more on the surfaces. Avatars and chips are neutral.
 
 ## References
 - Zorel canvas (https://design.beyondthebytes.com.br/c/QCZDK_vZug) — take: spacing and refinement; avoid: its specific content.

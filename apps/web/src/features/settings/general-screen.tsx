@@ -1,14 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  AppShell,
-  Button,
-  Callout,
-  ErrorNotice,
-  GroupLabel,
-  KeyValue,
-  RowGroup,
-} from "@/components";
+import { Button, Callout, ErrorNotice, GroupLabel, KeyValue, RowGroup } from "@/components";
+import { SettingsShell } from "@/features/settings/settings-nav";
 import { checkHealth } from "@/lib/auth-http";
 import { useOrgId } from "@/lib/scope";
 import { PANEL_VERSION } from "@/lib/version";
@@ -37,7 +30,7 @@ export function GeneralScreen() {
     }
   };
   return (
-    <AppShell current="settings" crumbs="Settings" title="General">
+    <SettingsShell current="general" title="General">
       <div className="flex w-full flex-col gap-2.5 pb-[22px]">
         {org.isError && <ErrorNotice error={toUiError(org.error)} />}
         <GroupLabel>Organization</GroupLabel>
@@ -63,7 +56,7 @@ export function GeneralScreen() {
         </div>
         {check?.error && <ErrorNotice error={check.error} />}
       </div>
-    </AppShell>
+    </SettingsShell>
   );
 }
 

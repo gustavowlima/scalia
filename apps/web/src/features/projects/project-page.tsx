@@ -1,9 +1,8 @@
 import type { Project } from "@scalia/contracts";
 import { IconFolder } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type * as React from "react";
-import { AppShell, EmptyState, ErrorNotice } from "@/components";
+import { AppShell, EmptyState, ErrorNotice, NavTabs } from "@/components";
 import { EnvDatabases } from "@/features/databases/env-databases";
 import { EnvironmentsBody } from "@/features/environments/environments-screen";
 import { NewEnvironment } from "@/features/environments/new-environment";
@@ -113,35 +112,22 @@ function Loaded({
 
 // The project's two phase-1 views (C-12): overview and environments.
 function ProjectTabs({ slug, section }: { slug: string; section: "overview" | "environments" }) {
-  const tab = "rounded-control px-3 py-1 text-small font-medium no-underline";
   return (
-    <nav
-      aria-label="Project views"
-      className="flex gap-0.5 self-start rounded-control bg-fill-faint p-[3px]"
-    >
-      <Link
-        {...routes.projectHome({ project: slug })}
-        aria-current={section === "overview" ? "page" : undefined}
-        className={
-          section === "overview"
-            ? `${tab} bg-fill-active text-text`
-            : `${tab} text-text-muted hover:bg-fill hover:text-text`
-        }
-      >
-        Overview
-      </Link>
-      <Link
-        {...routes.environments({ project: slug })}
-        aria-current={section === "environments" ? "page" : undefined}
-        className={
-          section === "environments"
-            ? `${tab} bg-fill-active text-text`
-            : `${tab} text-text-muted hover:bg-fill hover:text-text`
-        }
-      >
-        Environments
-      </Link>
-    </nav>
+    <NavTabs
+      label="Project views"
+      items={[
+        {
+          label: "Overview",
+          target: routes.projectHome({ project: slug }),
+          current: section === "overview",
+        },
+        {
+          label: "Environments",
+          target: routes.environments({ project: slug }),
+          current: section === "environments",
+        },
+      ]}
+    />
   );
 }
 

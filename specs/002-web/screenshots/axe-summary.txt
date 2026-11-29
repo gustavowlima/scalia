@@ -33,3 +33,109 @@ light settings members: color-contrast/serious/4
 light settings tokens: color-contrast/serious/5
 light account security: color-contrast/serious/44
 logs-load: 296 key presses, 297 frames, median 11 ms, p95 43 ms, max 84 ms
+dark projects: none
+dark new project: none
+dark project: none
+dark environment: none
+dark service: color-contrast/serious/1
+dark releases: none
+dark logs: none
+dark metrics: none
+dark domains: color-contrast/serious/1
+dark secrets: color-contrast/serious/2
+dark servers: color-contrast/serious/2
+dark activity: none
+dark settings: none
+dark settings storage: color-contrast/serious/1
+dark settings members: color-contrast/serious/1
+dark settings tokens: color-contrast/serious/1
+dark account security: none
+light projects: color-contrast/serious/5
+light new project: color-contrast/serious/6
+light project: color-contrast/serious/1
+light environment: color-contrast/serious/1
+light service: color-contrast/serious/9
+light releases: color-contrast/serious/5
+light logs: color-contrast/serious/3
+light metrics: color-contrast/serious/5
+light domains: color-contrast/serious/4
+logs-load: 178 key presses, 179 frames, median 13 ms, p95 59 ms, max 88 ms
+light secrets: color-contrast/serious/6
+light servers: color-contrast/serious/3
+light activity: color-contrast/serious/1
+light settings: color-contrast/serious/8
+light settings storage: color-contrast/serious/4
+light settings members: color-contrast/serious/4
+light settings tokens: color-contrast/serious/3
+light account security: color-contrast/serious/44
+dark projects: none
+dark new project: none
+dark project: none
+dark environment: none
+dark service: color-contrast/serious/1
+dark releases: none
+dark logs: none
+dark metrics: none
+logs-load: 120 key presses, 121 frames, median 20 ms, p95 105 ms, max 175 ms
+dark domains: color-contrast/serious/1
+dark secrets: color-contrast/serious/1
+dark servers: color-contrast/serious/1
+dark activity: none
+dark settings: none
+dark settings storage: color-contrast/serious/1
+dark settings members: color-contrast/serious/1
+dark settings tokens: color-contrast/serious/1
+dark account security: none
+light projects: color-contrast/serious/5
+light new project: color-contrast/serious/6
+light project: color-contrast/serious/1
+light environment: color-contrast/serious/1
+light service: color-contrast/serious/9
+light releases: color-contrast/serious/5
+light logs: color-contrast/serious/3
+light metrics: color-contrast/serious/5
+light domains: color-contrast/serious/4
+light secrets: color-contrast/serious/6
+light servers: color-contrast/serious/3
+light activity: color-contrast/serious/1
+light settings: color-contrast/serious/8
+light settings storage: color-contrast/serious/4
+light settings members: color-contrast/serious/4
+light settings tokens: color-contrast/serious/3
+light account security: color-contrast/serious/44
+logs-load: 190 key presses, 191 frames, median 14 ms, p95 72 ms, max 157 ms
+dark projects: color-contrast/serious/1
+dark new project: none
+dark project: none
+dark environment: none
+dark service: color-contrast/serious/1
+dark releases: color-contrast/serious/1
+dark logs: color-contrast/serious/1
+dark metrics: color-contrast/serious/1
+dark domains: color-contrast/serious/2
+dark secrets: color-contrast/serious/1
+dark servers: color-contrast/serious/1
+dark activity: none
+dark settings: none
+logs-load: 122 key presses, 123 frames, median 20 ms, p95 84 ms, max 131 ms
+dark settings storage: color-contrast/serious/1
+dark settings members: color-contrast/serious/1
+dark settings tokens: color-contrast/serious/1
+dark account security: none
+light projects: color-contrast/serious/4
+light new project: color-contrast/serious/6
+light project: color-contrast/serious/4
+light environment: color-contrast/serious/1
+light service: color-contrast/serious/9
+light releases: color-contrast/serious/7
+light logs: color-contrast/serious/7
+light metrics: color-contrast/serious/9
+light domains: color-contrast/serious/8
+light secrets: color-contrast/serious/5
+light servers: color-contrast/serious/2
+light activity: color-contrast/serious/1
+light settings: color-contrast/serious/8
+light settings storage: color-contrast/serious/4
+light settings members: color-contrast/serious/4
+light settings tokens: color-contrast/serious/3
+light account security: color-contrast/serious/43

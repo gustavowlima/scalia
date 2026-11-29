@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
-  AppShell,
   Button,
   Dialog,
   DialogContent,
@@ -18,6 +17,7 @@ import {
   TotpVerifyStep,
 } from "@/features/account/two-factor-dialog";
 import { verifyTotp } from "@/features/auth/auth-api";
+import { SettingsShell } from "@/features/settings/settings-nav";
 import {
   disableTotp,
   enableTotp,
@@ -65,7 +65,7 @@ export function SessionList({
             s.id !== "" && s.id === currentId ? (
               <Status tone="primary">Current</Status>
             ) : (
-              <Button tone="secondary" size="xs" onClick={() => onRevoke(s.id)} disabled={pending}>
+              <Button tone="ghost" size="xs" onClick={() => onRevoke(s.id)} disabled={pending}>
                 Sign out
               </Button>
             )
@@ -142,7 +142,7 @@ export function SecurityScreen() {
   const rows: ReadonlyArray<SessionRow> = sessions.data ?? [];
 
   return (
-    <AppShell current="settings" crumbs="Settings" title="Account and security">
+    <SettingsShell current="account" title="Account and security">
       <div className="flex w-full flex-col gap-2.5 pb-[22px]">
         {account.isError && <ErrorNotice error={toUiError(account.error)} />}
         <GroupLabel>You</GroupLabel>
@@ -169,7 +169,7 @@ export function SecurityScreen() {
                   {me?.twoFactorEnabled ? "On" : "Off"}
                 </Status>
                 <Button
-                  tone="secondary"
+                  tone="ghost"
                   size="xs"
                   onClick={() => setFlow(me?.twoFactorEnabled ? "replace" : "set-up")}
                   disabled={me === undefined || me === null}
@@ -184,7 +184,7 @@ export function SecurityScreen() {
             desc="Each code signs you in once, when the app is not at hand."
             trailing={
               <Button
-                tone="secondary"
+                tone="ghost"
                 size="xs"
                 onClick={() => setFlow("codes")}
                 disabled={!me?.twoFactorEnabled}
@@ -262,6 +262,6 @@ export function SecurityScreen() {
           )}
         </DialogContent>
       </Dialog>
-    </AppShell>
+    </SettingsShell>
   );
 }

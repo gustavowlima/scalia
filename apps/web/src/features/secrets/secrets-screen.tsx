@@ -80,7 +80,13 @@ export function SecretsScreen({ orgId, project }: { orgId: string; project: type
     projectList.length + orgList.length + serviceCount === 0;
 
   return (
-    <AppShell current="projects" crumbs="Projects" title={project.name} actions={newSecret}>
+    // With nothing stored the empty state holds the one primary action, so the header does not repeat it.
+    <AppShell
+      current="projects"
+      crumbs="Projects"
+      title={project.name}
+      actions={nothing ? undefined : newSecret}
+    >
       <div className="flex w-full flex-col gap-2.5 pb-[22px]">
         <p className="text-body text-text-muted">
           Values are never shown again after you save them. Services read them at start.

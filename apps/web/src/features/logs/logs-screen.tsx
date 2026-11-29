@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
-  AppShell,
   Button,
   EmptyState,
   ErrorNotice,
@@ -17,6 +16,7 @@ import {
 import type { LogEntry } from "@/features/logs/buffer";
 import { LiveLines } from "@/features/logs/live-lines";
 import { ServiceViewSwitch } from "@/features/logs/service-views";
+import { ServiceShell } from "@/features/services/service-shell";
 import { routes, serviceParams } from "@/lib/routes";
 import type { ServiceScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
@@ -78,65 +78,62 @@ export function LogsScreen({ scope }: { scope: ServiceScope }) {
     });
 
   return (
-    <AppShell
-      current="projects"
-      width="wide"
-      crumbs={`${scope.project.name} / ${scope.env.name}`}
-      title={scope.service.name}
-    >
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 pb-[22px]">
-        <ServiceViewSwitch scope={scope} active="logs" />
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Search lines"
-            placeholder="Search lines"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-[30px] w-[240px]"
-          />
-          <span className="flex-1" />
-          <FilterSelect
-            label="Release"
-            value={release}
-            onChange={pick(setRelease)}
-            options={[ALL, ...seen.releases.map(String)]}
-            render={(v) => (v === ALL ? "All releases" : `Release ${v}`)}
-          />
-          <FilterSelect
-            label="Replica"
-            value={replica}
-            onChange={pick(setReplica)}
-            options={[ALL, ...seen.replicas]}
-            render={(v) => (v === ALL ? "All replicas" : `Replica ${v.slice(-2)}`)}
-          />
-        </div>
-        {history.isPending && (
-          <p className="py-10 text-center text-body text-text-muted">
-            Loading the last hour of lines…
+    <ServiceShell scope={scope} current="logs" width="wide">
+      {() => (
+        <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 pb-[22px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <ServiceViewSwitch scope={scope} active="logs" />
+            <span className="flex-1" />
+            <Input
+              aria-label="Search lines"
+              placeholder="Search lines"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-[30px] w-[240px]"
+            />
+            <FilterSelect
+              label="Release"
+              value={release}
+              onChange={pick(setRelease)}
+              options={[ALL, ...seen.releases.map(String)]}
+              render={(v) => (v === ALL ? "All releases" : `Release ${v}`)}
+            />
+            <FilterSelect
+              label="Replica"
+              value={replica}
+              onChange={pick(setReplica)}
+              options={[ALL, ...seen.replicas]}
+              render={(v) => (v === ALL ? "All replicas" : `Replica ${v.slice(-2)}`)}
+            />
+          </div>
+          {history.isPending && (
+            <p className="py-10 text-center text-body text-text-muted">
+              Loading the last hour of lines…
+            </p>
+          )}
+          {history.isError && <LogsError error={history.error} scope={scope} />}
+          {history.isSuccess && (
+            <LiveLines
+              key={`${releaseNumber ?? ""}|${replicaId ?? ""}|${since}`}
+              serviceId={serviceId}
+              releaseNumber={releaseNumber}
+              replicaId={replicaId}
+              history={history.data}
+              // With no line in the history the tail starts at the window's start, which is fixed for this filter. A
+              // fallback made at render time changed on every render and reopened the tail each time.
+              since={history.data.at(-1)?.at ?? since}
+              search={search}
+              onSeen={onSeen}
+              empty={<NoLogLines scope={scope} />}
+            />
+          )}
+          <p className={cn("text-small text-text-dim")}>
+            Live, plus the last hour when the screen opens. Scalia keeps no log history beyond that.
+            Above 1,000 lines per second the oldest lines are dropped.
           </p>
-        )}
-        {history.isError && <LogsError error={history.error} scope={scope} />}
-        {history.isSuccess && (
-          <LiveLines
-            key={`${releaseNumber ?? ""}|${replicaId ?? ""}|${since}`}
-            serviceId={serviceId}
-            releaseNumber={releaseNumber}
-            replicaId={replicaId}
-            history={history.data}
-            // With no line in the history the tail starts at the window's start, which is fixed for this filter. A
-            // fallback made at render time changed on every render and reopened the tail each time.
-            since={history.data.at(-1)?.at ?? since}
-            search={search}
-            onSeen={onSeen}
-            empty={<NoLogLines scope={scope} />}
-          />
-        )}
-        <p className={cn("text-small text-text-dim")}>
-          Live, plus the last hour when the screen opens. Scalia keeps no log history beyond that.
-          Above 1,000 lines per second the oldest lines are dropped.
-        </p>
-      </div>
-    </AppShell>
+        </div>
+      )}
+    </ServiceShell>
   );
 }
 

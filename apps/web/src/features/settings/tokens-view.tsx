@@ -1,8 +1,6 @@
 import type { ApiTokenCreated, ApiTokenMeta } from "@scalia/contracts";
-import { IconPlus } from "@tabler/icons-react";
 import { useState } from "react";
 import {
-  AppShell,
   Button,
   Dialog,
   DialogContent,
@@ -20,7 +18,7 @@ import {
   SelectValue,
   Status,
 } from "@/components";
-import { SettingsNav } from "@/features/settings/settings-nav";
+import { SettingsShell } from "@/features/settings/settings-nav";
 import { choiceOf } from "@/lib/choice";
 import { MEMBER_ROLES, type MemberRole } from "@/lib/scope";
 import { toUiError, type UiError } from "@/rpc/errors";
@@ -68,64 +66,58 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
   };
 
   return (
-    <AppShell
-      current="settings"
-      crumbs="Settings"
+    <SettingsShell
+      current="tokens"
       title="API tokens"
-      width="wide"
       actions={
         <Button tone="primary" size="sm" onClick={() => setCreating(true)}>
-          <IconPlus stroke={1.8} />
           New token
         </Button>
       }
     >
-      <div className="flex items-start gap-7">
-        <SettingsNav current="tokens" />
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          {error && <ErrorNotice error={error} />}
-          {failure && <ErrorNotice error={failure} />}
-          {tokens === undefined && !error && (
-            <p className="px-1 text-body text-text-muted">Loading tokens…</p>
-          )}
-          {tokens !== undefined && tokens.length === 0 && (
-            <Status tone="muted">No API tokens yet. Create one for a script or a CI job.</Status>
-          )}
-          {tokens !== undefined && (
-            <>
-              <GroupLabel>Active · {active.length}</GroupLabel>
-              {active.length > 0 && (
-                <RowGroup>
-                  {active.map((t) => (
-                    <ListRow
-                      key={t.id}
-                      title={t.name}
-                      desc={`${scopeLabel(t, projects)} · ${t.role} · expires ${dateOf(t.expiresAt)}`}
-                      trailing={
-                        <Button tone="ghost" size="xs" onClick={() => void revoke(t.id)}>
-                          Revoke
-                        </Button>
-                      }
-                    />
-                  ))}
-                </RowGroup>
-              )}
-              <GroupLabel>Inactive · {inactive.length}</GroupLabel>
-              {inactive.length > 0 && (
-                <RowGroup>
-                  {inactive.map((t) => (
-                    <ListRow
-                      key={t.id}
-                      title={t.name}
-                      desc={`${scopeLabel(t, projects)} · ${t.role} · expired ${dateOf(t.expiresAt)}`}
-                      trailing={<Status tone="muted">Expired</Status>}
-                    />
-                  ))}
-                </RowGroup>
-              )}
-            </>
-          )}
-        </div>
+      <div className="flex w-full flex-col gap-2.5">
+        {error && <ErrorNotice error={error} />}
+        {failure && <ErrorNotice error={failure} />}
+        {tokens === undefined && !error && (
+          <p className="px-1 text-body text-text-muted">Loading tokens…</p>
+        )}
+        {tokens !== undefined && tokens.length === 0 && (
+          <Status tone="muted">No API tokens yet. Create one for a script or a CI job.</Status>
+        )}
+        {tokens !== undefined && (
+          <>
+            <GroupLabel>Active · {active.length}</GroupLabel>
+            {active.length > 0 && (
+              <RowGroup>
+                {active.map((t) => (
+                  <ListRow
+                    key={t.id}
+                    title={t.name}
+                    desc={`${scopeLabel(t, projects)} · ${t.role} · expires ${dateOf(t.expiresAt)}`}
+                    trailing={
+                      <Button tone="ghost" size="xs" onClick={() => void revoke(t.id)}>
+                        Revoke
+                      </Button>
+                    }
+                  />
+                ))}
+              </RowGroup>
+            )}
+            <GroupLabel>Inactive · {inactive.length}</GroupLabel>
+            {inactive.length > 0 && (
+              <RowGroup>
+                {inactive.map((t) => (
+                  <ListRow
+                    key={t.id}
+                    title={t.name}
+                    desc={`${scopeLabel(t, projects)} · ${t.role} · expired ${dateOf(t.expiresAt)}`}
+                    trailing={<Status tone="muted">Expired</Status>}
+                  />
+                ))}
+              </RowGroup>
+            )}
+          </>
+        )}
       </div>
       {creating && (
         <CreateTokenDialog
@@ -134,7 +126,7 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
           onCreate={onCreate}
         />
       )}
-    </AppShell>
+    </SettingsShell>
   );
 }
 

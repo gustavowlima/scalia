@@ -50,6 +50,10 @@ test("the live tail is not reopened when the screen re-renders with an empty his
       session: { id: "s1" },
     });
     client.setQueryData(["logs.query", "svc_1", undefined, undefined, since], []);
+    // The service shell (tabs and header actions) reads the running operation and the caller's role.
+    client.setQueryData(["operation.list", "svc_1"], []);
+    client.setQueryData(["member.list", "org", "o1"], []);
+    client.setQueryData(["member.list", "project", "p1"], []);
     const ui: React.ReactNode = (
       <QueryClientProvider client={client}>
         <LogsScreen scope={scope} />

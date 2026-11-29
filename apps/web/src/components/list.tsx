@@ -12,7 +12,7 @@ export function GroupLabel({
   end?: React.ReactNode;
 }) {
   return (
-    <div className="mt-2 flex items-center justify-between px-1 text-[13px] text-text-muted">
+    <div className="mt-2 flex min-h-6 items-center justify-between px-1 text-[13px] text-text-muted">
       <span>{children}</span>
       {end}
     </div>

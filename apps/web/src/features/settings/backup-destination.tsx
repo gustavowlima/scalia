@@ -7,7 +7,6 @@ import { IconDatabase } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
-  AppShell,
   Button,
   Callout,
   Dialog,
@@ -20,6 +19,7 @@ import {
   RowGroup,
   Status,
 } from "@/components";
+import { SettingsShell } from "@/features/settings/settings-nav";
 import {
   StorageConnectForm,
   type StorageFormInput,
@@ -65,9 +65,8 @@ export function BackupDestination({ orgId }: { orgId: string }) {
     : undefined;
 
   return (
-    <AppShell
-      current="settings"
-      crumbs="Settings"
+    <SettingsShell
+      current="storage"
       title="Backup destination"
       actions={
         <RoleAction allowed={canWrite} need="admin">
@@ -137,7 +136,7 @@ export function BackupDestination({ orgId }: { orgId: string }) {
           />
         </DialogContent>
       </Dialog>
-    </AppShell>
+    </SettingsShell>
   );
 }
 
