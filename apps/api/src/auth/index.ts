@@ -64,12 +64,20 @@ export const createAuth = (options: {
   });
 };
 
+// When the session's second factor was checked (secret.reveal needs it within 15 minutes, T054). For a user with 2FA on, the
+// two-factor plugin creates the session only after the code is verified, so the session's creation is the check's time. A user
+// without 2FA has no check, and an older session is no longer recent: step-up is signing in again.
+export const mfaAtOf = (session: {
+  readonly user: { readonly twoFactorEnabled?: boolean | null | undefined };
+  readonly session: { readonly createdAt: Date };
+}): Date | null => (session.user.twoFactorEnabled === true ? session.session.createdAt : null);
+
 // Resolves the caller of an RPC request from the Better Auth session: a bearer session token (bearer plugin) or the
 // browser's Cookie header. The bearer value is never read as a cookie.
 export const sessionAuthenticator = (auth: ReturnType<typeof createAuth>) => {
   const userOf = async (headers: Headers) => {
     const session = await auth.api.getSession({ headers });
-    return session === null ? null : { userId: session.user.id, recentMfaAt: null };
+    return session === null ? null : { userId: session.user.id, recentMfaAt: mfaAtOf(session) };
   };
   return {
     bearer: (token: string) => userOf(new Headers({ authorization: `Bearer ${token}` })),
