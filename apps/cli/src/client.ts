@@ -182,18 +182,30 @@ export interface PanelClient {
   }): Call<Secret>;
   listSecrets(input: { readonly service?: string | undefined }): Call<ReadonlyArray<SecretVersion>>;
   deleteSecret(input: { readonly name: string; readonly service?: string | undefined }): Call<void>;
+  // The credential is an organization secret whose value is {"accessKeyId": "...", "secretAccessKey": "..."}.
   connectStorage(input: {
     readonly name: string;
     readonly endpoint: string;
     readonly bucket: string;
+    readonly region: string;
+    readonly credentialSecretName: string;
+    readonly objectLock: boolean;
+    readonly prefix?: string | undefined;
   }): Call<Storage>;
   listStorage(): Call<ReadonlyArray<Storage>>;
   removeStorage(input: { readonly name: string }): Call<void>;
-  createDatabase(input: { readonly name: string }): Call<Database>;
-  getDatabase(input: { readonly name: string }): Call<Database>;
-  deleteDatabase(input: { readonly name: string }): Call<void>;
+  // Databases are named by their id; `env` is <project>/<environment>, `storage` a connection name.
+  createDatabase(input: {
+    readonly env: string;
+    readonly version: string;
+    readonly sizeClass: string;
+    readonly storage?: string | undefined;
+  }): Call<Database>;
+  getDatabase(input: { readonly id: string }): Call<Database>;
+  deleteDatabase(input: { readonly id: string }): Call<void>;
   restoreDatabase(input: { readonly db: string; readonly at: string }): Call<Restore>;
   confirmRestore(input: { readonly id: string }): Call<Restore>;
+  discardRestore(input: { readonly id: string }): Call<Restore>;
   listVms(): Call<ReadonlyArray<Vm>>;
   getVm(input: { readonly vm: string }): Call<Vm>;
   // `roles` the VM registers with (worker, edge); the token lives 24 h.
@@ -265,6 +277,7 @@ export const NotConnectedClient: PanelClient = {
   deleteDatabase: () => failNotConnected,
   restoreDatabase: () => failNotConnected,
   confirmRestore: () => failNotConnected,
+  discardRestore: () => failNotConnected,
   listVms: () => failNotConnected,
   getVm: () => failNotConnected,
   issueVmToken: () => failNotConnected,

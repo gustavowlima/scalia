@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { PanelService } from "@/client";
 import { confirmDestructive } from "@/commands/confirm";
@@ -17,12 +17,38 @@ const storageConnect = Command.make(
     name: Argument.String("name"),
     endpoint: Flag.String("endpoint").pipe(Flag.withDescription("Object storage endpoint URL")),
     bucket: Flag.String("bucket").pipe(Flag.withDescription("Bucket name")),
+    region: Flag.String("region").pipe(
+      Flag.withDefault("us-east-1"),
+      Flag.withDescription("Bucket region"),
+    ),
+    credential: Flag.String("credential").pipe(
+      Flag.withDescription(
+        'Organization secret whose value is {"accessKeyId": "…", "secretAccessKey": "…"}',
+      ),
+    ),
+    prefix: Flag.optional(
+      Flag.String("prefix").pipe(Flag.withDescription("Folder in the bucket for the backups")),
+    ),
+    noObjectLock: Flag.Boolean("no-object-lock").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "The bucket has no Object Lock (backups can then be deleted by the credential)",
+      ),
+    ),
   },
-  ({ name, endpoint, bucket }) =>
+  ({ name, endpoint, bucket, region, credential, prefix, noObjectLock }) =>
     runCommand("storage connect", (json) =>
       Effect.gen(function* () {
         const client = yield* PanelService;
-        const storage = yield* client.connectStorage({ name, endpoint, bucket });
+        const storage = yield* client.connectStorage({
+          name,
+          endpoint,
+          bucket,
+          region,
+          credentialSecretName: credential,
+          objectLock: !noObjectLock,
+          prefix: Option.getOrUndefined(prefix),
+        });
         yield* emit(json, "storage connect", { storage }, [`Connected storage ${storage.name}.`]);
       }),
     ),
@@ -64,23 +90,43 @@ export const storage = Command.make("storage").pipe(
   Command.withSubcommands([storageConnect, storageList, storageRemove]),
 );
 
-const dbCreate = Command.make("create", { name: Argument.String("name") }, ({ name }) =>
-  runCommand("db create", (json) =>
-    Effect.gen(function* () {
-      const client = yield* PanelService;
-      const db = yield* client.createDatabase({ name });
-      yield* emit(json, "db create", { database: db }, [
-        `Created database ${db.name} (${db.status}).`,
-      ]);
-    }),
-  ),
-).pipe(Command.withDescription("Create a database."));
+const dbCreate = Command.make(
+  "create",
+  {
+    env: Flag.String("env").pipe(Flag.withDescription("Environment, as <project>/<environment>")),
+    version: Flag.String("version").pipe(
+      Flag.withDefault("18"),
+      Flag.withDescription("PostgreSQL major version"),
+    ),
+    size: Flag.String("size").pipe(Flag.withDefault("small"), Flag.withDescription("Size class")),
+    storage: Flag.optional(
+      Flag.String("storage").pipe(
+        Flag.withDescription("Storage connection for the backups (required outside preview)"),
+      ),
+    ),
+  },
+  ({ env, version, size, storage }) =>
+    runCommand("db create", (json) =>
+      Effect.gen(function* () {
+        const client = yield* PanelService;
+        const db = yield* client.createDatabase({
+          env,
+          version,
+          sizeClass: size,
+          storage: Option.getOrUndefined(storage),
+        });
+        yield* emit(json, "db create", { database: db }, [
+          `Created database ${db.id} (${db.status}).`,
+        ]);
+      }),
+    ),
+).pipe(Command.withDescription("Create a database in an environment."));
 
-const dbGet = Command.make("get", { name: Argument.String("name") }, ({ name }) =>
+const dbGet = Command.make("get", { id: Argument.String("id") }, ({ id }) =>
   runCommand("db get", (json) =>
     Effect.gen(function* () {
       const client = yield* PanelService;
-      const db = yield* client.getDatabase({ name });
+      const db = yield* client.getDatabase({ id });
       yield* emit(json, "db get", { database: db }, [`${db.name}: ${db.status}`]);
     }),
   ),
@@ -88,14 +134,14 @@ const dbGet = Command.make("get", { name: Argument.String("name") }, ({ name }) 
 
 const dbDelete = Command.make(
   "delete",
-  { name: Argument.String("name"), yes: yesFlag },
-  ({ name, yes }) =>
+  { id: Argument.String("id"), yes: yesFlag },
+  ({ id, yes }) =>
     runCommand("db delete", (json) =>
       Effect.gen(function* () {
-        yield* confirmDestructive(`delete database ${name}`, yes);
+        yield* confirmDestructive(`delete database ${id}`, yes);
         const client = yield* PanelService;
-        yield* client.deleteDatabase({ name });
-        yield* emit(json, "db delete", { name }, [`Deleted database ${name}.`]);
+        yield* client.deleteDatabase({ id });
+        yield* emit(json, "db delete", { id }, [`Deleted database ${id}.`]);
       }),
     ),
 ).pipe(Command.withDescription("Delete a database. Asks for confirmation first."));
@@ -109,7 +155,7 @@ export const db = Command.make("db").pipe(
 export const restore = Command.make(
   "restore",
   {
-    db: Flag.String("db").pipe(Flag.withDescription("Database to restore")),
+    db: Flag.String("db").pipe(Flag.withDescription("Id of the database to restore")),
     at: Flag.String("at").pipe(Flag.withDescription("Point in time, ISO 8601")),
   },
   ({ db, at }) =>
@@ -140,5 +186,17 @@ export const restore = Command.make(
         }),
       ),
     ).pipe(Command.withDescription("Switch the database to a prepared restore.")),
+    Command.make("discard", { id: Argument.String("id"), yes: yesFlag }, ({ id, yes }) =>
+      runCommand("restore discard", (json) =>
+        Effect.gen(function* () {
+          yield* confirmDestructive(`discard restore ${id}`, yes);
+          const client = yield* PanelService;
+          const restore = yield* client.discardRestore({ id });
+          yield* emit(json, "restore discard", { restore }, [
+            `Discarded restore ${restore.id}; ${restore.db} keeps running as it was (${restore.status}).`,
+          ]);
+        }),
+      ),
+    ).pipe(Command.withDescription("Discard a prepared restore; the database is not switched.")),
   ]),
 );

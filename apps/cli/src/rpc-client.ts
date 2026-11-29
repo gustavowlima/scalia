@@ -276,9 +276,6 @@ const needsInput = (operation: string, cause: string) =>
 // How often `scalia logs --follow` reads the window again.
 const LOG_POLL = Duration.seconds(2);
 
-const DATABASE_BY_NAME =
-  "The panel identifies databases by ID and has no procedure that lists them, so a database name cannot be turned into an ID.";
-
 const toProject = (project: { readonly name: string }) => ({ name: project.name });
 const toEnvironment = (project: string, environment: { readonly name: string }) => ({
   project,
@@ -467,6 +464,20 @@ const secretScope = (service: string | undefined): Panel<SecretScope> =>
 const ROLES = ["owner", "admin", "deployer", "viewer", "secret-reader"] as const;
 const isRole = (role: string): role is (typeof ROLES)[number] =>
   (ROLES as ReadonlyArray<string>).includes(role);
+
+// The panel's restore job is one status (its phases live on the restore's own record); the CLI shows that status.
+const toRestore = (restore: {
+  readonly id: string;
+  readonly databaseId: string;
+  readonly pointInTime: string;
+  readonly status: string;
+}) => ({
+  id: restore.id,
+  db: restore.databaseId,
+  at: restore.pointInTime,
+  status: restore.status,
+  phases: [{ name: "restore", status: restore.status }],
+});
 
 const vmDetail = (vmId: string) =>
   callPanel(PanelRpc, (client) => client["vm.get"]({ vmId })).pipe(Effect.map(toVm));
@@ -686,12 +697,21 @@ export const panelClient: PanelClient = {
       ),
       Effect.asVoid,
     ),
-  connectStorage: () =>
-    Effect.fail(
-      needsInput(
-        "storage connect",
-        "The panel needs a region, a credential secret name and an object-lock setting for a storage connection; scalia storage connect takes none of them yet.",
-      ),
+  connectStorage: ({ name, endpoint, bucket, region, credentialSecretName, objectLock, prefix }) =>
+    orgCall((orgId) =>
+      callPanel(PanelRpc, (client) =>
+        client["storage.connect"]({
+          orgId,
+          name,
+          endpoint,
+          bucket,
+          region,
+          credentialSecretName,
+          objectLock,
+          ...(prefix === undefined ? {} : { prefix }),
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(Effect.map(toStorage)),
     ),
   listStorage: () =>
     orgCall((orgId) => storagesIn(orgId).pipe(Effect.map((items) => items.map(toStorage)))),
@@ -703,27 +723,82 @@ export const panelClient: PanelClient = {
         yield* callPanel(PanelRpc, (client) => client["storage.remove"]({ storageId: found.id }));
       }),
     ),
-  createDatabase: () =>
-    Effect.fail(
-      needsInput(
-        "db create",
-        "The panel needs an environment, a version and a size class for a database, and it stores no database name; scalia db create takes none of them yet.",
-      ),
+  createDatabase: ({ env, version, sizeClass, storage }) =>
+    orgCall((orgId) =>
+      Effect.gen(function* () {
+        const [projectName, envName, ...rest] = env.split("/");
+        if (
+          projectName === undefined ||
+          envName === undefined ||
+          rest.length > 0 ||
+          projectName === "" ||
+          envName === ""
+        )
+          return yield* Effect.fail(
+            new PlatError({
+              message: `"${env}" is not an environment reference`,
+              cause: "A database belongs to one environment of one project.",
+              fix: "Pass --env <project>/<environment>, for example web/production.",
+            }),
+          );
+        const project = yield* projectNamed(orgId, projectName);
+        const environment = yield* envsIn(project.id).pipe(
+          Effect.flatMap((items) =>
+            pickOne("environment", envName, items, `scalia env list --project ${projectName}`),
+          ),
+        );
+        const storageId =
+          storage === undefined
+            ? undefined
+            : (yield* storagesIn(orgId).pipe(
+                Effect.flatMap((items) =>
+                  pickOne("storage", storage, items, "scalia storage list"),
+                ),
+              )).id;
+        const created = yield* callPanel(PanelRpc, (client) =>
+          client["database.create"]({
+            envId: environment.id,
+            version,
+            sizeClass,
+            ...(storageId === undefined ? {} : { storageId }),
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        );
+        return { id: created.id, name: created.id, status: created.status, tunnelEnabled: false };
+      }),
     ),
-  getDatabase: () => Effect.fail(notOffered("db get", DATABASE_BY_NAME)),
-  deleteDatabase: () => Effect.fail(notOffered("db delete", DATABASE_BY_NAME)),
-  restoreDatabase: () => Effect.fail(notOffered("restore", DATABASE_BY_NAME)),
+  // database.get has no tunnel switch; the environment's database list carries it.
+  getDatabase: ({ id }) =>
+    Effect.gen(function* () {
+      const found = yield* callPanel(PanelRpc, (client) =>
+        client["database.get"]({ databaseId: id }),
+      );
+      const listed = yield* callPanel(PanelRpc, (client) =>
+        client["database.list"]({ envId: found.envId }),
+      );
+      const tunnel = listed.find((item) => item.id === id)?.tunnel ?? false;
+      return { id: found.id, name: found.id, status: found.status, tunnelEnabled: tunnel };
+    }),
+  deleteDatabase: ({ id }) =>
+    callPanel(PanelRpc, (client) =>
+      client["database.delete"]({ databaseId: id, idempotencyKey: crypto.randomUUID() }),
+    ).pipe(Effect.asVoid),
+  restoreDatabase: ({ db, at }) =>
+    callPanel(PanelRpc, (client) =>
+      client["database.restore"]({
+        databaseId: db,
+        pointInTime: at,
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    ).pipe(Effect.map(toRestore)),
   confirmRestore: ({ id }) =>
-    callPanel(PanelRpc, (client) => client["restore.confirm"]({ restoreId: id })).pipe(
-      // The panel's restore job has no phase list yet, so the phases stay empty.
-      Effect.map((restore) => ({
-        id: restore.id,
-        db: restore.databaseId,
-        at: restore.pointInTime,
-        status: restore.status,
-        phases: [],
-      })),
-    ),
+    callPanel(PanelRpc, (client) =>
+      client["restore.confirm"]({ restoreId: id, idempotencyKey: crypto.randomUUID() }),
+    ).pipe(Effect.map(toRestore)),
+  discardRestore: ({ id }) =>
+    callPanel(PanelRpc, (client) =>
+      client["restore.discard"]({ restoreId: id, idempotencyKey: crypto.randomUUID() }),
+    ).pipe(Effect.map(toRestore)),
   listVms: () => orgCall((orgId) => vmsIn(orgId).pipe(Effect.map((items) => items.map(toVm)))),
   getVm: ({ vm }) => withVm(vm, vmDetail),
   // A registration token lives 24 h, the window the agent's registration documents.

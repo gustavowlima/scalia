@@ -10,7 +10,7 @@ export const dbTunnel = Command.make("tunnel", { name: Argument.String("name") }
   runCommand("db tunnel", (json) =>
     Effect.gen(function* () {
       const client = yield* PanelService;
-      const db = yield* client.getDatabase({ name });
+      const db = yield* client.getDatabase({ id: name });
       if (!db.tunnelEnabled) {
         return yield* Effect.fail(
           refusal(
