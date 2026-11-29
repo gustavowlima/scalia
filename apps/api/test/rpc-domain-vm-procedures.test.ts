@@ -225,6 +225,31 @@ test("vm.cordon moves a ready VM to cordoned and returns the VM", async () => {
   expect(log).toEqual([]);
 });
 
+// Bug uncordon-clears-drift (T073 audit, 2026-11-29): vm.uncordon accepted any state that may move to ready, so it cleared
+// drift (an OS image that differs from the expected one) and unreachable without a word. It moves a cordoned VM only.
+test("vm.uncordon moves a cordoned VM to ready, and refuses a VM in drift or unreachable, which keeps its state", async () => {
+  const store = await seed();
+  const handlers = handlersOver(store, { fleet: fleetWith(store).fleet });
+  await store.vms.put({
+    id: "vm1",
+    orgId: "org_acme",
+    name: "a",
+    roles: ["worker"],
+    state: "cordoned",
+  });
+  const back = okValue<{ state: string }>(
+    await callAs(handlers, "tok-owner", "vm.uncordon", { vmId: "vm1" }),
+  );
+  expect(back.state).toBe("ready");
+  for (const state of ["drift", "unreachable"] as const) {
+    await store.vms.put({ id: "vm2", orgId: "org_acme", name: "b", roles: ["worker"], state });
+    const refused = failureOf(await callAs(handlers, "tok-owner", "vm.uncordon", { vmId: "vm2" }));
+    expect(refused?._tag).toBe("Conflict");
+    expect(refused?.cause).toContain(state);
+    expect((await store.vms.get("vm2"))?.state).toBe(state);
+  }
+});
+
 test("vm.decommission revokes the certificate, then erases the disk, then records the state", async () => {
   const store = await seed();
   await store.vms.put({

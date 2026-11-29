@@ -1387,7 +1387,9 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           localActions.vmUncordon,
           target,
         );
-        if (!canTransition(VmState, vm.state, "ready")) {
+        // Uncordon undoes a cordon. Other ways back to ready (drift, unreachable) clear on the VM's own report, never here
+        // (bug uncordon-clears-drift).
+        if (vm.state !== "cordoned" || !canTransition(VmState, vm.state, "ready")) {
           return yield* deny(
             principal,
             localActions.vmUncordon,
