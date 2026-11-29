@@ -56,12 +56,17 @@ need sysctl procps procps-ng
 if command -v podman >/dev/null 2>&1; then
   version="$(podman version --format '{{.Client.Version}}' 2>/dev/null || echo 0)"
   major="${version%%.*}" rest="${version#*.}" minor="${rest%%.*}"
-  # Podman 5: on 4.9 (Ubuntu 24.04) a replica started by systemd is refused by UserNS=auto ("needs a user namespace with size
-  # 67278 that is bigger than the maximum value allowed with userns=auto 65536"), while the same command from a shell starts.
-  if [ "${major:-0}" -lt 5 ]; then
-    missing+=("podman 5.0 or newer (found $version): replicas run with UserNS=auto, which Podman 4 refuses under systemd")
+  if [ "${major:-0}" -lt 4 ] || { [ "${major:-0}" -eq 4 ] && [ "${minor:-0}" -lt 4 ]; }; then
+    missing+=("podman 4.4 or newer (found $version): Quadlet runs agent-net, Caddy and the replicas")
   fi
 fi
+# Each replica takes 65536 ids from the "containers" ranges (UserNS=auto:size=65536); a range already set must hold at least 64.
+for idmap in /etc/subuid /etc/subgid; do
+  count="$(awk -F: '$1 == "containers" { total += $3 } END { print total + 0 }' "$idmap" 2>/dev/null || echo 0)"
+  if [ "$count" -gt 0 ] && [ "$count" -lt 4194304 ]; then
+    missing+=("a larger containers range in $idmap ($count ids; each replica takes 65536, so at least 4194304, e.g. containers:2147483647:2147483648)")
+  fi
+done
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "install.sh: this host lacks what the Scalia agent needs; install it, then run install.sh again:" >&2
   printf '  - %s\n' "${missing[@]}" >&2

@@ -30,7 +30,7 @@ test("unit runs under crun with the trusted hardening flags", () => {
   const text = renderPostgresUnit(op);
   for (const line of [
     "PodmanArgs=--runtime=crun",
-    "UserNS=auto",
+    "UserNS=auto:size=65536",
     "DropCapability=ALL",
     "NoNewPrivileges=true",
     "MemoryMax=1024M",

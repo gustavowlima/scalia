@@ -7,6 +7,9 @@
 export const SECRETS_ROOT = "/run/scalia/secrets";
 // The description renderReplicaUnit writes into every replica unit: how a loaded replica is told from another service.
 export const REPLICA_DESCRIPTION = "Scalia replica ";
+// The user namespace of a replica (and of a managed database): auto, with the size named. Podman 4.9 sizes a bare auto itself
+// under systemd and refuses the start (bug podman4-userns-systemd); 65536 is the size Podman 5 picks.
+export const CONTAINER_USERNS = "auto:size=65536";
 
 export type ReplicaSpec = {
   readonly name: string;
@@ -83,7 +86,7 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     `Exec=${spec.command.map((arg) => JSON.stringify(arg)).join(" ")}`,
     `Network=${spec.network}`,
     `IP=${spec.ip}`,
-    "UserNS=auto",
+    `UserNS=${CONTAINER_USERNS}`,
     `User=${spec.uid}`,
     "PodmanArgs=--runtime=runsc",
     "DropCapability=ALL",
@@ -164,7 +167,11 @@ const RULES = {
   // A non-zero UID: root in the container would be root on the host under gVisor.
   User: { accepts: (value) => /^[1-9]\d*$/.test(value), wants: "a non-zero UID" },
   // Only auto: a host user namespace puts the container's root on the host's uid 0.
-  UserNS: { accepts: (value) => value === "auto", wants: "UserNS=auto" },
+  // Plain auto stays accepted: a unit installed before the size was named is still the replica's own.
+  UserNS: {
+    accepts: (value) => value === CONTAINER_USERNS || value === "auto",
+    wants: `UserNS=${CONTAINER_USERNS}`,
+  },
   // A named network: host joins the host's network, container:<id> and ns:<path> join another namespace.
   Network: { accepts: isNetworkName, wants: "a network name (not host, container:... or ns:...)" },
   // The runtime is gVisor and nothing else (PodmanArgs is the only way to pass a podman argument).

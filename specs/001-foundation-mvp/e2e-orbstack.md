@@ -138,9 +138,10 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   `refused-start-leaves-unit` (`.specify/bugs/`). Também no instalador: escolha do cofre (`--vault`), cosign e as faixas
   `containers` do `/etc/subuid` na verificação e na instalação, reinício do `agent-exec` na atualização, o diretório do Caddy
   dono root, e a mensagem `[object Object]` do envio de métricas.
-- Podman 4.9 (Ubuntu 24.04): uma réplica iniciada pelo systemd é recusada com `the container needs a user namespace with size
-  67278 that is bigger than the maximum value allowed with userns=auto 65536`; o mesmo comando num shell sobe. Com
-  `UserNS=auto:size=65536` sobe também sob o systemd. O instalador agora exige Podman 5; trocar a unidade da réplica para o
-  tamanho explícito muda o texto esperado nos testes de contrato e fica para decisão do desenvolvedor.
+- Podman 4.9 (Ubuntu 24.04): uma réplica iniciada pelo systemd era recusada (`the container needs a user namespace with size
+  67278 that is bigger than the maximum value allowed with userns=auto 65536`). Corrigido com `UserNS=auto:size=65536` nas
+  unidades de réplica e de banco (bug `podman4-userns-systemd`): deploy com uma réplica no w3 (Podman 4.9) e outra no w2
+  (Podman 5.7), 143/143 pedidos OK durante o rollout. Com o tamanho explícito, a faixa `containers` precisa caber várias
+  réplicas: `install.sh --check` recusa uma faixa já configurada com menos de 4194304 ids.
 - Ambiente (não é produto): o gVisor copiado precisa dos auxiliares de `/usr/bin/gvisor-bin`, e o gerador `lxc` do OrbStack põe
   um drop-in em todo serviço, que o agente recusa com razão. Os dois foram resolvidos à mão nas máquinas novas.

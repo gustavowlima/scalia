@@ -15,7 +15,7 @@ The reference for each process is in [processes.md](processes.md): the panel, th
 | S3 bucket with Object Lock | Backups of the panel and of databases (ADR-030) | Pending: T064 (validation and Object Lock) |
 | OIDC provider | SSO login with 2FA (RF-02) | Partial: T047 (device flow), T052 (CLI) |
 | Cloudflare zone (optional) | Tunnel and Cloudflare Access (RF-32, RF-33) | Phase 2, no phase 1 task |
-| App VMs (roles `worker`, `edge`) | Run the apps | Any systemd Linux host with Podman 5.0 or newer; `packaging/agent/install.sh` installs the agent (spec `os-agnostic-hosts`) |
+| App VMs (roles `worker`, `edge`) | Run the apps | Any systemd Linux host with Podman 4.4 or newer; `packaging/agent/install.sh` installs the agent (spec `os-agnostic-hosts`) |
 
 Rules:
 
@@ -62,7 +62,7 @@ Not done by `scalia init`: the operator's own storage (ADR-030) is connected aft
 
 The operating system is the operator's choice; Scalia ships only its agent (spec `os-agnostic-hosts`). The panel shows each VM's distribution, version and kernel, and an OS upgrade is the operator's job: the VM stays `ready` across it.
 
-1. Install the host tools. `install.sh --check` lists what is missing, with the package name on Debian/Ubuntu and on Fedora/RHEL, and changes nothing: systemd, Podman 5.0 or newer (Quadlet; on Podman 4.9 a replica started by systemd is refused by `UserNS=auto`), `runsc` (gVisor, with its `gvisor-bin` helpers), cosign (the replica image signature check), nftables, wireguard-tools, iproute2, cryptsetup, util-linux, e2fsprogs, curl, procps. Ubuntu 24.04 ships Podman 4.9: install a newer Podman, or use a distribution that ships 5 (Debian 13, Ubuntu 26.04, Fedora, RHEL 9).
+1. Install the host tools. `install.sh --check` lists what is missing, with the package name on Debian/Ubuntu and on Fedora/RHEL, and changes nothing: systemd, Podman 4.4 or newer (Quadlet), `runsc` (gVisor, with its `gvisor-bin` helpers), cosign (the replica image signature check), nftables, wireguard-tools, iproute2, cryptsetup, util-linux, e2fsprogs, curl, procps.
 2. Copy `packaging/agent/` and the `agent-exec` binary to the host, then run as root:
 
    ```

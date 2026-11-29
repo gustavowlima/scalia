@@ -2,7 +2,12 @@
 // the `trusted` level, which is allowed only for platform-managed databases. It keeps the hardening that does not depend on
 // the runtime: no privilege, no Docker socket, user namespace remap, and capabilities dropped to the minimum Postgres needs.
 // Values come from a validated db.create operation and are checked again here; nothing is shell-escaped.
-import { type DbCreateOperation, databaseUnitOf, SECRETS_ROOT } from "@scalia/contracts";
+import {
+  CONTAINER_USERNS,
+  type DbCreateOperation,
+  databaseUnitOf,
+  SECRETS_ROOT,
+} from "@scalia/contracts";
 
 // Under agent-exec's own state, beside the restores. One directory per instance holds its pgBackRest config (no secret).
 export const DATABASE_ROOT = "/var/lib/scalia-exec/databases";
@@ -75,7 +80,7 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
         ]),
     `Network=${spec.network}`,
     `IP=${spec.ip}`,
-    "UserNS=auto",
+    `UserNS=${CONTAINER_USERNS}`,
     // crun, the platform's native runtime, not runsc: a database needs it (ADR-014). The app VM image ships crun only.
     "PodmanArgs=--runtime=crun",
     "DropCapability=ALL",

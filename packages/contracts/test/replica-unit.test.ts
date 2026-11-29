@@ -23,7 +23,7 @@ test("unit runs under gVisor with hardening flags", () => {
   const unit = renderReplicaUnit(base);
   for (const line of [
     "PodmanArgs=--runtime=runsc",
-    "UserNS=auto",
+    "UserNS=auto:size=65536",
     "DropCapability=ALL",
     "NoNewPrivileges=true",
     "ReadOnly=true",
@@ -73,8 +73,8 @@ test("a value the key's rule refuses is refused by name, and the unit is not all
     ["User with a leading zero", unit.replace("User=10000", "User=01"), /User=01 \(needs/],
     [
       "UserNS=host",
-      unit.replace("UserNS=auto", "UserNS=host"),
-      /UserNS=host \(needs UserNS=auto\)/,
+      unit.replace("UserNS=auto:size=65536", "UserNS=host"),
+      /UserNS=host \(needs UserNS=auto:size=65536\)/,
     ],
     [
       "Network=host",
@@ -171,7 +171,11 @@ test("a value the key's rule refuses is refused by name, and the unit is not all
       /2 Volume lines/,
     ],
     ["no User line", unit.replace("User=10000\n", ""), /User missing from \[Container\]/],
-    ["no UserNS line", unit.replace("UserNS=auto\n", ""), /UserNS missing from \[Container\]/],
+    [
+      "no UserNS line",
+      unit.replace("UserNS=auto:size=65536\n", ""),
+      /UserNS missing from \[Container\]/,
+    ],
   ];
   for (const [name, text, problem] of cases) {
     const problems = unitKeyProblems(text);
@@ -244,4 +248,11 @@ test("a replica's secrets mount is idmapped, so its non-root user reads its own 
   const text = rendered({ secretsDir: "/run/scalia/secrets/api-1" });
   expect(text).toContain("Volume=/run/scalia/secrets/api-1:/run/secrets:ro,Z,idmap\n");
   expect(unitKeyProblems(text)).toEqual([]);
+});
+
+// Bug podman4-userns-systemd: Podman 4.9 sized UserNS=auto itself under systemd and refused every replica (size 67278 over the
+// auto maximum 65536). The unit names the size, and the loaded command's --userns carries it.
+test("a replica unit names its user namespace size, and the generated --userns flag with it is allowed", () => {
+  expect(rendered().split("\n")).toContain("UserNS=auto:size=65536");
+  expect(execFlagProblems(["--userns=auto:size=65536"])).toEqual([]);
 });
