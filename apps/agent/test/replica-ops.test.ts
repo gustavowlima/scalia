@@ -96,6 +96,8 @@ type Scenario = {
   readonly eraseFails?: boolean;
   // Paths whose writes fail: the wiped marks, for the refusal that writes nothing.
   readonly unwritable?: ReadonlyArray<string>;
+  // Other replica units installed on the host, by name: their whole text. List them in `running` for them to run.
+  readonly otherUnits?: Readonly<Record<string, string>>;
 };
 
 // A host that answers each command the way the real one would: podman lists the store, systemctl reports the units,
@@ -228,6 +230,12 @@ const hostFor = (scenario: Scenario) => {
         : {
             [UNIT_FILE]: scenario.unitText ?? renderedUnit(unit ?? reference),
           }),
+      ...Object.fromEntries(
+        Object.entries(scenario.otherUnits ?? {}).map(([name, text]) => [
+          `${QUADLET_DIR}/${name}.container`,
+          text,
+        ]),
+      ),
       ...(scenario.trusted ? { [`${TRUST_DIR}/org.pub`]: PEM } : {}),
       ...(scenario.certificate === undefined
         ? {}
@@ -310,6 +318,25 @@ test("replica.start starts the replica once its image is stored, installed and s
   expect(argv.indexOf("systemctl cat web-1.service")).toBeLessThan(
     argv.indexOf("systemctl start web-1.service"),
   );
+});
+
+// Bug replica-duplicate-ip: units left by an old release held the same address as live ones, and Podman 4.9 started them all;
+// ARP flapped between the containers. A start whose address a running replica holds is refused.
+test("replica.start refuses a unit whose address another running replica holds, and names it", async () => {
+  const holder = renderedUnit(reference).replaceAll("web-1", "web-0");
+  const host = hostFor({
+    stored: storedDigest,
+    unit: reference,
+    trusted: true,
+    cosign: 0,
+    running: ["web-0"],
+    otherUnits: { "web-0": holder },
+  });
+  const reply = await host.run(replicaStart);
+  expect(reply.ok).toBe(false);
+  expect(String(reply.cause)).toMatch(/10\.96\.0\.34.*web-0/);
+  expect(String(reply.fix).length).toBeGreaterThan(0);
+  expect(host.calls).not.toContainEqual(["systemctl", "start", "web-1.service"]);
 });
 
 test("replica.start refuses, with a cause and a fix, and starts nothing, in each case that would make the move unsafe", async () => {

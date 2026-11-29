@@ -391,8 +391,35 @@ export const checkReplicaStart = (
           "send quadlet.apply with a unit that carries only the keys of a replica, then send replica.start again",
         ),
       );
+    yield* addressFree(op.replicaId, text);
     yield* verifySignature(reference, yield* trustedKeys);
     return reference;
+  });
+
+// The replica's address (its unit's IP= line) must not be one another running replica's installed unit holds (bug
+// replica-duplicate-ip): Podman 4.9 starts a second container on a static address in use, and ARP then flaps between the two.
+// The panel gives live replicas distinct addresses, so only a unit left by an old release can match.
+const unitAddress = (text: string): string | undefined =>
+  text
+    .split("\n")
+    .find((line) => line.startsWith("IP="))
+    ?.slice("IP=".length)
+    .trim();
+const addressFree = (replicaId: string, text: string) =>
+  Effect.gen(function* () {
+    const address = unitAddress(text);
+    if (address === undefined) return;
+    for (const other of yield* runningUnits) {
+      if (other === replicaId) continue;
+      const otherText = yield* installedText(other);
+      if (otherText !== undefined && unitAddress(otherText) === address)
+        return yield* Effect.fail(
+          refuse(
+            `address ${address} of ${replicaId} is held by the running replica ${other}`,
+            `stop ${other} with replica.stop (a unit left by an old release), then send replica.start again`,
+          ),
+        );
+    }
   });
 
 // replica.start, run in this order under the exec lock: the file-level checks and the signature (checkReplicaStart); no drop-in
