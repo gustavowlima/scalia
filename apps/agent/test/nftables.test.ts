@@ -66,6 +66,8 @@ test("a bridge is a Podman network on the pair's subnet, with its gateway and MT
       "10.200.8.1",
       "--opt",
       "mtu=1380",
+      // T051: podman's own DNS is off, so the agent can listen on the gateway's port 53.
+      "--disable-dns",
       "scalia-0a1b2c3d",
     ],
   ]);

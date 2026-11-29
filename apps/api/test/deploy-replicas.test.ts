@@ -118,6 +118,8 @@ const unitFor = (replicaId: string) =>
     env: {},
     uid: UID,
     command: COMMAND,
+    // T051: the replica resolves through the agent's DNS on its pair gateway (host .1 of 10.96.16.0/27).
+    dns: "10.96.16.1",
   });
 
 // The driver over the real Postgres ports, a fake agent hub that answers with `answer`, and the given unit renderer. The services

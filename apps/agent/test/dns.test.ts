@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { type AddressSets, parseInternalName, resolve } from "@/net/dns";
+import {
+  type AddressSets,
+  gatewayOf,
+  gatewaysOf,
+  isReplicaSource,
+  parseInternalName,
+  resolve,
+  upstreamFromResolvConf,
+} from "@/net/dns";
 
 const sets: AddressSets = {
   "acme.prod": [
@@ -50,4 +58,31 @@ test("a name outside .internal is not answered by this resolver", () => {
   expect(resolve({ name: "api.prod.acme.example.com", sourceIp: "10.96.4.5", sets })).toEqual({
     kind: "unhandled",
   });
+});
+
+// T051: one listener per pair gateway, and external names forwarded for replicas only.
+test("the gateway of a replica is host .1 of its /27, one per pair", () => {
+  expect(gatewayOf("10.96.16.2")).toBe("10.96.16.1");
+  expect(gatewayOf("10.96.16.45")).toBe("10.96.16.33");
+  expect(gatewayOf("not an ip")).toBeUndefined();
+  const pairs: AddressSets = {
+    "web.prod": [
+      { service: "api", ip: "10.96.16.2", healthy: true },
+      { service: "db", ip: "10.96.16.3", healthy: true },
+    ],
+    "shop.prod": [{ service: "api", ip: "10.96.16.34", healthy: true }],
+  };
+  expect(gatewaysOf(pairs)).toEqual(["10.96.16.1", "10.96.16.33"]);
+  expect(isReplicaSource(pairs, "10.96.16.3")).toBe(true);
+  // Anyone else who reaches a gateway is not forwarded: the agent is no open resolver.
+  expect(isReplicaSource(pairs, "203.0.113.9")).toBe(false);
+});
+
+test("the upstream is the first IPv4 nameserver of resolv.conf", () => {
+  const upstream = upstreamFromResolvConf(
+    "# comment\nsearch lan\nnameserver ::1\nnameserver 127.0.0.53\nnameserver 1.1.1.1\n",
+  );
+  expect(upstream?._tag).toBe("InetAddressV4");
+  expect(upstream?._tag === "InetAddressV4" ? upstream.port : 0).toBe(53);
+  expect(upstreamFromResolvConf("search lan\n")).toBeUndefined();
 });

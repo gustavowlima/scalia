@@ -25,6 +25,9 @@ export type ReplicaSpec = {
   // Host directory of the unit's secret files (agent exec/secrets.ts), mounted read-only at /run/secrets. Optional: a replica
   // with no secrets mounts nothing.
   readonly secretsDir?: string;
+  // The pair gateway, where the agent answers internal names and forwards the others (T051). Optional: without it the
+  // container keeps the network's default resolver.
+  readonly dns?: string;
 };
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -40,6 +43,7 @@ const SECRET_UNIT = /^[a-z0-9-]+$/;
 const isSecretsDir = (path: string): boolean =>
   path.startsWith(`${SECRETS_ROOT}/`) && SECRET_UNIT.test(path.slice(SECRETS_ROOT.length + 1));
 // A network is a name: host, container:<id> and ns:<path> are not, and neither is any other mode with a colon.
+const IPV4_ADDRESS = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const NETWORK_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const isNetworkName = (value: string): boolean => NETWORK_NAME.test(value) && value !== "host";
 
@@ -62,6 +66,8 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     throw new Error(
       `network "${spec.network}" is not a network name (host, container:... and ns:... are refused)`,
     );
+  if (spec.dns !== undefined && !IPV4_ADDRESS.test(spec.dns))
+    throw new Error(`DNS server "${spec.dns}" is not an IPv4 address`);
   if (spec.memoryMb < 16) throw new Error("memory limit is too small to run anything");
   // Measured: the gVisor sentry does not start with fewer than 256 tasks in its cgroup (32 and 64 failed).
   if (spec.pidsLimit < 256)
@@ -86,6 +92,7 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     "Tmpfs=/tmp",
     ...env,
     ...(spec.secretsDir === undefined ? [] : [`Volume=${spec.secretsDir}:/run/secrets:ro,Z`]),
+    ...(spec.dns === undefined ? [] : [`DNS=${spec.dns}`]),
     "",
     "[Service]",
     "Restart=always",
@@ -131,6 +138,8 @@ export const UNIT_KEYS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "Environment",
     // The secrets directory, mounted read-only: its source must be the unit's directory under SECRETS_ROOT (SECRETS_MOUNT).
     "Volume",
+    // The resolver the container uses: the pair gateway, where the agent's DNS listens (T051).
+    "DNS",
   ],
   // The restart policy, and the task and memory limits set on the unit's cgroup (the gVisor sentry needs the task limit).
   Service: ["Restart", "TasksMax", "MemoryMax"],

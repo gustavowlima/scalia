@@ -55,6 +55,8 @@ export type UnitInput = {
   readonly release: ReleaseRecord;
   // SECRETS_ROOT/<replica> when the service has secrets delivered to this replica (deploy/replica-secrets.ts).
   readonly secretsDir?: string;
+  // The pair gateway (no prefix length): the replica's resolver, the agent's DNS (T051).
+  readonly dns?: string;
 };
 
 // The platform values of a replica that the panel does not record. The unit's image is repository@imageDigest.
@@ -123,6 +125,7 @@ const renderUnit = Effect.fnUntraced(function* (
     uid: values.uid,
     command: values.command,
     ...(input.secretsDir === undefined ? {} : { secretsDir: input.secretsDir }),
+    ...(input.dns === undefined ? {} : { dns: input.dns }),
   };
   return yield* Effect.try({
     try: () => renderReplicaUnit(spec),
@@ -369,6 +372,7 @@ export const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
     service: input.service,
     release: input.release,
     ...(secrets === undefined ? {} : { secretsDir: `${SECRETS_ROOT}/${input.replicaId}` }),
+    dns: pair.gateway.split("/")[0] ?? pair.gateway,
   };
   const contents = yield* units.render(unitInput);
   const send = yield* makeAgentTransport(placed.vmId);

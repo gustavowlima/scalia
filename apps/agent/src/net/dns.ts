@@ -4,7 +4,7 @@
 // The wire part (DNS messages over UDP) is at the end of the file and runs on the DatagramSocket service.
 
 import { BunDatagramSocket } from "@effect/platform-bun";
-import { Effect } from "effect";
+import { Duration, Effect, Fiber, Option, Schedule } from "effect";
 import { NetAddress } from "effect/net";
 import { DatagramSocket } from "effect/socket";
 
@@ -219,10 +219,44 @@ export const answerQuery = (
   return reply(question, 0, records);
 };
 
+// True when the source is a replica of some address set: only replicas may have an external name forwarded, so the agent is
+// never an open resolver for anyone who reaches a gateway address.
+export const isReplicaSource = (sets: AddressSets, sourceIp: string): boolean =>
+  Object.values(sets).some((replicas) => sourceBelongsTo(replicas, sourceIp));
+
+// The name of one query, or undefined when the datagram has no parsable question.
+const queryName = (payload: Uint8Array): string | undefined => parseQuestion(payload)?.name;
+
+// How long an upstream resolver may take to answer one forwarded query.
+const FORWARD_TIMEOUT = Duration.seconds(2);
+
+// Forwards one query, unchanged, to the upstream resolver over a fresh UDP socket and returns its reply as is. No reply in time
+// is no answer: the client retries, as it would with a lost datagram.
+export const forwardQuery = (
+  payload: Uint8Array,
+  upstream: NetAddress.InetAddress,
+): Effect.Effect<Uint8Array | undefined> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const socket = yield* DatagramSocket.DatagramSocket;
+      const reader = yield* socket.reader;
+      const writer = yield* socket.writer;
+      yield* writer.write({ payload, address: upstream });
+      const batch = yield* reader.pull;
+      return batch[0]?.payload;
+    }).pipe(Effect.provide(BunDatagramSocket.layer({ bind: { address: "0.0.0.0", port: 0 } }))),
+  ).pipe(
+    Effect.timeoutOption(FORWARD_TIMEOUT),
+    Effect.map(Option.getOrUndefined),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+
 // The DNS server: reads queries from the socket and answers each one from `sets()`, read per query so a
-// new address set takes effect at once. Replies go back to the sender's address. Runs until the socket fails.
+// new address set takes effect at once. A name outside .internal from a replica is forwarded to `upstream` when one is set;
+// from any other source it is REFUSED. Replies go back to the sender's address. Runs until the socket fails.
 export const serveDns = (
   sets: () => AddressSets,
+  upstream?: NetAddress.InetAddress,
 ): Effect.Effect<never, DatagramSocket.DatagramSocketError, DatagramSocket.DatagramSocket> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -232,13 +266,26 @@ export const serveDns = (
       return yield* Effect.forever(
         Effect.gen(function* () {
           const batch = yield* reader.pull;
-          yield* Effect.forEach(batch, (datagram) => {
-            const answer = answerQuery(datagram.payload, sourceIpOf(datagram.address), sets());
-            // A failed send drops that one reply; the client retries. It must not stop the server.
-            return answer
-              ? writer.write({ payload: answer, address: datagram }).pipe(Effect.ignore)
-              : Effect.void;
-          });
+          yield* Effect.forEach(
+            batch,
+            (datagram) =>
+              Effect.gen(function* () {
+                const source = sourceIpOf(datagram.address);
+                const current = sets();
+                const name = queryName(datagram.payload);
+                const external =
+                  name !== undefined && !normalize(name).endsWith(SUFFIX) && upstream !== undefined;
+                const answer =
+                  external && isReplicaSource(current, source)
+                    ? yield* forwardQuery(datagram.payload, upstream)
+                    : answerQuery(datagram.payload, source, current);
+                // A failed send drops that one reply; the client retries. It must not stop the server.
+                if (answer)
+                  yield* writer.write({ payload: answer, address: datagram }).pipe(Effect.ignore);
+              }),
+            // Forwarded queries wait on the upstream; they run side by side so one slow name does not hold the others.
+            { concurrency: 16, discard: true },
+          );
         }),
       );
     }),
@@ -251,6 +298,78 @@ const sourceIpOf = (address: NetAddress.InetAddress): string =>
 // The live socket: UDP bound to one address and port (the gateway of a bridge, port 53 in production).
 export const dnsSocketLayer = (bind: { readonly address: string; readonly port: number }) =>
   BunDatagramSocket.layer({ bind: { address: bind.address, port: bind.port } });
+
+// The gateway of the /27 pair a replica address is in: host .1 of the subnet (apps/api/src/network/ipam.ts pairGateway). Each
+// pair bridge's gateway is where its replicas send DNS (the unit's DNS= line).
+export const gatewayOf = (ip: string): string | undefined => {
+  const octets = ip.split(".").map(Number);
+  if (
+    octets.length !== 4 ||
+    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
+  )
+    return undefined;
+  const last = octets[3] ?? 0;
+  return [...octets.slice(0, 3), (last & ~31) + 1].join(".");
+};
+
+export const gatewaysOf = (sets: AddressSets): ReadonlyArray<string> => [
+  ...new Set(
+    Object.values(sets).flatMap((replicas) =>
+      replicas.flatMap((replica) => {
+        const gateway = gatewayOf(replica.ip);
+        return gateway === undefined ? [] : [gateway];
+      }),
+    ),
+  ),
+];
+
+// One listener per pair gateway on port 53, kept in step with the address sets: a gateway that appears gets a listener on the
+// next round, and one that leaves has its listener stopped. A listener that fails (the bridge is not up yet) is dropped and
+// opened again on a later round. `say` reports each listener's failure.
+export const serveGateways = (
+  sets: () => AddressSets,
+  upstream: NetAddress.InetAddress | undefined,
+  say: (message: string) => Effect.Effect<void>,
+  port = 53,
+  every: Schedule.Schedule<unknown> = Schedule.spaced("5 seconds"),
+): Effect.Effect<never> =>
+  Effect.gen(function* () {
+    const listeners = new Map<string, Fiber.Fiber<never, unknown>>();
+    const round = Effect.gen(function* () {
+      const wanted = new Set(gatewaysOf(sets()));
+      for (const [gateway, fiber] of listeners)
+        if (!wanted.has(gateway) || fiber.pollUnsafe() !== undefined) {
+          yield* Fiber.interrupt(fiber);
+          listeners.delete(gateway);
+        }
+      for (const gateway of wanted)
+        if (!listeners.has(gateway))
+          listeners.set(
+            gateway,
+            yield* serveDns(sets, upstream).pipe(
+              Effect.provide(dnsSocketLayer({ address: gateway, port })),
+              Effect.scoped,
+              Effect.tapError((error) =>
+                say(`DNS listener on ${gateway}:${port} stopped: ${error.message}`),
+              ),
+              Effect.forkDetach,
+            ),
+          );
+    });
+    return yield* round.pipe(Effect.repeat(every), Effect.andThen(Effect.never));
+  });
+
+// The first nameserver of a resolv.conf text, as the upstream for forwarded names; undefined when it names none.
+export const upstreamFromResolvConf = (text: string): NetAddress.InetAddress | undefined => {
+  for (const line of text.split("\n")) {
+    const match = /^\s*nameserver\s+(\d{1,3}(?:\.\d{1,3}){3})\s*$/.exec(line);
+    if (match?.[1] !== undefined) {
+      const address = NetAddress.inetAddressFromIpString(match[1], 53);
+      if (address._tag === "Success") return address.success;
+    }
+  }
+  return undefined;
+};
 
 // The address sets the server answers from. The sync session replaces them whole (the panel sends the full map), and each
 // query reads the current map, so a new set takes effect on the next question.

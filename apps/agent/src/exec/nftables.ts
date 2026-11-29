@@ -59,6 +59,8 @@ export const planBridge = (op: Extract<AgentOperation, { readonly op: "bridge.ap
         gateway,
         "--opt",
         `mtu=${op.mtu}`,
+        // The pair's resolver is the agent (T051), on the gateway's port 53: podman's own DNS would hold that port.
+        "--disable-dns",
         op.name,
       ],
     ],

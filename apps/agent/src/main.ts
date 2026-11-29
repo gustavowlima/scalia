@@ -29,7 +29,13 @@ import { Redactor } from "@/exec/redact";
 import { followReplicas } from "@/logs/follow";
 import { LogWindows } from "@/logs/window";
 import { mtlsHttpClient, sendBootReport } from "@/net/boot-report";
-import { addressSetStore, dnsSocketLayer, serveDns } from "@/net/dns";
+import {
+  addressSetStore,
+  dnsSocketLayer,
+  serveDns,
+  serveGateways,
+  upstreamFromResolvConf,
+} from "@/net/dns";
 import { type ExecLinkService, makeExecLink, retryingLink } from "@/net/exec-link";
 import { type LogLevel, makeSyncHandlers } from "@/net/handlers";
 import { type LinkTls, loadLinkTls } from "@/net/identity";
@@ -460,21 +466,28 @@ export const runAgent = (
       }),
     );
 
+    // Internal DNS (T051): a listener on each pair bridge's gateway, which the replica units name with DNS=. Names outside .internal
+    // from a replica go to the host's resolver. SCALIA_DNS_BIND serves one fixed address instead (development and tests).
+    const resolvConf = yield* FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.readFileString("/etc/resolv.conf")),
+      Effect.orElseSucceed(() => ""),
+    );
+    const upstream = upstreamFromResolvConf(resolvConf);
     const bind = config.dnsBind;
-    const dns =
+    const dns = supervise(
+      "DNS server",
+      say,
       bind === undefined
-        ? say(
-            "info",
-            "DNS server is off: set SCALIA_DNS_BIND to the bridge gateway to serve internal names",
+        ? serveGateways(
+            () => addressSets.current(),
+            upstream,
+            (message) => say("warn", message),
           )
-        : supervise(
-            "DNS server",
-            say,
-            serveDns(() => addressSets.current()).pipe(
-              Effect.provide(dnsSocketLayer(bind)),
-              Effect.scoped,
-            ),
-          );
+        : serveDns(() => addressSets.current(), upstream).pipe(
+            Effect.provide(dnsSocketLayer(bind)),
+            Effect.scoped,
+          ),
+    );
 
     yield* say(
       "info",
