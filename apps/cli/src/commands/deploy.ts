@@ -2,7 +2,7 @@ import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { PanelService, PlatError } from "@/client";
 import { emit, runCommand } from "@/commands/output";
-import { requireDigest } from "@/commands/validate";
+import { commandWords, requireDigest } from "@/commands/validate";
 
 const phaseLines = (phases: ReadonlyArray<{ readonly name: string; readonly status: string }>) =>
   phases.map((phase) => `  - ${phase.name}: ${phase.status}`);
@@ -111,7 +111,7 @@ const serviceCreate = Command.make(
     command: Flag.optional(
       Flag.String("command").pipe(
         Flag.withDescription(
-          "Command the replica runs, space-separated, e.g. 'httpd -f -p 8080 -h /www'",
+          "Command the replica runs, split as a shell splits it (quotes group words), e.g. 'sh -c \"echo ok\"'",
         ),
       ),
     ),
@@ -145,6 +145,7 @@ const serviceCreate = Command.make(
     runCommand("service create", (json) =>
       Effect.gen(function* () {
         const client = yield* PanelService;
+        const words = Option.isSome(command) ? yield* commandWords(command.value) : undefined;
         const service = yield* client.createService({
           project,
           environment,
@@ -159,9 +160,7 @@ const serviceCreate = Command.make(
             threshold: healthThreshold,
           },
           resourceClass: size,
-          ...(Option.isSome(command)
-            ? { command: command.value.split(/\s+/).filter((a) => a !== "") }
-            : {}),
+          ...(words === undefined ? {} : { command: words }),
           ...(Option.isSome(runUser) ? { runUser: runUser.value } : {}),
           ...(Option.isSome(pidsLimit) ? { pidsLimit: pidsLimit.value } : {}),
         });
