@@ -53,7 +53,8 @@ test("db.create writes the config and unit, starts the instance, waits for it, t
   expect(host.calls).toEqual([
     ["systemctl", "daemon-reload"],
     ["systemctl", "start", `${UNIT}.service`],
-    ["podman", "exec", UNIT, "pg_isready", "-U", "postgres"],
+    // Before bug database-ready-race: pg_isready -U postgres, on the socket the init server also answers.
+    ["podman", "exec", UNIT, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
     [...exec, "stanza-create"],
     [...exec, "--type=full", "backup"],
   ]);
@@ -98,4 +99,22 @@ test("a refused stanza names the storage connection to check", async () => {
   );
   expect(JSON.stringify(exit)).toContain("check the storage connection");
   expect(host.calls.some((args) => args.includes("backup"))).toBe(false);
+});
+
+// Bug database-ready-race: the image's entrypoint runs a temporary server on the unix socket only while it initializes, and
+// pg_isready on the socket answered ready during it, so the stanza could be created against a server about to shut down. The
+// real server listens on TCP, so readiness is asked over TCP.
+test("db.create asks for readiness over TCP, which only the real server answers", async () => {
+  const host = fakeHost(undefined, SECRETS);
+  await Effect.runPromise(createDatabase(op, NO_WAIT).pipe(Effect.provide(host.layer)));
+  expect(host.calls).toContainEqual([
+    "podman",
+    "exec",
+    UNIT,
+    "pg_isready",
+    "-h",
+    "127.0.0.1",
+    "-U",
+    "postgres",
+  ]);
 });

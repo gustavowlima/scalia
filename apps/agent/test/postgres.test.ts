@@ -37,7 +37,7 @@ test("unit runs under crun with the trusted hardening flags", () => {
     "PidsLimit=256",
     "IP=10.96.0.50",
     `ContainerName=${unit}`,
-    `Volume=${unit}:/var/lib/postgresql`,
+    `Volume=${unit}:/var/lib/postgresql:idmap`,
   ]) {
     expect(text).toContain(line);
   }
@@ -97,4 +97,11 @@ test("the pgBackRest config holds the repo, the client-side cipher and no secret
   ])
     expect(conf).toContain(line);
   expect(conf).not.toMatch(/repo1-s3-key|cipher-pass/);
+});
+
+// Bug database-restart-userns: UserNS=auto gives each start the first free uid range, and the data volume kept the ownership of
+// the range of the first start. A database stopped while another container took that range could not start again (Permission
+// denied on its data). An idmapped volume stores the files as the container sees them, so any range opens them.
+test("the data volume is idmapped, so a start under another uid range still owns the data", () => {
+  expect(renderPostgresUnit(op)).toContain(`Volume=${unit}:/var/lib/postgresql:idmap`);
 });

@@ -97,7 +97,8 @@ export const createDatabase = (
       `read journalctl -u ${unit}.service, fix the cause, then send db.create again`,
     );
     yield* run(
-      ["podman", "exec", unit, "pg_isready", "-U", "postgres"],
+      // Over TCP: the entrypoint's temporary init server listens on the socket only (bug database-ready-race).
+      ["podman", "exec", unit, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
       `waiting for ${unit} to accept connections`,
       `read journalctl -u ${unit}.service; the instance did not answer in time`,
     ).pipe(Effect.retry(ready));

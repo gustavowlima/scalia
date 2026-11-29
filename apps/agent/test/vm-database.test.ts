@@ -11,6 +11,8 @@ import { asResult, onHost, runCommand, runOperation } from "@/exec/agent-exec";
 const enabled = process.env.SCALIA_VM_TESTS === "1";
 const instance = crypto.randomUUID();
 const unit = `scalia-db-${instance}`;
+// Any small image the VM holds: it only takes a uid range while the database is stopped.
+const SQUATTER = "docker.io/library/alpine:3.20";
 const [endpoint = "", port = "443"] = (process.env.SCALIA_DB_TEST_S3 ?? "").split(":");
 
 afterAll(async () => {
@@ -81,6 +83,58 @@ test.skipIf(!enabled)(
       ]),
     );
     expect(JSON.parse(info.output)[0].backup).toHaveLength(1);
+
+    // Bug database-restart-userns: stopped, its uid range taken by another container, the database starts again on its data.
+    const run = (args: ReadonlyArray<string>) => onHost(runCommand([...args]));
+    await run([
+      "podman",
+      "exec",
+      unit,
+      "psql",
+      "-h",
+      "127.0.0.1",
+      "-U",
+      "postgres",
+      "-c",
+      "create table kept (x int)",
+    ]);
+    await run(["systemctl", "stop", `${unit}.service`]);
+    await run([
+      "podman",
+      "run",
+      "-d",
+      "--name",
+      `${unit}-squatter`,
+      "--userns=auto",
+      SQUATTER,
+      "sleep",
+      "300",
+    ]);
+    try {
+      await run(["systemctl", "start", `${unit}.service`]);
+      let ready = -1;
+      for (let attempt = 0; attempt < 30 && ready !== 0; attempt++) {
+        await Bun.sleep(2000);
+        ready = (
+          await run(["podman", "exec", unit, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"])
+        ).exitCode;
+      }
+      const kept = await run([
+        "podman",
+        "exec",
+        unit,
+        "psql",
+        "-h",
+        "127.0.0.1",
+        "-U",
+        "postgres",
+        "-Atc",
+        "select count(*) from kept",
+      ]);
+      expect(kept.output.trim()).toBe("0");
+    } finally {
+      await run(["podman", "rm", "-f", "-t", "0", `${unit}-squatter`]);
+    }
   },
   300_000,
 );

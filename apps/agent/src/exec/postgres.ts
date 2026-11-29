@@ -75,7 +75,9 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     "NoNewPrivileges=true",
     `PidsLimit=${spec.pidsLimit}`,
     "Environment=POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD",
-    `Volume=${unit}:/var/lib/postgresql`,
+    // idmap: the files are stored as the container sees them, so the next start opens them under whatever uid range UserNS=auto
+    // gives it (bug database-restart-userns).
+    `Volume=${unit}:/var/lib/postgresql:idmap`,
     // U: podman gives the files to the container's root at each start, so the image's scalia-pg wrapper can read them.
     `Volume=${SECRETS_ROOT}/${unit}:/run/secrets:ro,U`,
     `Volume=${configPathOf(spec.instance)}:/etc/pgbackrest/pgbackrest.conf:ro`,
