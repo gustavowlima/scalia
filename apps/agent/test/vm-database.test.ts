@@ -138,3 +138,56 @@ test.skipIf(!enabled)(
   },
   300_000,
 );
+
+// A preview database with no backup repo: db.create needs only the password and the instance answers, with no archiving.
+const preview = crypto.randomUUID();
+const previewUnit = `scalia-db-${preview}`;
+
+afterAll(async () => {
+  if (!enabled) return;
+  for (const args of [
+    ["systemctl", "stop", `${previewUnit}.service`],
+    ["rm", "-f", `/etc/containers/systemd/${previewUnit}.container`],
+    ["systemctl", "daemon-reload"],
+    ["podman", "volume", "rm", "-f", previewUnit],
+    ["rm", "-rf", `/run/scalia/secrets/${previewUnit}`],
+  ])
+    await onHost(runCommand(args));
+});
+
+test.skipIf(!enabled)(
+  "a preview db.create with no repo runs the instance with only its password",
+  async () => {
+    const dir = `/run/scalia/secrets/${previewUnit}`;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/POSTGRES_PASSWORD`, crypto.randomUUID(), { mode: 0o400 });
+    const created = await onHost(
+      asResult(
+        runOperation({
+          op: "db.create",
+          instance: preview,
+          image: process.env.SCALIA_DB_TEST_IMAGE ?? "",
+          network: "scalia-pgtest",
+          ip: "10.89.50.14",
+          memoryMb: 512,
+          pidsLimit: 256,
+        }),
+      ),
+    );
+    expect(created).toEqual({ ok: true, value: "db.create" });
+    const archive = await onHost(
+      runCommand([
+        "podman",
+        "exec",
+        previewUnit,
+        "psql",
+        "-U",
+        "postgres",
+        "-Atc",
+        "show archive_mode",
+      ]),
+    );
+    expect(archive.output.trim()).toBe("off");
+  },
+  300_000,
+);
