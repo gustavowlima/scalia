@@ -1,23 +1,24 @@
-# mTLS front for Zot (ADR-026, decision recorded in the T026 report and in spike.md D4b).
-# Caddy verifies the client certificate against the Scalia CA on the WireGuard address, maps the certificate
-# CN to a Zot user, and replaces the client's Authorization header with that user's Basic credentials.
-# Zot itself listens only on 127.0.0.1 with htpasswd and does not see client certificates.
+# TLS front for Zot (ADR-026; specs control-install and registry-pull). Zot itself listens only on 127.0.0.1 with htpasswd and
+# does not see client certificates.
 #
-# Two allow-lists must agree and change together: the CN map below, and the users in zot.json accessControl.
-#   CN=ci-push            -> zot user ci-push      (read, create, update)  push from CI only
-#   CN=vm-<vm id>         -> zot user agent-pull   (read)                  pull by agents only (the panel issues CN=vm-<id>)
-#   any other CN          -> 403 here, and Zot is never called (default deny)
-# A certificate not issued by the Scalia CA fails in the TLS handshake; Zot receives nothing.
+# A client certificate is asked for, not required (T026: "push only by CI, pull by mTLS"):
+#   CN=ci-push            -> zot user ci-push      (read, create, update)  the Authorization is replaced with its credentials
+#   CN=vm-<vm id>         -> zot user agent-pull   (read)                  VMs pull with their identity (the panel issues it)
+#   another certificate   -> 403 here, Zot is never called (default deny)
+#   no certificate        -> the client's own Authorization goes to Zot's htpasswd: the import tool (tools/import-image,
+#                            docs/operations/ci.md) logs in as ci-push with its password; anything else gets Zot's 401
+# Two allow-lists must agree and change together: the CN map below, and the users in zot.json accessControl. A certificate
+# not issued by a trusted CA (the control CA for ci-push, the agent CA for VMs) fails in the TLS handshake.
 #
-# Environment (from /etc/scalia/zot-proxy.env, mode 0600, rendered by provisioning):
+# Environment (from /etc/scalia/zot-proxy.env, mode 0600, rendered by packaging/control/install.sh):
 #   ZOT_HOST         the registry's name (the one clients put in image references). It must be a name, not an IP: TLS
 #                    SNI is not sent for an IP, and Caddy answers 421 to every request (checked in the panel-proxy test).
 #                    The server certificate's SAN must name ZOT_HOST.
-#   WG_IP            address to listen on (bind), so the port is reachable on the WireGuard address only
+#   BIND_IP          address to listen on
 #   ZOT_AUTH_CI      "Basic <base64 of ci-push:password>"
 #   ZOT_AUTH_AGENT   "Basic <base64 of agent-pull:password>"
 #
-# auto_https disable_redirects: without it Caddy opens a listener on port 80, and the unit has no capability to bind it.
+# auto_https disable_redirects: without it Caddy opens a listener on port 80, which nothing here needs.
 {
 	admin off
 	auto_https disable_redirects
@@ -25,10 +26,9 @@
 
 https://{$ZOT_HOST}:5443 {
 	bind {$BIND_IP}
-
 	tls /etc/zot-proxy/tls/server.crt /etc/zot-proxy/tls/server.key {
 		client_auth {
-			mode require_and_verify
+			mode verify_if_given
 			trust_pool file /etc/zot-proxy/tls/scalia-ca.crt
 		}
 	}
@@ -39,14 +39,14 @@ https://{$ZOT_HOST}:5443 {
 		default ""
 	}
 
-	@unmapped expression {zot_auth} == ""
+	# A certificate that maps to no user is refused before Zot sees the request.
+	@unmapped expression `{http.request.tls.client.subject} != "" && {zot_auth} == ""`
 	respond @unmapped 403
 
-	# The client's own X-Client-Cert-Subject is removed and nothing is set in its place: Zot does not read the header, and a
-	# forged copy must not reach it (the panel proxy sets the header from the verified certificate; this proxy does not).
 	request_header -X-Client-Cert-Subject
-	request_header -Authorization
-	request_header Authorization {zot_auth}
+	# A mapped certificate's user replaces whatever Authorization the client sent.
+	@mapped expression `{zot_auth} != ""`
+	request_header @mapped Authorization {zot_auth}
 
 	reverse_proxy 127.0.0.1:5000
 }

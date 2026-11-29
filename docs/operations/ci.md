@@ -70,7 +70,7 @@ The `if` lines are a gate in the file, and a branch can edit the file. The contr
 ### Manual steps (repository owner, not possible from the repository)
 
 1. Create the environment `image-signing` (Settings, Environments). Add **required reviewers**. Set **deployment branches** to **only `main`**. Check it afterwards: this rule is what keeps the key from a run on another branch, even when that branch edits the workflow.
-2. Move the secrets `ZOT_USERNAME`, `ZOT_PASSWORD`, `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` into that environment. Delete the repository-level copies, so no other workflow on any branch can read them.
+2. Move the secrets `ZOT_USERNAME`, `ZOT_PASSWORD`, `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` into that environment. `ZOT_USERNAME` is `ci-push` and `ZOT_PASSWORD` is `ZOT_CI_PASSWORD` from the control bundle's `cluster.env` (`packaging/control/bundle.sh`). The Zot proxy asks for a client certificate without requiring one: a runner with none reaches Zot's htpasswd with this login (checked on OrbStack: push with the password, no credentials refused, an unmapped certificate 403, a VM's certificate pulls). Delete the repository-level copies, so no other workflow on any branch can read them.
 3. Set the repository variable `ZOT_TARGET` (`<zot-host>/<organization>`).
 4. Run the key ceremony: commit `images/cosign.pub`, then set `EXPECTED_PUBLIC_KEY_SHA256` in `tools/import-image/src/signing.ts` to the output of `sha256sum images/cosign.pub`, in the same reviewed commit. Until then every import that signs refuses (`images/cosign.pub` does not exist yet).
 5. Check on the real Zot that a missing tag answers `MANIFEST_UNKNOWN` (or `NAME_UNKNOWN`) to `crane digest`. Any other answer makes the target check refuse every new import, by design.
