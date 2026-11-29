@@ -24,7 +24,6 @@ import { registrationTokensOf } from "@/rpc/pg-registration-tokens";
 import { dbScopeType, storeScopeType } from "@/rpc/pg-scope";
 import { vmsOf } from "@/rpc/pg-vm";
 import type {
-  ApiTokenRecord,
   DatabaseRecord,
   DomainRecord,
   EnvironmentRecord,
