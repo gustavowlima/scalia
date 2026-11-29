@@ -13,7 +13,7 @@ Trinta e seis decisões: trinta e quatro vigentes (a 009 e a 018 com validaçõe
 | 003 | Bun + Effect em todo o código próprio                                                                                                           | Aceito                                          |
 | 004 | Podman + Quadlet como runtime de containers                                                                                                     | Aceito (complementado pelo 020)                 |
 | 005 | Níveis de isolamento por serviço, gVisor como padrão                                                                                            | Substituído pelo 021                            |
-| 006 | SO imutável das VMs com bootc                                                                                                                   | Aceito                                          |
+| 006 | SO imutável das VMs com bootc                                                                                                                   | Substituído por ADR-037 |
 | 007 | Agente declarativo, conexão de saída e separação de privilégios                                                                                 | Aceito                                          |
 | 008 | Imagens assinadas obrigatórias, verificadas no agente                                                                                           | Aceito (custódia da chave alterada pelo 022)    |
 | 009 | Transporte do agente: Effect RPC em vez de gRPC                                                                                                 | Aceito                                          |
@@ -31,7 +31,7 @@ Trinta e seis decisões: trinta e quatro vigentes (a 009 e a 018 com validaçõe
 | 021 | Níveis de isolamento revisados: detecção de KVM, nunca rebaixar, Docker dentro de `microvm`                                                     | Aceito                                          |
 | 022 | PKI própria dos agentes e chave de assinatura fora do painel                                                                                    | Aceito                                          |
 | 023 | Rede entre VMs isolada por projeto: IPs roteáveis sobre WireGuard, bridge por projeto, nftables por identidade, DNS no agente                   | Aceito                                          |
-| 024 | Topologia do plano de controle: 2 VMs de controle, painel ativo-ativo, Postgres com standby, KEK e CA no TPM                                    | Aceito (failover do Postgres alterado pelo 029) |
+| 024 | Topologia do plano de controle: 2 VMs de controle, painel ativo-ativo (refinado pelo ADR-038: um painel ativo por vez), Postgres com standby, KEK e CA no TPM                                    | Aceito (failover do Postgres alterado pelo 029) |
 | 025 | Papéis das VMs e borda: DNS público para 2+ bordas, ACME centralizado no painel, sem on-demand TLS                                              | Aceito                                          |
 | 026 | Registry próprio (Zot) com backend S3, acessível só pela malha                                                                                  | Aceito                                          |
 | 027 | Integração com Cloudflare como provider de DNS gerenciado (registros como estado desejado)                                                      | Aceito                                          |
@@ -44,6 +44,8 @@ Trinta e seis decisões: trinta e quatro vigentes (a 009 e a 018 com validaçõe
 | 034 | Logs ao vivo sem coletor por VM: agente lê o stdout dos containers sob demanda; plataforma usa evlog em OTLP; sem histórico de logs de aplicações | Aceito |
 | 035 | Registries externos: conexões por organização; padrão é importar (scan, SBOM, assinatura, Zot); confiança direta só com assinatura verificável e na Fase 2 | Aceito |
 | 036 | Autenticação com Better Auth: sessões, login de CLI por dispositivo, 2FA, organizações com papéis, chaves de API com expiração; substitui as tabelas próprias de usuário, membro e token | Aceito |
+| 037 | Hosts agnósticos ao sistema operacional: só o agente é instalado (`install.sh`); o SO é do operador e só é exibido; substitui o ADR-006 | Aceito |
+| 038 | Um painel ativo por vez: lock consultivo do Postgres; o outro espera; os proxies levam ao ativo por um site interno mTLS | Aceito |
 
 Um ADR aceito só muda por outro ADR que o substitua, com referência ao número antigo.
 
@@ -144,6 +146,8 @@ Um ADR aceito só muda por outro ADR que o substitua, com referência ao número
 **Revisar quando:** o overhead do gVisor passar de 10% nos apps típicos medidos.
 
 ### ADR-006 — SO imutável com bootc
+
+**Status:** Substituído pelo ADR-037 (2026-11-29).
 
 **Status:** Aceito
 
@@ -1003,3 +1007,37 @@ Um ADR aceito só muda por outro ADR que o substitua, com referência ao número
 - ❌ As tabelas de identidade mudam de forma com as versões do Better Auth; migrações passam a seguir o schema gerado.
 
 **Revisar quando:** a versão estável tiver mudança incompatível na API de organizações ou de chaves de API.
+
+### ADR-037 — Hosts agnósticos ao sistema operacional
+
+**Status:** Aceito · Substitui o ADR-006 (decisão do desenvolvedor em 2026-11-29: "devemos ser agnósticos ao sistema operacional, só vamos ter nosso agente")
+
+**Contexto:** o ADR-006 previa uma imagem bootc própria para toda VM. Isso amarrava o operador a uma distribuição, exigia o pipeline da imagem e transformava cada atualização do SO numa troca de imagem. O operador já administra o SO das próprias VMs.
+
+**Decisão:**
+
+- Nenhuma imagem de SO. O agente é instalado em qualquer host Linux com systemd por `packaging/agent/install.sh`: o `agent-exec` como binário no host (root, lista fechada de operações) e o `agent-net` e o Caddy da borda como serviços Podman (Quadlet), a partir de imagens por digest. O plano de controle segue o mesmo modelo (`packaging/control/install.sh`).
+- O SO é informado só para exibição (distribuição, versão, kernel). Atualizar o SO ou o kernel não é drift.
+- O instalador verifica as ferramentas do host antes de mudar qualquer coisa e nomeia o pacote de cada uma.
+
+**Consequências:**
+
+- ✅ O operador escolhe a distribuição (validado em Ubuntu 24.04, Ubuntu 26.04 e Debian 13) e atualiza o SO como quiser.
+- ✅ Sem pipeline de imagem de SO.
+- ❌ Sem rollback atômico do SO; a versão do Podman e do gVisor varia por host (o Podman 4.9 exigiu tamanho explícito no `UserNS=auto`).
+
+### ADR-038 — Um painel ativo por vez
+
+**Status:** Aceito · Refina o ADR-024 (que previa painel ativo-ativo)
+
+**Contexto:** com os dois painéis ativos, uma operação pedida num painel não chegava ao agente ligado no outro (o hub de agentes fica na memória do processo), e o trabalho de fundo (renovações, retomada de deploys, restores) rodaria duas vezes.
+
+**Decisão:** só serve o painel que tem um lock consultivo do Postgres numa sessão própria; o outro espera sem escutar e assume quando a sessão do lock termina. O painel ativo confere a cada 5 s que a sessão ainda tem o lock e encerra o processo quando não tem. O proxy de cada nó de controle leva ao painel ativo pelo site interno mTLS do outro nó (`CN=panel-peer`), mantendo o assunto do certificado do agente.
+
+**Alternativas:** hub de agentes compartilhado pelo Postgres com os dois painéis ativos (mais código, e o trabalho de fundo ainda precisaria de eleição); IP virtual (keepalived), que muitas nuvens não oferecem.
+
+**Consequências:**
+
+- ✅ Um hub e um trabalho de fundo por vez; os agentes e a CLI usam um único endereço.
+- ❌ A troca de painel leva cerca de 20 s (validado em OrbStack) e reinicia as conexões dos agentes.
+
