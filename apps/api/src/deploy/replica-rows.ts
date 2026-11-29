@@ -6,7 +6,7 @@ import { Capabilities } from "@scalia/contracts";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { makePanelDrizzle } from "@/db/client";
-import { environment, release, replica, service, vm } from "@/db/schema";
+import { environment, managedDatabase, release, replica, service, vm } from "@/db/schema";
 
 // A replica row. status is "placed" once the VM is chosen and "running" once replica.start answered ok.
 export type ReplicaRow = {
@@ -51,6 +51,8 @@ export class ReplicaRows extends Context.Service<
     readonly workersOf: (orgId: string) => Effect.Effect<ReadonlyArray<WorkerVm>>;
     // The environment's subnet allocation, which is the pair index of its /27 (network/ipam.ts pairSubnet); null when unset.
     readonly subnetAllocOf: (environmentId: string) => Effect.Effect<number | null>;
+    // The addresses managed databases hold on a VM (databases/provision.ts): a replica never takes one of them.
+    readonly reservedIps: (vmId: string) => Effect.Effect<ReadonlyArray<string>>;
   }
 >()("api/deploy/ReplicaRows") {}
 
@@ -158,6 +160,15 @@ export const replicaRowsPostgres = Layer.effect(
           .pipe(
             Effect.orDie,
             Effect.map((rows) => rows[0]?.subnetAlloc ?? null),
+          ),
+      reservedIps: (vmId) =>
+        db
+          .select({ ip: managedDatabase.ip })
+          .from(managedDatabase)
+          .where(and(eq(managedDatabase.vmId, vmId), isNotNull(managedDatabase.ip)))
+          .pipe(
+            Effect.orDie,
+            Effect.map((rows) => rows.flatMap((row) => (row.ip === null ? [] : [row.ip]))),
           ),
     });
   }),

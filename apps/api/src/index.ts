@@ -28,7 +28,9 @@ import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
 import type { KeyBytes } from "@/crypto/envelope";
 import { KeyEncryptionKey } from "@/crypto/kek";
 import { scopeKeysPostgres } from "@/crypto/scope-keys";
+import { databaseRowsPostgres } from "@/databases/database-rows";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
+import { runDatabaseProvisioning } from "@/databases/provision";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
 import { vm } from "@/db/schema";
@@ -86,6 +88,9 @@ export type StartupConfig = {
   readonly panelVersion: string;
   // VictoriaMetrics (ADR-034), e.g. http://127.0.0.1:8428. Absent: no metrics are stored and metrics.query says so.
   readonly metricsUrl: string | undefined;
+  // The Scalia Postgres image by digest (images/postgres): managed databases run it. Unset: database.create records a database
+  // that provisioning then fails with the fix (databases/provision.ts).
+  readonly postgresImage: string | undefined;
 };
 
 // The ACME directory the renewal orders certificates from. Production unless SCALIA_ACME_DIRECTORY names another one.
@@ -145,6 +150,7 @@ export const readStartupConfig = (
       acmeDirectory: env.SCALIA_ACME_DIRECTORY || DEFAULT_ACME_DIRECTORY,
       panelVersion: env.SCALIA_PANEL_VERSION ?? "0.0.0",
       metricsUrl: env.SCALIA_METRICS_URL || undefined,
+      postgresImage: env.SCALIA_POSTGRES_IMAGE || undefined,
     },
   };
 };
@@ -385,6 +391,18 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
       const jobsFiber = yield* Effect.forkScoped(jobs);
       // Deploys the previous run stopped in the middle continue from their stored phase.
       yield* Effect.forkScoped(resumeOpenDeploys(store, replicaDriver));
+      // Databases database.create recorded are provisioned on a worker VM (T067).
+      yield* Effect.forkScoped(
+        runDatabaseProvisioning({
+          store,
+          keys: secretKeys,
+          deliveryKeyOf,
+          image: config.postgresImage,
+        }).pipe(
+          Effect.provideContext(replicaContext),
+          Effect.provide(databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
+        ),
+      );
       yield* Effect.all([Fiber.join(serverFiber), Fiber.join(jobsFiber)], {
         concurrency: "unbounded",
         discard: true,

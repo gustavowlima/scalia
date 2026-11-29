@@ -506,6 +506,8 @@ export const managedDatabase = pgTable("managed_database", {
   // Null for a preview database, which needs no storage (databases/create.ts).
   storageConnectionId: uuid("storage_connection_id").references(() => storageConnection.id),
   vmId: uuid("vm_id").references(() => vm.id),
+  // The instance's address on its environment's pair bridge, allocated with the VM (databases/provision.ts).
+  ip: text("ip"),
   status: text("status").notNull(),
   lastBackupAt: timestamp("last_backup_at", { withTimezone: true }),
   walLagSeconds: integer("wal_lag_seconds"),

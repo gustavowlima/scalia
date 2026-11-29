@@ -33,6 +33,7 @@ Optional:
 | `SCALIA_PANEL_VERSION` | `0.0.0` | Version the panel reports to agents at registration |
 | `SCALIA_MIGRATIONS_DIR` | `migrations` next to `db/migrate.ts` | Folder of the migrations. The preflight and the schema step both read it |
 | `SCALIA_METRICS_URL` | unset | Base URL of VictoriaMetrics, for example `http://127.0.0.1:8428` (ADR-034, T079). The panel writes the replica counters the agents push (`agent.metrics`) and reads them for `metrics.query`. Run VictoriaMetrics on the control VM, on loopback, with `-retentionPeriod=30d`; the agents never reach it. Unset: pushed counters are dropped and `metrics.query` answers a `Conflict` that names this setting |
+| `SCALIA_POSTGRES_IMAGE` | unset | The Scalia Postgres image by digest (`images/postgres`, for example `registry.internal/scalia-postgres@sha256:…`) that managed databases run (T067). The panel provisions each database `database.create` records on a ready worker of its organization: placement on the environment's pair, `secrets.deliver`, `image.pull`, then `db.create`, which answers once the first full backup is in the encrypted repo. Unset: every new database is marked `failed` with a cause that names this setting |
 
 Telemetry (`apps/api/src/otel.ts`, ADR-034). It is off unless `SCALIA_OTLP_LOGS_ENDPOINT` is set:
 

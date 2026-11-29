@@ -72,18 +72,28 @@ const deriveDeliveryKey = async (
   return new Uint8Array(bits);
 };
 
+// Control plane. Seals values the panel holds in plaintext for the VM: each one under a fresh ephemeral key, as below.
+export const sealForVm = async (
+  vmPublicKey: string,
+  values: ReadonlyArray<DeliveredSecret>,
+): Promise<DeliveryBundle> => {
+  const vmKey = await importVmPublicKey(vmPublicKey);
+  const ephemeral = await crypto.subtle.generateKey(CURVE, false, ["deriveBits"]);
+  const ephemeralPublic = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
+  const aesKey = await deriveDeliveryKey(ephemeral.privateKey, vmKey, ephemeralPublic);
+  const items: Sealed[] = [];
+  for (const payload of values)
+    items.push(await seal(aesKey, new TextEncoder().encode(JSON.stringify(payload))));
+  return { v: 1, ephemeralPublicKey: ephemeralPublic.toBase64(), items };
+};
+
 // Control plane. Opens each stored version with the DEK, then seals it for the VM.
 export const deliverToVm = async (
   vmPublicKey: string,
   secretVersions: ReadonlyArray<DeliverableSecret>,
   dek: KeyBytes,
 ): Promise<DeliveryBundle> => {
-  const vmKey = await importVmPublicKey(vmPublicKey);
-  const ephemeral = await crypto.subtle.generateKey(CURVE, false, ["deriveBits"]);
-  const ephemeralPublic = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
-  const aesKey = await deriveDeliveryKey(ephemeral.privateKey, vmKey, ephemeralPublic);
-
-  const items: Sealed[] = [];
+  const values: DeliveredSecret[] = [];
   for (const secret of secretVersions) {
     let plain: Uint8Array<ArrayBuffer>;
     try {
@@ -95,14 +105,9 @@ export const deliverToVm = async (
         fix: "The stored version is corrupt or its binding changed; restore it from the audit path before delivering",
       });
     }
-    const payload: DeliveredSecret = {
-      name: secret.name,
-      version: secret.version,
-      value: UTF8.decode(plain),
-    };
-    items.push(await seal(aesKey, new TextEncoder().encode(JSON.stringify(payload))));
+    values.push({ name: secret.name, version: secret.version, value: UTF8.decode(plain) });
   }
-  return { v: 1, ephemeralPublicKey: ephemeralPublic.toBase64(), items };
+  return sealForVm(vmPublicKey, values);
 };
 
 // VM side. A wrong private key or any altered byte makes AES-GCM authentication fail.

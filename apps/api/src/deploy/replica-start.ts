@@ -201,7 +201,7 @@ const sum = (values: ReadonlyArray<number | null>): number =>
 
 // The scheduler's slots for the given workers: capacity minus what the replicas already on each VM hold. A VM without recorded
 // capabilities has no capacity, so the scheduler refuses it with its own cause.
-const slotsOf = (
+export const slotsOf = (
   workers: ReadonlyArray<WorkerVm>,
   loaded: ReadonlyArray<LoadedReplica>,
 ): ReadonlyArray<VmSlot> =>
@@ -290,35 +290,36 @@ const placeReplica = Effect.fnUntraced(function* (input: CreateInput) {
   } satisfies ReplicaRow;
 });
 
-// The pair of the replica's environment on its VM (spec 004): the VM's /22 block (vm.replica_block) and the environment's
-// allocation pick the /27 subnet; the bridge is the pair's name, and its gateway is host .1 of the subnet. Refused by name
-// when the VM or the environment lacks the record it needs.
-const pairOn = Effect.fnUntraced(function* (input: CreateInput, placed: ReplicaRow) {
+// The pair of an environment on a VM (spec 004): the VM's /22 block (vm.replica_block) and the environment's allocation pick
+// the /27 subnet; the bridge is the pair's name, and its gateway is host .1 of the subnet. Refused by name when the VM or the
+// environment lacks the record it needs. Replicas and managed databases (databases/provision.ts) join the same pair.
+export const environmentPair = Effect.fnUntraced(function* (
+  orgId: string,
+  vmId: string,
+  envId: string | undefined,
+  what: string,
+) {
   const rows = yield* ReplicaRows;
-  const workers = yield* rows.workersOf(input.orgId);
-  const vm = workers.find((worker) => worker.id === placed.vmId);
+  const workers = yield* rows.workersOf(orgId);
+  const vm = workers.find((worker) => worker.id === vmId);
   if (vm === undefined)
     return yield* Effect.fail(
-      refuse(
-        `VM ${placed.vmId} of replica ${placed.id} is not recorded`,
-        "Check the VM's registration",
-      ),
+      refuse(`VM ${vmId} of ${what} is not recorded`, "Check the VM's registration"),
     );
   const block = vm.replicaBlock;
   if (block === null || !/^\d+$/.test(block))
     return yield* Effect.fail(
       refuse(
-        `VM ${placed.vmId} has no replica block, so its replica addresses cannot be allocated`,
-        "Record the VM's /22 block index in vm.replica_block, then deploy again",
+        `VM ${vmId} has no replica block, so the addresses of ${what} cannot be allocated`,
+        "Record the VM's /22 block index in vm.replica_block, then try again",
       ),
     );
-  const envId = input.service.envId;
   const alloc = envId === undefined ? null : yield* rows.subnetAllocOf(envId);
   if (envId === undefined || alloc === null)
     return yield* Effect.fail(
       refuse(
-        `the environment of service ${input.service.id} has no subnet allocation`,
-        "Assign the environment a subnet allocation, then deploy again",
+        `the environment of ${what} has no subnet allocation`,
+        "Assign the environment a subnet allocation, then try again",
       ),
     );
   const subnet = pairSubnet(Number(block), alloc);
@@ -328,16 +329,20 @@ const pairOn = Effect.fnUntraced(function* (input: CreateInput, placed: ReplicaR
   return { subnet: subnet.value, bridge: pairBridgeName(envId), gateway: gateway.value };
 });
 
+const pairOn = (input: CreateInput, placed: ReplicaRow) =>
+  environmentPair(input.orgId, placed.vmId, input.service.envId, `replica ${placed.id}`);
+
 // Allocates the replica's address: the first free host of the pair subnet. replica-address.ts writes it to the row.
 const allocateAddress = Effect.fnUntraced(function* (input: CreateInput, placed: ReplicaRow) {
   const rows = yield* ReplicaRows;
   const pair = yield* pairOn(input, placed);
   const loaded = yield* rows.loaded;
-  const used = new Set(
-    loaded.flatMap((replica) =>
+  const used = new Set([
+    ...loaded.flatMap((replica) =>
       replica.vmId === placed.vmId && replica.ip !== null ? [replica.ip] : [],
     ),
-  );
+    ...(yield* rows.reservedIps(placed.vmId)),
+  ]);
   const host = freeHost(pair.subnet, used);
   if (!host.ok) return yield* Effect.fail(refuse(host.cause, host.fix));
   // ReplicaAddress is the one write of the address; assignReplicaAddress fails with a Conflict when the row is missing.

@@ -7,4 +7,5 @@ export {
   openDelivery,
   REDACTION_MIN_LENGTH,
   redactionValues,
+  sealForVm,
 } from "./deliver";

@@ -4,14 +4,16 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { makePanelDrizzle } from "@/db/client";
-import { environment, project, release, replica, service, vm } from "@/db/schema";
+import { environment, managedDatabase, project, release, replica, service, vm } from "@/db/schema";
 import type { AddressRow } from "@/network/address-sets";
 import type { FirewallReplica, FirewallVm } from "@/network/vm-firewall";
 
 export class FirewallRows extends Context.Service<
   FirewallRows,
   {
-    // Every replica with an address and an environment, as the ruleset reads it. A stopped replica has live false.
+    // Every replica with an address and an environment, as the ruleset reads it. A stopped replica has live false. A managed
+    // database on the pair (databases/provision.ts) is a member too, with no port: its pair set holds it, so its traffic passes
+    // the pair's antispoof and pair rules, and no edge reaches it.
     readonly replicas: Effect.Effect<ReadonlyArray<FirewallReplica>>;
     readonly vms: Effect.Effect<ReadonlyArray<FirewallVm>>;
     // The replicas with an address, with the names the internal DNS answers by (network/address-sets.ts).
@@ -20,6 +22,7 @@ export class FirewallRows extends Context.Service<
 >()("api/deploy/FirewallRows") {}
 
 const LIVE = ["placed", "running"];
+const LIVE_DATABASE = ["creating", "ready"];
 const decodeRoles = Schema.decodeUnknownOption(Schema.Array(Schema.String));
 
 export const firewallRowsPostgres = Layer.effect(
@@ -56,6 +59,37 @@ export const firewallRowsPostgres = Layer.effect(
                       },
                     ],
             ),
+          ),
+          Effect.flatMap((replicas) =>
+            db
+              .select({
+                vmId: managedDatabase.vmId,
+                ip: managedDatabase.ip,
+                status: managedDatabase.status,
+                envId: managedDatabase.envId,
+              })
+              .from(managedDatabase)
+              .where(and(isNotNull(managedDatabase.ip), isNotNull(managedDatabase.vmId)))
+              .pipe(
+                Effect.orDie,
+                Effect.map((rows) => [
+                  ...replicas,
+                  ...rows.flatMap(
+                    (row): Array<FirewallReplica> =>
+                      row.ip === null || row.vmId === null
+                        ? []
+                        : [
+                            {
+                              vmId: row.vmId,
+                              envId: row.envId,
+                              ip: row.ip,
+                              port: null,
+                              live: LIVE_DATABASE.includes(row.status),
+                            },
+                          ],
+                  ),
+                ]),
+              ),
           ),
         ),
       addresses: db
