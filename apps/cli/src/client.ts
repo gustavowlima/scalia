@@ -41,7 +41,8 @@ export interface Release {
   readonly release: number;
   readonly image: string;
   readonly status: string;
-  readonly createdAt: string;
+  // The panel's release has no creation time; null until it reports one.
+  readonly createdAt: string | null;
 }
 
 export interface ServiceStatus {
@@ -189,8 +190,11 @@ export interface PanelClient {
   drainVm(input: { readonly vm: string }): Call<Vm>;
   setVmMaintenance(input: { readonly vm: string; readonly enabled: boolean }): Call<Vm>;
   decommissionVm(input: { readonly vm: string }): Call<void>;
+  // `service` is a service reference, <project>/<environment>/<service>.
   addDomain(input: { readonly domain: string; readonly service: string }): Call<DomainRecord>;
-  domainStatus(input: { readonly domain: string }): Call<DomainStatus>;
+  domainStatus(input: { readonly domain: string; readonly service: string }): Call<DomainStatus>;
+  verifyDomain(input: { readonly domain: string; readonly service: string }): Call<DomainStatus>;
+  removeDomain(input: { readonly domain: string; readonly service: string }): Call<void>;
   queryAudit(input: {
     readonly limit: number;
     readonly since?: string;
@@ -248,6 +252,8 @@ export const NotConnectedClient: PanelClient = {
   decommissionVm: () => failNotConnected,
   addDomain: () => failNotConnected,
   domainStatus: () => failNotConnected,
+  verifyDomain: () => failNotConnected,
+  removeDomain: () => failNotConnected,
   queryAudit: () => failNotConnected,
   exportAudit: () => failNotConnected,
   setMember: () => failNotConnected,

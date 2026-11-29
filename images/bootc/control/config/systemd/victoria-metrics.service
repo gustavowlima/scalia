@@ -1,4 +1,6 @@
-# VictoriaMetrics: per-replica metrics from the agent over OTLP, 30 days (ADR-034). WireGuard address only.
+# VictoriaMetrics: per-replica metrics, 30 days (ADR-034, update of 29/11/2026). Loopback only: the panel writes the samples the
+# agents push over their mTLS link, after checking each replica is on the VM that sent it. On the mesh it would accept writes
+# from any VM, with no credential.
 [Unit]
 Description=VictoriaMetrics (Scalia replica metrics)
 Documentation=ADR-034
@@ -11,7 +13,7 @@ Type=simple
 User=victoria
 Group=victoria
 EnvironmentFile=/etc/scalia/control.env
-ExecStart=/usr/bin/victoria-metrics -storageDataPath=/var/lib/victoria/metrics -retentionPeriod=30d -httpListenAddr=${WG_IP}:8428
+ExecStart=/usr/bin/victoria-metrics -storageDataPath=/var/lib/victoria/metrics -retentionPeriod=30d -httpListenAddr=127.0.0.1:8428
 # Placeholder sizing, see victoria-logs.service.
 MemoryMax=2G
 Restart=always

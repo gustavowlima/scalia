@@ -1,4 +1,4 @@
-import { MemberSetRequest, PanelRpc } from "@scalia/contracts";
+import { domainTxtName, MemberSetRequest, PanelRpc } from "@scalia/contracts";
 import {
   Duration,
   Effect,
@@ -6,6 +6,7 @@ import {
   Layer,
   type Path,
   Predicate,
+  Schedule,
   Schema,
   Stream,
 } from "effect";
@@ -272,8 +273,9 @@ const needsInput = (operation: string, cause: string) =>
     fix: "Ask for the missing settings to be added to this command, or set them in the panel console.",
   });
 
-const SERVICE_BY_NAME =
-  "The panel has no procedure that lists services, so a service name cannot be turned into the service ID this call needs.";
+// How often `scalia logs --follow` reads the window again.
+const LOG_POLL = Duration.seconds(2);
+
 const DATABASE_BY_NAME =
   "The panel identifies databases by ID and has no procedure that lists them, so a database name cannot be turned into an ID.";
 
@@ -327,6 +329,132 @@ const withVm = <A>(name: string, use: (vmId: string) => Panel<A>): Panel<A> =>
     ),
   );
 
+// A service reference names the service the way the panel scopes it: <project>/<environment>/<service>. The CLI keeps no
+// "current environment" state, so every service command carries its full reference.
+type ServiceWire = {
+  readonly id: string;
+  readonly name: string;
+  readonly port: number;
+  readonly replicas: number;
+};
+type ResolvedService = {
+  readonly project: string;
+  readonly environment: string;
+  readonly service: ServiceWire;
+};
+
+const badReference = (ref: string) =>
+  new PlatError({
+    message: `"${ref}" is not a service reference`,
+    cause: "A service is named by its project, its environment and its own name.",
+    fix: "Name the service as <project>/<environment>/<service>, for example web/production/api.",
+  });
+
+const withService = <A>(ref: string, use: (found: ResolvedService) => Panel<A>): Panel<A> =>
+  orgCall((orgId) =>
+    Effect.gen(function* () {
+      const parts = ref.split("/");
+      const [projectName, envName, serviceName] = parts;
+      if (
+        parts.length !== 3 ||
+        projectName === undefined ||
+        envName === undefined ||
+        serviceName === undefined ||
+        parts.some((part) => part === "")
+      )
+        return yield* Effect.fail(badReference(ref));
+      const project = yield* projectNamed(orgId, projectName);
+      const env = yield* envsIn(project.id).pipe(
+        Effect.flatMap((items) =>
+          pickOne("environment", envName, items, `scalia env list --project ${projectName}`),
+        ),
+      );
+      const service = yield* callPanel(PanelRpc, (client) =>
+        client["service.list"]({ envId: env.id }),
+      ).pipe(
+        Effect.flatMap((items) =>
+          pickOne("service", serviceName, items, `scalia service list ${projectName}/${envName}`),
+        ),
+      );
+      return yield* use({ project: projectName, environment: envName, service });
+    }),
+  );
+
+// An image is deployed by digest only: <repository>@sha256:<64 hex>.
+const DIGEST_IMAGE = /^(?<repository>[^@\s]+)@(?<digest>sha256:[0-9a-f]{64})$/;
+const imageParts = (
+  image: string,
+): Panel<{ readonly repository: string; readonly digest: string }> => {
+  const match = DIGEST_IMAGE.exec(image);
+  const repository = match?.groups?.repository;
+  const digest = match?.groups?.digest;
+  return repository === undefined || digest === undefined
+    ? Effect.fail(
+        new PlatError({
+          message: `"${image}" is not an image pinned by digest`,
+          cause:
+            "The panel deploys only images named by digest, so the release is exactly what was signed.",
+          fix: "Pass the image as <repository>@sha256:<digest>, for example registry.example/app@sha256:…",
+        }),
+      )
+    : Effect.succeed({ repository, digest });
+};
+
+const releaseImage = (release: { readonly imageDigest: string; readonly repository?: string }) =>
+  release.repository === undefined
+    ? release.imageDigest
+    : `${release.repository}@${release.imageDigest}`;
+
+const releasesOf = (serviceId: string) =>
+  callPanel(PanelRpc, (client) => client["release.list"]({ serviceId }));
+
+// A deploy or rollback answers with its operation; the release it made is the newest one listed after it.
+const deploymentOf = (
+  ref: string,
+  serviceId: string,
+  operation: { readonly kind: string; readonly phase: string },
+) =>
+  releasesOf(serviceId).pipe(
+    Effect.map((releases) => ({
+      service: ref,
+      release: releases.reduce((newest, release) => Math.max(newest, release.number), 0),
+      phases: [{ name: operation.kind, status: operation.phase }],
+    })),
+  );
+
+const domainOf = (serviceId: string, host: string) =>
+  callPanel(PanelRpc, (client) => client["domain.list"]({ serviceId })).pipe(
+    Effect.flatMap((domains) => {
+      const found = domains.find((domain) => domain.host === host);
+      return found === undefined
+        ? Effect.fail(
+            new PlatError({
+              message: `no domain ${host} on this service`,
+              cause: "The service has no domain with that host.",
+              fix: "Add it with `scalia domain add <host> --service <project>/<environment>/<service>`.",
+            }),
+          )
+        : Effect.succeed(found);
+    }),
+  );
+
+const domainStatusOf = (domain: {
+  readonly host: string;
+  readonly status: string;
+  readonly certExpiresAt?: string | null;
+}) => ({
+  domain: domain.host,
+  certificate: domain.status,
+  expiresAt: domain.certExpiresAt ?? null,
+});
+
+// The chart series the CLI prints, each read as its latest value summed over the service's replicas.
+const METRIC_UNITS = [
+  ["cpu", "cores"],
+  ["memory", "bytes"],
+  ["restarts", "count"],
+] as const;
+
 const vmDetail = (vmId: string) =>
   callPanel(PanelRpc, (client) => client["vm.get"]({ vmId })).pipe(Effect.map(toVm));
 
@@ -369,11 +497,82 @@ export const panelClient: PanelClient = {
         "The panel needs a port, a replica count, an exposure setting and a health check for a service; scalia service create takes none of them yet.",
       ),
     ),
-  getService: () => Effect.fail(notOffered("service get", SERVICE_BY_NAME)),
-  updateService: () => Effect.fail(notOffered("service update", SERVICE_BY_NAME)),
-  deploy: () => Effect.fail(notOffered("deploy", SERVICE_BY_NAME)),
-  rollback: () => Effect.fail(notOffered("rollback", SERVICE_BY_NAME)),
-  listReleases: () => Effect.fail(notOffered("releases", SERVICE_BY_NAME)),
+  getService: ({ name }) =>
+    withService(name, ({ project, environment, service }) =>
+      releasesOf(service.id).pipe(
+        Effect.map((releases) => {
+          const live = releases.find((release) => release.status === "live");
+          return {
+            name: service.name,
+            project,
+            environment,
+            image: live === undefined ? null : releaseImage(live),
+            replicas: service.replicas,
+            port: service.port,
+          };
+        }),
+      ),
+    ),
+  updateService: ({ name, replicas, port }) =>
+    withService(name, ({ project, environment, service }) =>
+      callPanel(PanelRpc, (client) =>
+        client["service.update"]({
+          serviceId: service.id,
+          ...(replicas === undefined ? {} : { replicas }),
+          ...(port === undefined ? {} : { port }),
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(
+        Effect.map((updated) => ({
+          name: updated.name,
+          project,
+          environment,
+          image: null,
+          replicas: updated.replicas,
+          port: updated.port,
+        })),
+      ),
+    ),
+  deploy: ({ service: ref, image }) =>
+    withService(ref, ({ service }) =>
+      Effect.gen(function* () {
+        const { repository, digest } = yield* imageParts(image);
+        const operation = yield* callPanel(PanelRpc, (client) =>
+          client["deploy.start"]({
+            serviceId: service.id,
+            imageDigest: digest,
+            repository,
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        );
+        return yield* deploymentOf(ref, service.id, operation);
+      }),
+    ),
+  rollback: ({ service: ref, release }) =>
+    withService(ref, ({ service }) =>
+      callPanel(PanelRpc, (client) =>
+        client["deploy.rollback"]({
+          serviceId: service.id,
+          releaseNumber: release,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(Effect.flatMap((operation) => deploymentOf(ref, service.id, operation))),
+    ),
+  listReleases: ({ service: ref }) =>
+    withService(ref, ({ service }) =>
+      releasesOf(service.id).pipe(
+        Effect.map((releases) =>
+          [...releases]
+            .sort((a, b) => b.number - a.number)
+            .map((release) => ({
+              release: release.number,
+              image: releaseImage(release),
+              status: release.status,
+              createdAt: null,
+            })),
+        ),
+      ),
+    ),
   status: () =>
     Effect.fail(
       notOffered(
@@ -381,8 +580,63 @@ export const panelClient: PanelClient = {
         "The panel has no procedure that summarizes the status of every service.",
       ),
     ),
-  streamLogs: () => Stream.fail(notOffered("logs", SERVICE_BY_NAME)),
-  metrics: () => Effect.fail(notOffered("metrics", SERVICE_BY_NAME)),
+  // Without --follow, the window the panel holds; with it, the same read every LOG_POLL, printing only lines not printed yet
+  // (each line is keyed by its replica and its sequence number in that replica, so a re-read never prints a line twice).
+  streamLogs: ({ service: ref, follow, release, replica }) =>
+    Stream.unwrap(
+      withService(ref, ({ service }) => {
+        const filters = {
+          serviceId: service.id,
+          ...(release === undefined ? {} : { releaseNumber: release }),
+          ...(replica === undefined ? {} : { replicaId: replica }),
+        };
+        const seen = new Set<string>();
+        const read = callPanel(PanelRpc, (client) => client["logs.query"](filters)).pipe(
+          Effect.map((lines) =>
+            lines.flatMap((line) => {
+              const key = `${line.replicaId}:${line.seq ?? `${line.at}:${line.line}`}`;
+              if (seen.has(key)) return [];
+              seen.add(key);
+              return [`${line.at} ${line.replicaId} ${line.line}`];
+            }),
+          ),
+        );
+        const once = Stream.fromIterableEffect(read);
+        return Effect.succeed(
+          follow
+            ? Stream.concat(
+                once,
+                Stream.fromEffectSchedule(read, Schedule.spaced(LOG_POLL)).pipe(
+                  Stream.flatMap((lines) => Stream.fromIterable(lines)),
+                ),
+              )
+            : once,
+        );
+      }),
+    ),
+  metrics: ({ service: ref }) =>
+    withService(ref, ({ service }) => {
+      const to = new Date();
+      const from = new Date(to.getTime() - 15 * 60_000);
+      return Effect.forEach(METRIC_UNITS, ([series, unit]) =>
+        callPanel(PanelRpc, (client) =>
+          client["metrics.query"]({
+            serviceId: service.id,
+            series,
+            from: from.toISOString(),
+            to: to.toISOString(),
+          }),
+        ).pipe(
+          Effect.map((points) => {
+            const latest = points.reduce((at, point) => (point.at > at ? point.at : at), "");
+            const value = points
+              .filter((point) => point.at === latest)
+              .reduce((sum, point) => sum + point.value, 0);
+            return { name: series, value, unit };
+          }),
+        ),
+      );
+    }),
   // Secrets are read and written at organization scope; the CLI has no project flag yet.
   setSecret: ({ name, value }) =>
     orgCall((orgId) =>
@@ -473,13 +727,44 @@ export const panelClient: PanelClient = {
     withVm(vm, (vmId) =>
       callPanel(PanelRpc, (client) => client["vm.decommission"]({ vmId })).pipe(Effect.asVoid),
     ),
-  addDomain: () => Effect.fail(notOffered("domain add", SERVICE_BY_NAME)),
-  domainStatus: () =>
-    Effect.fail(
-      notOffered(
-        "domain status",
-        "The panel has no procedure that reports the certificate state of a domain.",
+  addDomain: ({ domain, service: ref }) =>
+    withService(ref, ({ service }) =>
+      callPanel(PanelRpc, (client) =>
+        client["domain.add"]({
+          serviceId: service.id,
+          host: domain,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(
+        Effect.map((added) => ({
+          domain: added.host,
+          txt: { name: domainTxtName(added.host), value: added.expectedTxt },
+        })),
       ),
+    ),
+  domainStatus: ({ domain, service: ref }) =>
+    withService(ref, ({ service }) =>
+      domainOf(service.id, domain).pipe(Effect.map(domainStatusOf)),
+    ),
+  verifyDomain: ({ domain, service: ref }) =>
+    withService(ref, ({ service }) =>
+      callPanel(PanelRpc, (client) =>
+        client["domain.verify"]({
+          serviceId: service.id,
+          host: domain,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(Effect.map(domainStatusOf)),
+    ),
+  removeDomain: ({ domain, service: ref }) =>
+    withService(ref, ({ service }) =>
+      callPanel(PanelRpc, (client) =>
+        client["domain.remove"]({
+          serviceId: service.id,
+          host: domain,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(Effect.asVoid),
     ),
   // The panel filters by time only; the actor filter and the limit are applied here.
   queryAudit: ({ limit, since, actor }) =>

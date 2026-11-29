@@ -248,6 +248,8 @@ export const Domain = Schema.Struct({
   // Added by spec 002-web (FR-024): when the current certificate expires, null until one is issued.
   certExpiresAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
+// The DNS record a user creates to prove control of a custom domain (T082). One definition for the panel and the CLI.
+export const domainTxtName = (host: string): string => `_scalia-verify.${host}`;
 export const LogLine = Schema.Struct({
   serviceId: Schema.String,
   releaseNumber: Schema.Int,

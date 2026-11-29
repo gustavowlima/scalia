@@ -190,7 +190,10 @@ export const releases = Command.make("releases", { service: serviceFlag }, ({ se
         { releases: list },
         list.length === 0
           ? [`No releases for ${service}.`]
-          : list.map((r) => `#${r.release}  ${r.status}  ${r.image}  ${r.createdAt}`),
+          : list.map(
+              (r) =>
+                `#${r.release}  ${r.status}  ${r.image}${r.createdAt === null ? "" : `  ${r.createdAt}`}`,
+            ),
       );
     }),
   ),

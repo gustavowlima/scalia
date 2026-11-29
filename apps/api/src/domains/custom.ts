@@ -1,5 +1,5 @@
 // Custom domain rules (T082): host validation and the TXT proof of ownership, then the domain.add/verify/remove programs.
-import { Conflict, NotFound, ValidationError } from "@scalia/contracts";
+import { Conflict, domainTxtName, NotFound, ValidationError } from "@scalia/contracts";
 import type { DeliverableSecret } from "@scalia/delivery";
 import { canTransition, DomainStatus } from "@scalia/domain";
 import { Context, Effect, Schema } from "effect";
@@ -55,7 +55,7 @@ export const newVerificationToken = (): string =>
 
 // The record the user creates in DNS to prove control of the host.
 export const txtRecordFor = (host: string, token: string): TxtRecord => ({
-  name: `_scalia-verify.${host}`,
+  name: domainTxtName(host),
   value: `scalia-verify=${token}`,
 });
 
