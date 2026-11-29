@@ -4,6 +4,7 @@
 
 import {
   AgentLogsRpc,
+  AgentMetricsRpc,
   type AgentRefusal,
   AgentRpc,
   type RenewedCertificate,
@@ -12,6 +13,7 @@ import { Context, Effect, Layer, Ref, Stream } from "effect";
 import { contactWhileOpen } from "@/agent/contact";
 import { AgentHub, type CursorBehind, type VmRevoked } from "@/agent/hub";
 import { linesToStore } from "@/agent/logs-batch";
+import { MetricsStore } from "@/observability/metrics-store";
 import { PanelStore, type Store } from "@/rpc/store";
 
 export class CertificateIssuer extends Context.Service<
@@ -50,7 +52,43 @@ export const replicaOnVm = async (
   );
 
 export const agentHandlers = (vmId: string) =>
-  Layer.merge(agentRpcHandlers(vmId), agentLogsHandlers(vmId));
+  Layer.mergeAll(agentRpcHandlers(vmId), agentLogsHandlers(vmId), agentMetricsHandlers(vmId));
+
+// One connection's metrics handler (ADR-034, T079). A batch with a replica that is not on this VM is refused whole, so a VM
+// never writes another VM's series. A store that does not answer loses the batch with a warning: the agent's next round
+// carries the cumulative counters again, so a refusal here would only make the agent reconnect.
+const agentMetricsHandlers = (vmId: string) =>
+  AgentMetricsRpc.toLayer(
+    Effect.gen(function* () {
+      const store = yield* PanelStore;
+      const metrics = yield* MetricsStore;
+      return {
+        "agent.metrics": ({ samples }) =>
+          Effect.gen(function* () {
+            const onVm = new Set(
+              (yield* Effect.promise(() => store.replicas.list()))
+                .filter((replica) => replica.vmId === vmId)
+                .map((replica) => replica.id),
+            );
+            const foreign = samples.find((sample) => !onVm.has(sample.replicaId));
+            if (foreign !== undefined)
+              return yield* Effect.fail({
+                _tag: "AgentRefusal" as const,
+                cause: `replica ${foreign.replicaId} is not on VM ${vmId}, so its metrics are not accepted`,
+              });
+            yield* metrics
+              .write(vmId, samples)
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning(
+                    `metrics of VM ${vmId} were not stored: ${error.cause}. Fix: ${error.fix}`,
+                  ),
+                ),
+              );
+          }),
+      };
+    }),
+  );
 
 // One connection's log handlers. `taken` is the next line number per replica this connection has stored (logs-batch.ts).
 const agentLogsHandlers = (vmId: string) =>

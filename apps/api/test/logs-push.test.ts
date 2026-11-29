@@ -5,6 +5,7 @@ import { RpcTest } from "effect/rpc";
 import { AgentHub, LOG_WINDOW_LINES } from "@/agent/hub";
 import { skippedLines } from "@/agent/logs-batch";
 import { agentHandlers, CertificateIssuer } from "@/agent/rpc";
+import { MetricsStore, unconfiguredMetricsStore } from "@/observability/metrics-store";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
 
 // 002-web FR-023 (ADR-034), the panel's side of agent.logs: a VM pushes lines only for its own replicas, a resent batch
@@ -41,6 +42,7 @@ const asVm = <A>(
         agentHandlers(vmId).pipe(
           Layer.provideMerge(AgentHub.layer),
           Layer.provideMerge(Layer.succeed(PanelStore, seeded)),
+          Layer.provideMerge(Layer.succeed(MetricsStore, unconfiguredMetricsStore)),
           Layer.provideMerge(
             Layer.succeed(CertificateIssuer, { renew: () => Effect.die("unused") }),
           ),

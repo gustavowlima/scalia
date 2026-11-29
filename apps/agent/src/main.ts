@@ -32,6 +32,7 @@ import { type ExecLinkService, makeExecLink, retryingLink } from "@/net/exec-lin
 import { type LogLevel, makeSyncHandlers } from "@/net/handlers";
 import { type LinkTls, loadLinkTls } from "@/net/identity";
 import { runLogPush } from "@/net/logs-push";
+import { runMetricsPush } from "@/net/metrics-push";
 import { registerVm } from "@/net/registration";
 import { RECONNECT, runSync, type SessionError, SyncHandlers } from "@/net/sync";
 import { bootRecovery, type SealedSecrets, sealedSecretsOver } from "@/reconcile/boot";
@@ -490,7 +491,23 @@ export const runAgent = (
       }),
     );
 
-    yield* Effect.all([register, provision, link, dns, logs, logPush], {
+    // The metrics (ADR-034, T079): the counters of each replica, read through the exec socket and pushed every round.
+    const metricsPush = supervise(
+      "metrics push",
+      say,
+      Effect.gen(function* () {
+        const identity = yield* certificate;
+        return yield* runMetricsPush({
+          link: deps.link,
+          url: syncUrl(config),
+          tls: tlsOf(identity, yield* panelCa),
+          say: (text) => say("warn", text),
+          retry: RECONNECT,
+        });
+      }),
+    );
+
+    yield* Effect.all([register, provision, link, dns, logs, logPush, metricsPush], {
       concurrency: "unbounded",
     });
     return yield* Effect.never;

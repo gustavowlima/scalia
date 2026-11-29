@@ -13,6 +13,7 @@ import {
   type ExecRequest,
   type ExecSuccess,
   type ReplicaLogsQuery,
+  type ReplicaStats,
   type ReplicaWire,
   type VmPublicKeys,
 } from "@scalia/contracts";
@@ -66,6 +67,8 @@ export type ExecLinkService = {
   readonly replicaLogs: (
     query: Omit<ReplicaLogsQuery, "op">,
   ) => Effect.Effect<ReadonlyArray<AgentLogLine>, ExecLinkError>;
+  // The replica's resource counters (agent-exec reads its cgroup and systemd's restart count).
+  readonly replicaStats: (replicaId: string) => Effect.Effect<ReplicaStats, ExecLinkError>;
 };
 
 export type HostHardware = typeof Capabilities.Type;
@@ -218,6 +221,14 @@ export const makeExecLink = (socketPath: string): ExecLinkService => ({
           : Effect.fail(unexpected("replica.logs", reply)),
       ),
     ),
+  replicaStats: (replicaId) =>
+    call(socketPath, { op: "replica.stats", replicaId }).pipe(
+      Effect.flatMap((reply) =>
+        reply.op === "replica.stats"
+          ? Effect.succeed(reply.stats)
+          : Effect.fail(unexpected("replica.stats", reply)),
+      ),
+    ),
 });
 
 // The retry policy over any link: a call that finds the socket unreachable is run again on `retry`, each call with its own
@@ -239,5 +250,6 @@ export const retryingLink = (
     keysProvision: () => retried(link.keysProvision()),
     identityKey: () => retried(link.identityKey()),
     replicaLogs: (query) => retried(link.replicaLogs(query)),
+    replicaStats: (replicaId) => retried(link.replicaStats(replicaId)),
   };
 };

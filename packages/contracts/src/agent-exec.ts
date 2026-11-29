@@ -23,6 +23,7 @@ export const QUERY_NAMES = [
   "keys.provision",
   "identity.key",
   "replica.logs",
+  "replica.stats",
 ] as const;
 
 const Query = <Op extends string>(op: Op) => Schema.Struct({ op: Schema.Literal(op) });
@@ -37,6 +38,24 @@ export const ReplicaLogsQuery = Schema.Struct({
 });
 export type ReplicaLogsQuery = typeof ReplicaLogsQuery.Type;
 
+// The resource counters of one replica (ADR-034, T079): its cgroup's CPU time, memory and I/O bytes, and how many times systemd
+// restarted its unit. Counters, not rates: the panel's metrics store turns them into rates.
+export const ReplicaStatsQuery = Schema.Struct({
+  op: Schema.Literal("replica.stats"),
+  replicaId: ReplicaWire.fields.id,
+});
+export type ReplicaStatsQuery = typeof ReplicaStatsQuery.Type;
+
+const Counter = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
+export const ReplicaStats = Schema.Struct({
+  cpuSeconds: Counter,
+  memoryBytes: Counter,
+  ioReadBytes: Counter,
+  ioWriteBytes: Counter,
+  restarts: Counter,
+});
+export type ReplicaStats = typeof ReplicaStats.Type;
+
 export const ExecQuery = Schema.Union([
   Query("replicas.list"),
   Query("secrets.restore"),
@@ -44,6 +63,7 @@ export const ExecQuery = Schema.Union([
   Query("keys.provision"),
   Query("identity.key"),
   ReplicaLogsQuery,
+  ReplicaStatsQuery,
 ]);
 export type ExecQuery = typeof ExecQuery.Type;
 
@@ -104,6 +124,11 @@ export const ExecReply = Schema.Union([
     ok: Schema.Literal(true),
     op: Schema.Literal("replica.logs"),
     lines: Schema.Array(AgentLogLine),
+  }),
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    op: Schema.Literal("replica.stats"),
+    stats: ReplicaStats,
   }),
   // Operations (the panel's, and secrets.restore) answer with their name only. The names are literal, so a reply narrows.
   Schema.Struct({ ok: Schema.Literal(true), op: Schema.Literals(ACKNOWLEDGED) }),

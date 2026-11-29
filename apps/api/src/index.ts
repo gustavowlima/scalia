@@ -43,6 +43,11 @@ import { storeBackupHealth } from "@/jobs/backup-health";
 import { certificateRenewalLayer } from "@/jobs/certificate-renewal";
 import { type Job, runJobs } from "@/jobs/runner";
 import { replicaAddressPostgres } from "@/network/replica-address";
+import {
+  MetricsStore,
+  unconfiguredMetricsStore,
+  victoriaMetricsStore,
+} from "@/observability/metrics-store";
 import { createTelemetryDrain, loadTelemetryConfig } from "@/otel";
 import { loadIntermediateCa } from "@/pki/ca";
 import { createPostgresStore } from "@/rpc/pg-store";
@@ -70,6 +75,8 @@ export type StartupConfig = {
   readonly kekFile: string;
   readonly acmeDirectory: string;
   readonly panelVersion: string;
+  // VictoriaMetrics (ADR-034), e.g. http://127.0.0.1:8428. Absent: no metrics are stored and metrics.query says so.
+  readonly metricsUrl: string | undefined;
 };
 
 // The ACME directory the renewal orders certificates from. Production unless SCALIA_ACME_DIRECTORY names another one.
@@ -128,6 +135,7 @@ export const readStartupConfig = (
       kekFile: env.SCALIA_KEK_FILE ?? "",
       acmeDirectory: env.SCALIA_ACME_DIRECTORY || DEFAULT_ACME_DIRECTORY,
       panelVersion: env.SCALIA_PANEL_VERSION ?? "0.0.0",
+      metricsUrl: env.SCALIA_METRICS_URL || undefined,
     },
   };
 };
@@ -267,9 +275,16 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           Effect.asVoid,
         );
 
+      // The metrics store (ADR-034, T079): VictoriaMetrics when configured, else the store that refuses queries with the fix.
+      const metrics =
+        config.metricsUrl === undefined
+          ? unconfiguredMetricsStore
+          : yield* MetricsStore.pipe(Effect.provide(victoriaMetricsStore(config.metricsUrl)));
+
       const server = makeServerLayer(config.port, {
         replicas: replicaDriverWith(replicaContext),
         issue: issueFirstCertificate,
+        metrics,
         store,
         auth,
         publicUrl: config.publicUrl,

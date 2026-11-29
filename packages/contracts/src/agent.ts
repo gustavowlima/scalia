@@ -135,6 +135,30 @@ export const AgentLogsRpc = RpcGroup.make(
   }),
 );
 
+// The agent pushes the resource counters of its replicas (ADR-034, T079), on a connection of its own like the logs. Each
+// sample is one replica at one time (milliseconds since the epoch). The panel refuses a replica that is not on the VM that
+// sent it, so a VM cannot write another VM's series.
+export const AgentMetricSample = Schema.Struct({
+  replicaId: Id,
+  at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  cpuSeconds: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  memoryBytes: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  ioReadBytes: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  ioWriteBytes: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+  restarts: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type AgentMetricSample = typeof AgentMetricSample.Type;
+
+export const AgentMetricsRpc = RpcGroup.make(
+  Rpc.make("agent.metrics", {
+    payload: Schema.Struct({
+      samples: Schema.Array(AgentMetricSample).check(Schema.isMaxLength(500)),
+    }),
+    success: Schema.Void,
+    error: AgentRefusal,
+  }),
+);
+
 // Registration (FR-060): the one-time call a new VM makes over HTTPS, before it has a certificate. The agent sends the
 // token it was issued, the public half of its CSR key, its host facts, the OS image digest, and the two public keys the
 // panel needs: the P-256 delivery key (secret bundles are sealed to it) and the WireGuard public key (the peer key).

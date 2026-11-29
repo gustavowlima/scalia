@@ -15,6 +15,7 @@ import {
   provisionKeyPair,
 } from "@/exec/keys";
 import { Redactor } from "@/exec/redact";
+import { readReplicaStats } from "@/exec/replica-stats";
 import { listReplicas } from "@/exec/replicas";
 import { restoreSecrets } from "@/exec/secrets";
 import { SecretsRestored } from "@/exec/secrets-restored";
@@ -96,6 +97,11 @@ export const runQuery = (
       return unredactableGate.pipe(
         Effect.andThen(readReplicaLogs(query)),
         Effect.map((lines): ExecSuccess => ({ ok: true, op: "replica.logs", lines: [...lines] })),
+        Effect.mapError(refuse),
+      );
+    case "replica.stats":
+      return readReplicaStats(query).pipe(
+        Effect.map((stats): ExecSuccess => ({ ok: true, op: "replica.stats", stats })),
         Effect.mapError(refuse),
       );
     case "identity.key":

@@ -54,6 +54,7 @@ import { panelStoreDomains } from "@/domains/panel-store-domains";
 import { dnsTxtResolver } from "@/domains/txt-dns";
 import { canRemoveMember } from "@/members/rules";
 import { firstFreeIndex, PAIRS_PER_VM } from "@/network/ipam";
+import { type MetricsStoreShape, unconfiguredMetricsStore } from "@/observability/metrics-store";
 import {
   checkEnvironmentNameFree,
   checkProjectSlugFree,
@@ -283,6 +284,8 @@ export type Ports = {
   readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
   // The agents' log windows (002-web FR-023). Absent: no window is read and logs.query finds no line.
   readonly logs?: LogsPort | undefined;
+  // The metrics store (ADR-034). Absent: metrics.query is refused with the fix.
+  readonly metrics?: MetricsStoreShape | undefined;
 };
 
 const noKey: DataKey = {
@@ -1693,7 +1696,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         return updated;
       }),
     ...apiTokenProcedures(store, authenticator),
-    ...webProcedures(store, authenticator),
+    ...webProcedures(store, authenticator, ports.metrics ?? unconfiguredMetricsStore),
     ...webLogProcedures(store, authenticator, ports.logs ?? noLogs),
     ...webVmProcedures(store, authenticator),
     ...domainProcedures(store, authenticator, { domains, dns, issue: ports.issue }),
@@ -1703,7 +1706,9 @@ export const buildHandlers = (store: Store, ports: Ports) => {
 
 // Handler layer for PanelRpc. Requires the store and the caller principal per request; the driver ports take their default wiring.
 // Overrides apply to the default ports only in tests and the e2e harness (apps/api/test/support). Production passes none.
-export const panelHandlers = (overrides: Partial<Pick<Ports, "replicas" | "issue">> = {}) =>
+export const panelHandlers = (
+  overrides: Partial<Pick<Ports, "replicas" | "issue" | "metrics">> = {},
+) =>
   PanelRpc.toLayer(
     Effect.gen(function* () {
       const store = yield* PanelStore;

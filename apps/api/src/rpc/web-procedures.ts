@@ -1,11 +1,18 @@
 // Procedures the 002-web panel adds on top of the v1 set: the database backup schedule and recovery window, the Dashboard
 // summary, the paged audit trail and the server-scope metrics. handlers.ts registers them with one spread.
-import { type PanelRpcs, ValidationError } from "@scalia/contracts";
+import { Conflict, type PanelRpcs, ValidationError } from "@scalia/contracts";
 import { Effect } from "effect";
 import type { RpcGroup } from "effect/rpc";
 import { localAuditActions as localActions } from "@/audit/actions";
 import { pageAuditTrail, toAuditEvent } from "@/audit/query";
 import { recordSuccess } from "@/audit/record";
+import {
+  type MetricsStoreShape,
+  seriesQuery,
+  serviceSelector,
+  stepFor,
+  vmSelector,
+} from "@/observability/metrics-store";
 import { buildMetricsQuery } from "@/observability/query";
 import {
   authorizeCall,
@@ -61,7 +68,19 @@ const projectOfService = async (store: Store, serviceId: string): Promise<string
 const NEEDS_ATTENTION = new Set(["unreachable", "drift"]);
 
 // `satisfies` keeps each handler's own Effect type (R = never) while still typing its payload from the contract.
-export const webProcedures = (store: Store, authenticator: AuthenticatorShape) =>
+// The fixed ranges of the server charts (MetricsServerQueryRequest).
+const SERVER_RANGE_MS = {
+  "1h": 3_600_000,
+  "24h": 86_400_000,
+  "7d": 7 * 86_400_000,
+  "30d": 30 * 86_400_000,
+} as const;
+
+export const webProcedures = (
+  store: Store,
+  authenticator: AuthenticatorShape,
+  metrics: MetricsStoreShape,
+) =>
   ({
     "database.update": (payload, { headers }) =>
       Effect.gen(function* () {
@@ -228,6 +247,21 @@ export const webProcedures = (store: Store, authenticator: AuthenticatorShape) =
     "metrics.query": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);
+        // The store refusal names its cause and fix; a series outside the fixed list is the request's field.
+        const read = (series: string, selector: string, from: Date, to: Date, byReplica: boolean) =>
+          Effect.gen(function* () {
+            const stepSeconds = stepFor(from, to);
+            const promql = seriesQuery(series, selector, stepSeconds, byReplica);
+            if (!promql.ok)
+              return yield* Effect.fail(
+                new ValidationError({ field: "series", cause: promql.cause, fix: promql.fix }),
+              );
+            return yield* metrics
+              .range({ promql: promql.value, from, to, stepSeconds })
+              .pipe(
+                Effect.mapError((error) => new Conflict({ cause: error.cause, fix: error.fix })),
+              );
+          });
         if (payload.scope === "server") {
           const vm = yield* required(
             "vm",
@@ -236,12 +270,10 @@ export const webProcedures = (store: Store, authenticator: AuthenticatorShape) =
             "Check the VM id with vm.list",
           );
           yield* readAccess(store, principal, "metrics.server", { orgId: vm.orgId });
-          return yield* Effect.die(
-            new NotImplemented({
-              cause: `metrics.query: the server "${vm.id}" exists, but no metrics store is connected for series "${payload.series}" over ${payload.range}`,
-              fix: "Connect the metrics store and read the series with this query",
-            }),
-          );
+          const to = new Date();
+          const from = new Date(to.getTime() - SERVER_RANGE_MS[payload.range]);
+          // The VM's replicas summed: the panel has no host-level series yet, only the replicas the agent reads.
+          return yield* read(payload.series, vmSelector(vm.id), from, to, false);
         }
         const service = yield* required(
           "service",
@@ -259,11 +291,15 @@ export const webProcedures = (store: Store, authenticator: AuthenticatorShape) =
             limit: 100,
           }),
         );
-        return yield* Effect.die(
-          new NotImplemented({
-            cause: `metrics.query: the window is valid (${query.window.from} to ${query.window.to}), but no metrics store is connected for series "${payload.series}"`,
-            fix: "Connect the metrics store and read the series with this query",
-          }),
+        // The service's replicas are named `<releaseId>-<index>`: its releases select them, and nothing else can match.
+        const releases = yield* Effect.promise(() => store.releases.list(service.id));
+        if (releases.length === 0) return [];
+        return yield* read(
+          payload.series,
+          serviceSelector(releases.map((release) => release.id)),
+          new Date(query.window.from),
+          new Date(query.window.to),
+          true,
         );
       }),
   }) satisfies WebHandlers;

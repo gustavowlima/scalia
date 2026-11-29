@@ -8,6 +8,7 @@ import { AgentHub } from "@/agent/hub";
 import { agentSyncRoute } from "@/agent/route";
 import { CertificateIssuer, vmIdFromSubject } from "@/agent/rpc";
 import { makeAgentTransport } from "@/agent/transport";
+import { MetricsStore, unconfiguredMetricsStore } from "@/observability/metrics-store";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
 
 const run = <A, E>(program: Effect.Effect<A, E, AgentHub>) =>
@@ -92,6 +93,7 @@ test("GET /agent/sync without a VM subject is refused with 401", async () => {
     Layer.provideMerge(RpcSerialization.layerJson),
     Layer.provideMerge(Layer.succeed(CertificateIssuer, { renew: () => Effect.die("unused") })),
     Layer.provideMerge(Layer.succeed(PanelStore, createInMemoryStore())),
+    Layer.provideMerge(Layer.succeed(MetricsStore, unconfiguredMetricsStore)),
   );
   const status = await Effect.runPromise(
     Effect.scoped(

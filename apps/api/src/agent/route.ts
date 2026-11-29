@@ -4,7 +4,7 @@
 // panel listens on the private side only). A request without a valid VM subject gets 401 before any upgrade. The
 // protocol's fibers live in the request's scope, which the HTTP server keeps open for the life of the socket.
 
-import { AgentLogsRpc, AgentRpc } from "@scalia/contracts";
+import { AgentLogsRpc, AgentMetricsRpc, AgentRpc } from "@scalia/contracts";
 import { Effect } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcServer } from "effect/rpc";
@@ -20,7 +20,7 @@ export const agentSyncRoute = HttpRouter.add(
     const vmId = vmIdFromSubject(request.headers["x-client-cert-subject"]);
     if (vmId === undefined) return HttpServerResponse.empty({ status: 401 });
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-    yield* RpcServer.make(AgentRpc.merge(AgentLogsRpc)).pipe(
+    yield* RpcServer.make(AgentRpc.merge(AgentLogsRpc, AgentMetricsRpc)).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),
       Effect.provide(agentHandlers(vmId)),
       Effect.forkScoped,

@@ -2,6 +2,7 @@ import type {
   AgentLogLine,
   AgentOperation,
   ReplicaLogsQuery,
+  ReplicaStats,
   ReplicaWire,
   VmPublicKeys,
 } from "@scalia/contracts";
@@ -29,6 +30,8 @@ export type FakeLinkAnswers = {
   readonly logs?: (
     query: Omit<ReplicaLogsQuery, "op">,
   ) => Effect.Effect<ReadonlyArray<AgentLogLine>, ExecLinkError>;
+  // The answer to replica.stats, by replica id. A replica not in the map is refused, as agent-exec refuses a missing cgroup.
+  readonly stats?: Readonly<Record<string, ReplicaStats>>;
 };
 
 const operationName = (op: AgentOperation): string =>
@@ -89,6 +92,18 @@ export const fakeLink = (answers: FakeLinkAnswers = {}) => {
     hostProbe: () => query("host.probe", answers.host),
     keysProvision: () => query("keys.provision", answers.keys),
     identityKey: () => query("identity.key", answers.identityKey),
+    replicaStats: (replicaId) =>
+      attempt(`replica.stats ${replicaId}`, () => {
+        const stats = answers.stats?.[replicaId];
+        return stats === undefined
+          ? Effect.fail(
+              new ExecLinkError({
+                cause: `replica.stats of ${replicaId} was not answered by the fake link`,
+                fix: "give the fake link a stats answer for this replica",
+              }),
+            )
+          : Effect.succeed(stats);
+      }),
     replicaLogs: (q) =>
       attempt(`replica.logs ${q.replicaId}`, () =>
         answers.logs === undefined

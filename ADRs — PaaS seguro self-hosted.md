@@ -945,6 +945,8 @@ Um ADR aceito só muda por outro ADR que o substitua, com referência ao número
 
 **Revisar quando:** clientes pedirem histórico de logs de aplicações como recurso (com retenção configurável e redação), ou o modelo de responsabilidade mudar.
 
+**Atualização (29/11/2026, T079):** as métricas por réplica não vão da VM direto para o VictoriaMetrics. O agent-exec lê os contadores do cgroup da unidade da réplica e o `NRestarts` do systemd (`replica.stats`); o agent-net envia a cada 15 s pelo RPC `agent.metrics`, na mesma conexão mTLS do painel; o painel confere que cada réplica é da VM que enviou e grava no VictoriaMetrics (`/api/v1/import/prometheus`), que fica em loopback no painel. Motivo: o VictoriaMetrics não precisa de credencial na malha, e uma VM não consegue gravar a série de outra. O formato é texto Prometheus, não OTLP.
+
 ### ADR-035 — Registries externos
 
 **Status:** Aceito · Estende o ADR-008 (imagens assinadas) e o ADR-026 (Zot)
