@@ -15,11 +15,13 @@ import { Effect, FileSystem, Layer, ManagedRuntime, type Path, Schema } from "ef
 import { applyCaddyConfig, type CaddyRefusal } from "@/exec/caddy";
 import { installCertificate } from "@/exec/certificate-install";
 import { type CommandResult, CommandRunner } from "@/exec/command";
+import { createDatabase } from "@/exec/database";
 import { ExecLock } from "@/exec/exec-lock";
 import { provisionVault } from "@/exec/luks";
 import { planBridge, planNftables } from "@/exec/nftables";
 import { planPitr } from "@/exec/pitr-plan";
 import type { Plan } from "@/exec/plan";
+import { pgbackrestIn } from "@/exec/postgres";
 import { applyUnit } from "@/exec/quadlet";
 import { runQuery } from "@/exec/queries";
 import { Redactor } from "@/exec/redact";
@@ -103,7 +105,8 @@ type OwnSteps = Extract<
       | "disk.wipe"
       | "vault.provision"
       | "certificate.install"
-      | "secrets.deliver";
+      | "secrets.deliver"
+      | "db.create";
   }
 >;
 type ReplicaStop = Extract<AgentOperation, { readonly op: "replica.stop" }>;
@@ -131,6 +134,9 @@ export const planOperation = (
       return planBridge(op);
     case "image.pull":
       return { files: [], commands: [["podman", "pull", op.reference]] };
+    case "db.backupCheck":
+      // The repo answers with the instance's credential, and a WAL segment reaches it now.
+      return { files: [], commands: [pgbackrestIn(op.instance, ["check"])] };
     case "replica.health":
       // Exit 0 when the path answers with a success status; curl's own output names the refusal otherwise.
       return {
@@ -282,6 +288,10 @@ const execute = (
       yield* deliverForOperation(op).pipe(
         Effect.mapError((refusal) => executorRefusal(refusal.cause, refusal.fix)),
       );
+      return op.op;
+    }
+    if (op.op === "db.create") {
+      yield* createDatabase(op);
       return op.op;
     }
     if (op.op === "certificate.install") {

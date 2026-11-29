@@ -1,38 +1,58 @@
 import { expect, test } from "bun:test";
-import { type PostgresSpec, renderPostgresUnit } from "@/exec/postgres";
+import type { DbCreateOperation } from "@scalia/contracts";
+import { renderPgbackrestConfig, renderPostgresUnit } from "@/exec/postgres";
 
 const digest = `sha256:${"b".repeat(64)}`;
-const base: PostgresSpec = {
-  name: "db-prod-1",
+const INSTANCE = "11111111-2222-4333-8444-555555555555";
+const op: DbCreateOperation = {
+  op: "db.create",
+  instance: INSTANCE,
   image: `registry.internal/postgres@${digest}`,
   network: "prod-data",
   ip: "10.96.0.50",
   memoryMb: 1024,
   pidsLimit: 256,
-  dataVolume: "db-prod-1-data",
+  repo: {
+    endpoint: "s3.example.com",
+    port: 443,
+    bucket: "acme-backups",
+    region: "us-east-1",
+    uriStyle: "path",
+    path: "/acme/shop/prod/db-1",
+  },
 };
+const unit = `scalia-db-${INSTANCE}`;
 
-test("unit runs under runc with the trusted hardening flags", () => {
-  const unit = renderPostgresUnit(base);
+// Before T067 the unit ran under runc, carried Privileged=false and mounted the volume at /var/lib/postgresql/data. The VM run
+// showed the app VM ships crun only, podman 5.7's Quadlet refuses the Privileged key (the generator drops the unit; podman is
+// unprivileged by default), and the PostgreSQL 18 image keeps PGDATA under /var/lib/postgresql/18/docker.
+test("unit runs under crun with the trusted hardening flags", () => {
+  const text = renderPostgresUnit(op);
   for (const line of [
-    "PodmanArgs=--runtime=runc",
+    "PodmanArgs=--runtime=crun",
     "UserNS=auto",
-    "Privileged=false",
     "DropCapability=ALL",
     "NoNewPrivileges=true",
     "MemoryMax=1024M",
     "PidsLimit=256",
     "IP=10.96.0.50",
-    "Volume=db-prod-1-data:/var/lib/postgresql/data",
+    `ContainerName=${unit}`,
+    `Volume=${unit}:/var/lib/postgresql`,
   ]) {
-    expect(unit).toContain(line);
+    expect(text).toContain(line);
   }
-  expect(unit).not.toContain("runsc");
+  expect(text).not.toContain("runsc");
+});
+
+test("the secrets come from the unit's directory, read-only, and the WAL is archived by pgBackRest", () => {
+  const text = renderPostgresUnit(op);
+  expect(text).toContain(`Volume=/run/scalia/secrets/${unit}:/run/secrets:ro,U`);
+  expect(text).toContain("Environment=POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD");
+  expect(text).toContain('"archive_command=pgbackrest --stanza=main archive-push %%p"');
 });
 
 test("only the capabilities Postgres needs are added back", () => {
-  const unit = renderPostgresUnit(base);
-  const added = unit
+  const added = renderPostgresUnit(op)
     .split("\n")
     .filter((line) => line.startsWith("AddCapability="))
     .map((line) => line.slice("AddCapability=".length));
@@ -40,31 +60,41 @@ test("only the capabilities Postgres needs are added back", () => {
 });
 
 test("no Docker socket or privileged mount appears in the unit", () => {
-  const unit = renderPostgresUnit(base);
-  expect(unit).not.toContain("docker.sock");
-  expect(unit).not.toContain("podman.sock");
-  expect(unit).not.toContain("Privileged=true");
+  const text = renderPostgresUnit(op);
+  expect(text).not.toContain("docker.sock");
+  expect(text).not.toContain("podman.sock");
+  expect(text).not.toContain("Privileged=true");
 });
 
-test("tags, unpinned images and line breaks are refused", () => {
-  expect(() => renderPostgresUnit({ ...base, image: "registry.internal/postgres:16" })).toThrow(
+test("tags, unpinned images, line breaks, invalid IPs and too-small limits are refused", () => {
+  expect(() => renderPostgresUnit({ ...op, image: "registry.internal/postgres:16" })).toThrow(
     /digest/,
   );
-  expect(() => renderPostgresUnit({ ...base, name: "db\nExecStart=/bin/sh" })).toThrow();
-  expect(() => renderPostgresUnit({ ...base, dataVolume: "vol\r\nVolume=/:/host" })).toThrow();
-});
-
-test("invalid names, IPs and too-small limits are refused", () => {
-  expect(() => renderPostgresUnit({ ...base, name: "DB_1" })).toThrow();
-  expect(() => renderPostgresUnit({ ...base, ip: "10.96.0.300" })).toThrow(/IPv4/);
-  expect(() => renderPostgresUnit({ ...base, memoryMb: 8 })).toThrow();
-  expect(() => renderPostgresUnit({ ...base, pidsLimit: 4 })).toThrow();
+  expect(() => renderPostgresUnit({ ...op, network: "net\nExecStart=/bin/sh" })).toThrow();
+  expect(() => renderPostgresUnit({ ...op, ip: "10.96.0.300" })).toThrow(/IPv4/);
+  expect(() => renderPostgresUnit({ ...op, memoryMb: 8 })).toThrow();
+  expect(() => renderPostgresUnit({ ...op, pidsLimit: 4 })).toThrow();
 });
 
 // Bug (assessed 2026-11-28, sc004 run): Quadlet's Memory key is refused by podman 4.9.3, so the generator drops the unit. The
 // memory limit is a systemd cgroup limit in the service section, as the replica unit's is.
 test("the memory limit of the database is a systemd MemoryMax in the service section, not a Quadlet Memory key", () => {
-  const unit = renderPostgresUnit(base);
-  expect(unit).toContain("[Service]\nRestart=always\nMemoryMax=1024M\n");
-  expect(unit).not.toMatch(/^Memory=/m);
+  const text = renderPostgresUnit(op);
+  expect(text).toContain("[Service]\nRestart=always\nMemoryMax=1024M\n");
+  expect(text).not.toMatch(/^Memory=/m);
+});
+
+test("the pgBackRest config holds the repo, the client-side cipher and no secret", () => {
+  const conf = renderPgbackrestConfig(op);
+  for (const line of [
+    "repo1-type=s3",
+    "repo1-s3-bucket=acme-backups",
+    "repo1-s3-endpoint=s3.example.com",
+    "repo1-storage-port=443",
+    "repo1-path=/acme/shop/prod/db-1",
+    "repo1-cipher-type=aes-256-cbc",
+    "pg1-path=/var/lib/postgresql/18/docker",
+  ])
+    expect(conf).toContain(line);
+  expect(conf).not.toMatch(/repo1-s3-key|cipher-pass/);
 });

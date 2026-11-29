@@ -3,6 +3,7 @@
 // and systemctl), not kept in memory, so a restarted agent sees what really runs. It runs in agent-exec, and agent-net
 // asks for it over the exec socket (the replicas.list query).
 
+import { DATABASE_UNIT_PREFIX } from "@scalia/contracts";
 import { Effect, FileSystem } from "effect";
 import { CommandRunner } from "@/exec/command";
 import type { Refusal, Replica } from "@/reconcile/types";
@@ -233,7 +234,8 @@ export const listReplicas: Effect.Effect<
   const fs = yield* FileSystem.FileSystem;
   const files = yield* fs.readDirectory(QUADLET_DIR).pipe(Effect.orElseSucceed((): string[] => []));
   const installed = yield* Effect.forEach(
-    files.filter((file) => file.endsWith(SUFFIX)),
+    // A managed database (db.create) is a Quadlet unit too, but not a replica: the panel tracks it apart.
+    files.filter((file) => file.endsWith(SUFFIX) && !file.startsWith(DATABASE_UNIT_PREFIX)),
     (file) => {
       const name = file.slice(0, -SUFFIX.length);
       return fs.readFileString(`${QUADLET_DIR}/${file}`).pipe(

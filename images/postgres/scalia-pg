@@ -1,0 +1,13 @@
+#!/bin/sh
+# Entry wrapper of the Scalia Postgres image (T067). The agent delivers the pgBackRest secrets as files under /run/secrets
+# (one file per name, the volume mounted with :U, so the container's root owns them). This exports the ones present and runs
+# the command: the image's entrypoint at start (it drops to postgres with gosu, which keeps the environment, so the
+# archive_command sees them), or a pgBackRest command run with podman exec. No value is printed.
+set -eu
+for name in PGBACKREST_REPO1_S3_KEY PGBACKREST_REPO1_S3_KEY_SECRET PGBACKREST_REPO1_CIPHER_PASS; do
+  if [ -r "/run/secrets/$name" ]; then
+    value=$(cat "/run/secrets/$name")
+    export "$name=$value"
+  fi
+done
+exec "$@"

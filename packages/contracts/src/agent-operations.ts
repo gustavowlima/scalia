@@ -203,6 +203,41 @@ const ImagePull = Schema.Struct({
   reference: ImageReference,
 });
 
+// Managed Postgres (T067, ADR-014, ADR-030). db.create runs one instance as the unit scalia-db-<instance> under crun (the
+// trusted level), with its data in the volume of the same name, and sets up pgBackRest: client-side cipher, repo at
+// <bucket>/<path> where path is /org/project/environment/resource. The secrets (POSTGRES_PASSWORD, PGBACKREST_REPO1_S3_KEY,
+// PGBACKREST_REPO1_S3_KEY_SECRET, PGBACKREST_REPO1_CIPHER_PASS) arrive first with secrets.deliver for unit
+// scalia-db-<instance>; db.create refuses without them. db.backupCheck runs pgBackRest's check (WAL archive and repo reachable).
+export const DATABASE_SECRET_NAMES = [
+  "POSTGRES_PASSWORD",
+  "PGBACKREST_REPO1_S3_KEY",
+  "PGBACKREST_REPO1_S3_KEY_SECRET",
+  "PGBACKREST_REPO1_CIPHER_PASS",
+] as const;
+// The unit prefix tells a database unit from a replica: the agent's replica list leaves these out.
+export const DATABASE_UNIT_PREFIX = "scalia-db-";
+export const databaseUnitOf = (instance: string): string => `${DATABASE_UNIT_PREFIX}${instance}`;
+const DbRepo = Schema.Struct({
+  endpoint: Schema.String.check(Schema.isPattern(/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/)),
+  port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })),
+  bucket: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)),
+  region: Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}$/)),
+  uriStyle: Schema.Literals(["path", "host"]),
+  path: Schema.String.check(Schema.isPattern(/^(\/[A-Za-z0-9_-]{1,64}){1,8}$/)),
+});
+export const DbCreateOperation = Schema.Struct({
+  op: Schema.Literal("db.create"),
+  instance: InstanceId,
+  image: ImageReference,
+  network: UnitName,
+  ip: ProbeAddress,
+  memoryMb: Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 1048576 })),
+  pidsLimit: Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 65536 })),
+  repo: DbRepo,
+});
+export type DbCreateOperation = typeof DbCreateOperation.Type;
+const DbBackupCheck = Schema.Struct({ op: Schema.Literal("db.backupCheck"), instance: InstanceId });
+
 export const AgentOperation = Schema.Union([
   QuadletApply,
   NftablesApply,
@@ -224,6 +259,8 @@ export const AgentOperation = Schema.Union([
   VaultProvisionOperation,
   CertificateInstall,
   SecretsDeliver,
+  DbCreateOperation,
+  DbBackupCheck,
 ]);
 export type AgentOperation = typeof AgentOperation.Type;
 
@@ -258,4 +295,6 @@ export const OPERATION_NAMES = [
   "vault.provision",
   "certificate.install",
   "secrets.deliver",
+  "db.create",
+  "db.backupCheck",
 ] as const;

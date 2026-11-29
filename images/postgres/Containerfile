@@ -42,4 +42,8 @@ COPY pgbackrest/pgbackrest.conf.tmpl /etc/pgbackrest/pgbackrest.conf.tmpl
 
 RUN /usr/bin/pgbackrest version && /usr/bin/patroni --version
 
-# The image keeps the official entrypoint, which starts as root and drops to the postgres user itself.
+# The official entrypoint still starts as root and drops to the postgres user itself; scalia-pg runs before it only to export
+# the pgBackRest secrets from /run/secrets (T067).
+COPY --chmod=0755 scalia-pg /usr/local/bin/scalia-pg
+ENTRYPOINT ["/usr/local/bin/scalia-pg", "docker-entrypoint.sh"]
+CMD ["postgres"]

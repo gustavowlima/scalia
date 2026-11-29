@@ -1,19 +1,17 @@
-// Quadlet unit for one managed Postgres instance (ADR-014, ADR-029). It runs under runc, the
-// `trusted` level, which is allowed only for platform-managed databases. It keeps the hardening
-// that does not depend on the runtime: no privilege, no Docker socket, user namespace remap, and
-// capabilities dropped to the minimum Postgres needs. Values are validated, never shell-escaped.
+// Quadlet unit and pgBackRest config for one managed Postgres instance (T067, ADR-014, ADR-029, ADR-030). It runs under crun,
+// the `trusted` level, which is allowed only for platform-managed databases. It keeps the hardening that does not depend on
+// the runtime: no privilege, no Docker socket, user namespace remap, and capabilities dropped to the minimum Postgres needs.
+// Values come from a validated db.create operation and are checked again here; nothing is shell-escaped.
+import { type DbCreateOperation, databaseUnitOf, SECRETS_ROOT } from "@scalia/contracts";
 
-export type PostgresSpec = {
-  readonly name: string;
-  readonly image: string;
-  readonly network: string;
-  readonly ip: string;
-  readonly memoryMb: number;
-  readonly pidsLimit: number;
-  readonly dataVolume: string;
-};
+// Under agent-exec's own state, beside the restores. One directory per instance holds its pgBackRest config (no secret).
+export const DATABASE_ROOT = "/var/lib/scalia-exec/databases";
+export const STANZA = "main";
+// The data directory of the PostgreSQL 18 image: the volume is mounted at /var/lib/postgresql, the image's PGDATA under it.
+const PG_DATA = "/var/lib/postgresql/18/docker";
 
-const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+export type PostgresSpec = Omit<DbCreateOperation, "op" | "repo">;
+
 const NO_LINE_BREAKS = /[\r\n\0]/;
 // Same rule as the replica unit: repository@sha256:<64 hex>. Tags are refused.
 const PINNED_IMAGE = /^[a-z0-9][a-z0-9._/:-]*@sha256:[a-f0-9]{64}$/;
@@ -31,22 +29,13 @@ export const POSTGRES_CAPABILITIES = [
 
 const refuse = (cause: string, fix: string): Error => new Error(`${cause}. Fix: ${fix}`);
 
+export const configPathOf = (instance: string): string =>
+  `${DATABASE_ROOT}/${instance}/pgbackrest.conf`;
+
 const validateSpec = (spec: PostgresSpec): void => {
-  if (!NAME.test(spec.name))
-    throw refuse(
-      `name "${spec.name}" does not match the unit name pattern`,
-      "use lowercase letters, digits and dashes, up to 63 characters",
-    );
-  if (!NAME.test(spec.dataVolume))
-    throw refuse(
-      `dataVolume "${spec.dataVolume}" does not match the name pattern`,
-      "use the instance's own volume name",
-    );
-  if (!NAME.test(spec.network))
-    throw refuse(
-      `network "${spec.network}" does not match the name pattern`,
-      "use the project network's name",
-    );
+  for (const value of [spec.instance, spec.image, spec.network, spec.ip])
+    if (NO_LINE_BREAKS.test(value))
+      throw refuse("a value contains a line break", "remove the line break");
   if (!IPV4.test(spec.ip))
     throw refuse(
       `ip "${spec.ip}" is not an IPv4 address`,
@@ -62,31 +51,34 @@ const validateSpec = (spec: PostgresSpec): void => {
       "memory or pids limit is too small to run Postgres",
       "use at least 16 MB and 16 pids",
     );
-  for (const value of [spec.name, spec.image, spec.network, spec.ip, spec.dataVolume]) {
-    if (NO_LINE_BREAKS.test(value))
-      throw refuse("a value contains a line break", "remove the line break");
-  }
 };
 
 export const renderPostgresUnit = (spec: PostgresSpec): string => {
   validateSpec(spec);
+  const unit = databaseUnitOf(spec.instance);
   return [
     "[Unit]",
-    `Description=Scalia managed database ${spec.name}`,
+    `Description=Scalia managed database ${unit}`,
     "",
     "[Container]",
     `Image=${spec.image}`,
-    `ContainerName=${spec.name}`,
+    `ContainerName=${unit}`,
+    // WAL goes to the repo as it is written; %% is systemd's escape for the % pgBackRest's %p needs.
+    `Exec=postgres -c wal_level=replica -c archive_mode=on -c "archive_command=pgbackrest --stanza=${STANZA} archive-push %%p"`,
     `Network=${spec.network}`,
     `IP=${spec.ip}`,
     "UserNS=auto",
-    "PodmanArgs=--runtime=runc",
-    "Privileged=false",
+    // crun, the platform's native runtime, not runsc: a database needs it (ADR-014). The app VM image ships crun only.
+    "PodmanArgs=--runtime=crun",
     "DropCapability=ALL",
     ...POSTGRES_CAPABILITIES.map((cap) => `AddCapability=${cap}`),
     "NoNewPrivileges=true",
     `PidsLimit=${spec.pidsLimit}`,
-    `Volume=${spec.dataVolume}:/var/lib/postgresql/data`,
+    "Environment=POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD",
+    `Volume=${unit}:/var/lib/postgresql`,
+    // U: podman gives the files to the container's root at each start, so the image's scalia-pg wrapper can read them.
+    `Volume=${SECRETS_ROOT}/${unit}:/run/secrets:ro,U`,
+    `Volume=${configPathOf(spec.instance)}:/etc/pgbackrest/pgbackrest.conf:ro`,
     "",
     "[Service]",
     "Restart=always",
@@ -98,3 +90,42 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     "",
   ].join("\n");
 };
+
+// The pgBackRest config: every value but the secrets, which the image's wrapper exports from /run/secrets. Encryption is
+// client side (aes-256-cbc with the project's passphrase). File logging is off: the container's log goes to the journal.
+export const renderPgbackrestConfig = (op: DbCreateOperation): string =>
+  [
+    "[global]",
+    "repo1-type=s3",
+    `repo1-s3-bucket=${op.repo.bucket}`,
+    `repo1-s3-endpoint=${op.repo.endpoint}`,
+    `repo1-storage-port=${op.repo.port}`,
+    `repo1-s3-region=${op.repo.region}`,
+    `repo1-s3-uri-style=${op.repo.uriStyle}`,
+    `repo1-path=${op.repo.path}`,
+    "repo1-cipher-type=aes-256-cbc",
+    "repo1-retention-full-type=count",
+    "repo1-retention-full=2",
+    "repo1-retention-diff=6",
+    "start-fast=y",
+    "log-level-console=info",
+    "log-level-file=off",
+    "",
+    `[${STANZA}]`,
+    `pg1-path=${PG_DATA}`,
+    "pg1-user=postgres",
+    "",
+  ].join("\n");
+
+// pgBackRest inside the instance, as postgres, with the secrets exported by the wrapper. argv only.
+export const pgbackrestIn = (instance: string, args: ReadonlyArray<string>): string[] => [
+  "podman",
+  "exec",
+  databaseUnitOf(instance),
+  "scalia-pg",
+  "gosu",
+  "postgres",
+  "pgbackrest",
+  `--stanza=${STANZA}`,
+  ...args,
+];
