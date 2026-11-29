@@ -6,7 +6,9 @@ import type { AgentOperation } from "@scalia/contracts";
 import type { Plan } from "@/exec/plan";
 
 const TABLE = "inet scalia";
-const RULESET_FILE = "/run/scalia/nftables.nft";
+// In agent-exec's state directory (root, 0700, on disk): scalia-nftables.service loads it at boot, before the network, so the
+// isolation holds after a reboot with the panel off (bug nftables-lost-on-reboot; /run is a tmpfs).
+const RULESET_FILE = "/var/lib/scalia-exec/nftables.nft";
 const OLD_TABLE_LINE = /^delete table inet scalia\n/;
 
 // Pure. `add table` first makes the delete valid when the table does not exist yet, and the delete plus the new

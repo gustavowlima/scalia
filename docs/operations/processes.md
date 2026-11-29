@@ -161,7 +161,7 @@ The witness image enables only `etcd.service` and `wg-quick@wg0.service` (`image
 |---|---|---|---|---|
 | `scalia-agent-exec.service` | yes | none (defaults) | `root` | `/usr/libexec/scalia/agent-exec`. Creates `/run/scalia` (0755) and `/var/lib/scalia-exec` (0700) |
 | `scalia-agent-net.service` | yes | `/etc/scalia/agent.env` | `scalia-agent` | `/usr/libexec/scalia/agent-net`. Only `CAP_NET_BIND_SERVICE` |
-| `scalia-nftables.service` | yes | none | root | Applies `/run/scalia/nftables.nft` (ADR-023) |
+| `scalia-nftables.service` | yes | none | root | Applies `/var/lib/scalia-exec/nftables.nft` (ADR-023) |
 | `scalia-wireguard.service` | yes | none | root | `wg-quick up /run/scalia/wg.conf` (ADR-012) |
 | `scalia-caddy.service` | yes | none | `caddy` | Edge proxy. Its paths do not match the agent's (see [caddy-version.md](caddy-version.md)) |
 
