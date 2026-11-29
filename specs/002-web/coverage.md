@@ -23,7 +23,7 @@ Legenda: **coberto** = há teste com a tag; **aberto** = estado listado sem test
 | S06 Serviços `…/envs/…` | vazio, porta, réplicas, classe `custom` | todos | — | não comparado | |
 | S07 Serviço `/p/$p/e/$e/s/$s` | sem release, tag, ImageNotDigest, SignatureInvalid, NoCapacity, convergindo, done, health falho, deploy concorrente | todos | — | **comparado** com `b_fFtJRYne`: cabeçalho, abas, tabela Serving/State/Image batem. Diferenças: quadro é escuro (e2e claro, tema não fixado no e2e); falta a linha Address (sem origem de domínio nesta tela); a lista de fases não aparece no done (a operação é síncrona no harness). | e2e: deploy por digest → "Live", "Release 1" (passa). |
 | S08 Releases `…/releases` | não retida, rolling back, vazio | não retida, rolling back | vazio (não listado em T052) | não comparado | |
-| S09 Logs e métricas `…/logs`, `…/metrics` | vazio, RateLimited, não encontrado, reconectando, linhas descartadas, vazio de métricas | vazio, RateLimited, não encontrado | reconectando (teste de estado); vazio de métricas | **comparado** com `heq5DawJqO`: o quadro traz abas do serviço, Search, filtros e aviso de reconexão; a tela real mostra "Algo deu errado" (ver Observações) | `logs.query` lê a janela que o agente mantém (1.000 linhas por réplica, só em memória); réplica em VM sem contato responde Conflict com causa e correção (G-6). O agente ainda não envia linhas, então hoje a tela lista vazio ou a recusa. `logs.tail` segue NotImplemented. e2e de carga: 1.000 linhas/s, latência de entrada (tecla até o quadro seguinte, 297 quadros em 60 s) mediana 11 ms, p95 43 ms, máx 84 ms, notice de linhas descartadas aparece (passa). |
+| S09 Logs e métricas `…/logs`, `…/metrics` | vazio, RateLimited, não encontrado, reconectando, linhas descartadas, vazio de métricas | vazio, RateLimited, não encontrado | reconectando (teste de estado); vazio de métricas | **comparado** com `heq5DawJqO`: o quadro traz abas do serviço, Search, filtros e aviso de reconexão; a tela real mostra "Algo deu errado" (ver Observações) | `logs.query` lê a janela que o agente mantém (1.000 linhas por réplica, só em memória); réplica em VM sem contato responde Conflict com causa e correção (G-6). O agente envia a janela (`apps/agent/src/net/logs-push.ts`), e `logs.tail` está implementado (`apps/api/src/rpc/web-logs.ts`). e2e de carga: 1.000 linhas/s, latência de entrada (tecla até o quadro seguinte, 297 quadros em 60 s) mediana 11 ms, p95 43 ms, máx 84 ms, notice de linhas descartadas aparece (passa). |
 | S10 Domínios `…/domains` | só subdomínio, estados, NotVerified, HostTaken, alerta de 21 dias | todos | — | não comparado | |
 | S11 Segredos `…/secrets` | vazio, nome inválido, só metadados | todos | — | não comparado | |
 | S12 Armazenamento `/settings/storage` | vazio, teste falhou, sem Object Lock, InUse | todos | — | não comparado | |
@@ -32,7 +32,7 @@ Legenda: **coberto** = há teste com a tag; **aberto** = estado listado sem test
 | S15 Servidores `/servers` | vazio, token uma vez, estados, sem contato 60 s | todos | — | não comparado | |
 | S16 Servidor `/servers/:id` | drain bloqueado (aba Serviços e chamada na visão geral), desvio, descomissionar, sem contato 60 s | todos | — | não comparado | Visão geral e Serviços com a prévia de drenagem (`vm.services`, `movable`/`moveBlock`, decisão T047-1). Faltam na tela (sem fonte no contrato): capacidade e valor atual dos gráficos, tempo ligado, aviso de disco cheio, IP, região, pool (aba "Connection details"), versões (`Vm.versions`, A-2), mínimo de réplicas por serviço (G-28). Abas Patches (S22, fase 2) e Activity não montadas. "Não responde" vem de `lastSeenAt` gravado pelo link do agente (G-3). |
 | S17 Membros `/settings/members` | LastOwner, pessoa não encontrada, papel inválido | todos | — | não comparado | |
-| S18 Tokens `/settings/tokens` | vazio, exibido uma vez, ExpiryRequired, inativo | todos | — | não comparado | Revogar não está implementado (`apiToken.revoke`, T048 BLOCKED, G-2). |
+| S18 Tokens `/settings/tokens` | vazio, exibido uma vez, ExpiryRequired, inativo | todos | — | não comparado | Revogar está implementado (`apiToken.revoke`, T048). |
 | Dashboard `/` | sem projetos, sem deploys, falha | todos | — | não comparado | |
 | Activity `/activity` | negação marcada, vazio, sem resultado do filtro | negação | vazio, sem resultado | não comparado | Exportação (FR-060): Exportando, pronta com a contagem, erro com causa e correção (`activity-export.test.tsx`). O export leva só ação e período, como `audit.export` aceita. |
 | Novo projeto `/projects/new` | ImageNotDigest, pendência bloqueia Deploy, deploy falho | ImageNotDigest, pendência | deploy falho (sem estado de rollback no passo) | não comparado | |
@@ -51,7 +51,7 @@ Legenda: **coberto** = há teste com a tag; **aberto** = estado listado sem test
 
 ## Achados de fidelidade e de estado (para o dono da tela)
 
-1. **Logs: janela do agente (G-6).** `logs.query` lê a janela em memória que o agente envia; sem envio do agente, a janela fica vazia. O lado do agente (seguidor do stdout, janela e envio) não foi construído (debt). `logs.tail` segue NotImplemented, e a tela mostra "Algo deu errado" sem a causa (FR-010).
+1. **Logs: janela do agente (G-6, resolvido).** O agente segue o stdout de cada réplica e envia a janela (`logs-push.ts`); `logs.query` e `logs.tail` leem essa janela.
 2. **Estilo bloqueado pela CSP (resolvido, G-1).** A trava de rolagem agora vem de `app.css` (`body[data-scroll-locked]`). A CSP não mudou. A biblioteca ainda tenta injetar a `<style>`, e o navegador registra a recusa no console; a trava não depende dela.
 3. **Projetos sem resumo.** O quadro S04 tem quatro blocos de resumo e um campo de filtro; a tela não tem.
 4. **Serviço sem linha Address** (ver S07).
@@ -73,3 +73,14 @@ Legenda: **coberto** = há teste com a tag; **aberto** = estado listado sem test
 - **Sem tela em branco.** Para o servidor, o teste renderiza carregando, não encontrado, leitura recusada, serviços carregando e serviços vazios, e exige texto visível em cada um. Para as outras telas, a garantia depende dos testes apontados pelo índice.
 - **Estados abertos (nenhum fechado fora do S16).** Os motivos estão em cada linha `open` do índice e no T052 de `tasks.md`. As telas são de outros arquivos fora da posse desta execução (features de ambientes, banco, novo projeto, atividade e dispositivo); os seams estão listados lá.
 
+
+## Atualização 29/11/2026 (revisão do web)
+
+- Editar porta, réplicas, exposição e health check no drawer do serviço grava os valores (`service.update`), que valem no próximo deploy; antes respondia NotImplemented.
+- Membros: `member.set` implementado (regra em `apps/api/src/members/rules.ts`), e a tela escolhe organização ou projeto (FR-029).
+- Bancos: a tela do ambiente lista os bancos com link para a página de cada um e cria um banco (FR-027).
+- Variáveis: adicionar e apagar secrets do serviço (FR-025).
+- Deploy falho: a visão geral mostra a release que segue no ar e as últimas linhas de log da release que falhou (FR-059).
+- Deploy por digest sem repositório é recusado no campo (bug `deploy-digest-without-repository`); o e2e de deploy passa.
+- Settings · General (FR-061): base domain, fuso e notificações ficam fora da fase 1 (a spec permite); a tela segue mostrando "Not set". Decisão registrada aqui.
+- Pendentes: detalhe do servidor (T047: capacidade, tempo ligado, versões, IP, região), resize de banco (D-DB1), cobertura de estados (T052), fidelidade ao design (T054).
