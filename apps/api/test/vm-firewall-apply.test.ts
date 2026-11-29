@@ -18,7 +18,11 @@ const vms: ReadonlyArray<FirewallVm> = [
 const rows = (replicaRows: ReadonlyArray<FirewallReplica> = replicas) =>
   Layer.succeed(
     FirewallRows,
-    FirewallRows.of({ replicas: Effect.succeed(replicaRows), vms: Effect.succeed(vms) }),
+    FirewallRows.of({
+      replicas: Effect.succeed(replicaRows),
+      vms: Effect.succeed(vms),
+      addresses: Effect.succeed([]),
+    }),
   );
 
 const run = (
@@ -85,6 +89,7 @@ test("the live VMs get one ruleset each, and a VM with only stopped replicas get
     FirewallRows.of({
       replicas: Effect.succeed(twoVms),
       vms: Effect.succeed([...vms, { id: "vm-2", roles: ["worker"], wgIp: "10.200.0.4" }]),
+      addresses: Effect.succeed([]),
     }),
   );
   await Effect.runPromise(

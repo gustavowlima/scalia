@@ -13,7 +13,7 @@ import {
   sizingOf,
 } from "@/deploy/replica-start";
 import { routeServiceTraffic } from "@/deploy/traffic";
-import { applyVmFirewall } from "@/deploy/vm-firewall";
+import { applyVmFirewall, publishAddressSets } from "@/deploy/vm-firewall";
 import { serviceTarget } from "@/rpc/access";
 import { PanelStore } from "@/rpc/store";
 
@@ -83,4 +83,5 @@ export const moveReplicaProgram = (
         ),
       );
     yield* applyVmFirewall(fromVmId);
+    yield* publishAddressSets([fromVmId]);
   });

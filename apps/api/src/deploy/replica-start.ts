@@ -30,7 +30,7 @@ import {
 } from "@/deploy/replica-rows";
 import { ReplicaSecrets } from "@/deploy/replica-secrets";
 import { routeServiceTraffic } from "@/deploy/traffic";
-import { applyVmFirewall, applyVmFirewalls } from "@/deploy/vm-firewall";
+import { applyVmFirewall, applyVmFirewalls, publishAddressSets } from "@/deploy/vm-firewall";
 import type { EdgeStore } from "@/domains/edge-routes";
 import { pairGateway, pairSubnet, type Result, replicaIp } from "@/network/ipam";
 import { PAIR_BRIDGE_MTU, pairBridgeName } from "@/network/pair-bridge";
@@ -442,6 +442,8 @@ export const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
       ),
     );
   yield* rows.setStatus(input.replicaId, "running");
+  // The internal DNS names the replica now that it runs (T051).
+  yield* publishAddressSets();
 });
 
 // The scaleNew program. Creates run one after another, because each placement reads the capacity the previous one took.
@@ -605,6 +607,7 @@ const stopSupersededProgram = Effect.fnUntraced(function* (serviceId: string) {
     yield* Effect.logWarning(
       `the firewall of a VM was not updated after the superseded release stopped: ${refused.cause}`,
     );
+  yield* publishAddressSets([...stoppedOn]);
 });
 
 // rollback: the replicas of the deploying release are stopped, and marked stopped. A replica the VM does not run is already
@@ -627,6 +630,7 @@ const rollbackProgram = Effect.fnUntraced(function* (serviceId: string) {
   }
   // The rolled-back replicas leave their VMs' rulesets (FR-004); a refused apply fails the rollback with its cause.
   yield* applyVmFirewalls([...stoppedOn]);
+  yield* publishAddressSets([...stoppedOn]);
 });
 
 export const replicaDriverWith = (context: Context.Context<ReplicaServices>): ReplicaDriver => {

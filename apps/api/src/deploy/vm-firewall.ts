@@ -3,9 +3,10 @@
 // table the agent had. A refusal is a Conflict with the VM, the cause and a fix; nothing is sent when the ruleset is invalid.
 import { Conflict } from "@scalia/contracts";
 import { Effect } from "effect";
-import type { AgentHub } from "@/agent/hub";
+import { AgentHub } from "@/agent/hub";
 import { makeAgentTransport } from "@/agent/transport";
 import { FirewallRows } from "@/deploy/firewall-rows";
+import { addressSetsFor, hostingVms } from "@/network/address-sets";
 import { vmRuleset } from "@/network/vm-firewall";
 
 export const applyVmFirewall = (
@@ -52,4 +53,19 @@ export const applyVmFirewalls = (
       if (outcome !== undefined && first === undefined) first = outcome;
     }
     if (first !== undefined) return yield* Effect.fail(first);
+  });
+
+// Publishes the internal DNS sets (T051) to every VM that hosts a live replica, and to `alsoVms` (VMs that just lost their
+// last replica of an environment, so their old set is replaced). A ponytail: every VM gets its sets on each change, which is
+// fine at the scale of one panel; publish only the VMs of the changed environment when the fleet grows.
+export const publishAddressSets = (
+  alsoVms: ReadonlyArray<string> = [],
+): Effect.Effect<void, never, FirewallRows | AgentHub> =>
+  Effect.gen(function* () {
+    const rows = yield* FirewallRows;
+    const hub = yield* AgentHub;
+    const addresses = yield* rows.addresses;
+    const vmIds = new Set([...hostingVms(addresses), ...alsoVms]);
+    for (const vmId of vmIds)
+      yield* hub.publish(vmId, { kind: "address-sets", sets: addressSetsFor(vmId, addresses) });
   });

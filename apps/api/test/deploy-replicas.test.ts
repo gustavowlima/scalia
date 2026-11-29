@@ -2,7 +2,12 @@
 // fake agent hub, idempotency, and the edge source reading the address back. Runs only when a test database is configured, and
 // refuses any database whose name does not end in _test.
 import { expect, test } from "bun:test";
-import { type AgentOperation, AgentOperationEvent, renderReplicaUnit } from "@scalia/contracts";
+import {
+  AddressSetsEvent,
+  type AgentOperation,
+  AgentOperationEvent,
+  renderReplicaUnit,
+} from "@scalia/contracts";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import type { ReplicaDriver } from "@/deploy/driver";
@@ -144,8 +149,9 @@ const driverFor = async (
   };
 };
 
+// The operations among the published events (the address sets are events of their own, see addressSetsOf).
 const sentOperations = (published: ReadonlyArray<unknown>): ReadonlyArray<AgentOperation> =>
-  published.map((event) => Schema.decodeUnknownSync(AgentOperationEvent)(event).operation);
+  published.flatMap((event) => (Schema.is(AgentOperationEvent)(event) ? [event.operation] : []));
 
 const rowOf = async (sql: Bun.SQL, replicaId: string) => {
   const [row] =
@@ -514,6 +520,33 @@ test.skipIf(!hasDb)(
   },
 );
 
+// T051 (gap found on 2026-11-29): once a replica runs, its VM gets the internal DNS set of its environment.
+test.skipIf(!hasDb)(
+  "a running replica is published in its environment's address set to its VM",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      const [names] =
+        await sql`select s.name as service, e.name as env, p.slug as project from service s
+      join environment e on e.id = s.env_id join project p on p.id = e.project_id where s.id = ${seeded.serviceId}`;
+      const { published, targets, driver } = await driverFor(() => ({ ok: true }));
+      const replicaId = replicaIdOf(seeded.releaseId);
+      await driver.scaleNew(seeded.serviceId, DIGEST, plan([], [{ releaseNumber: 1, replicaId }]));
+      const sets = published.flatMap((event, index) =>
+        Schema.is(AddressSetsEvent)(event) && targets[index] === seeded.vmId ? [event.sets] : [],
+      );
+      expect(sets.at(-1)?.[`${names.project}.${names.env}`]).toContainEqual({
+        service: names.service,
+        ip: FIRST_ADDRESS,
+        healthy: true,
+      });
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
 // T074 (audit, 2026-11-29): a drain sent only replica.start to the target, which had no unit, address, bridge or firewall.
 // The move now makes the copy the way a deploy does, probes it, and only then stops the source copy.
 test.skipIf(!hasDb)(
@@ -543,10 +576,13 @@ test.skipIf(!hasDb)(
         moveReplicaProgram(replicaId, target.id).pipe(Effect.provideContext(services), Effect.exit),
       );
       expect(exit._tag).toBe("Success");
-      const sent = sentOperations(published.slice(before)).map((op, index) => [
-        targets[before + index],
-        op.op,
-      ]);
+      const sent = published
+        .slice(before)
+        .flatMap((event, index) =>
+          Schema.is(AgentOperationEvent)(event)
+            ? [[targets[before + index], event.operation.op]]
+            : [],
+        );
       expect(sent).toEqual([
         [target.id, "bridge.apply"],
         [target.id, "nftables.apply"],

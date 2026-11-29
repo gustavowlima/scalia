@@ -4,7 +4,8 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { makePanelDrizzle } from "@/db/client";
-import { release, replica, service, vm } from "@/db/schema";
+import { environment, project, release, replica, service, vm } from "@/db/schema";
+import type { AddressRow } from "@/network/address-sets";
 import type { FirewallReplica, FirewallVm } from "@/network/vm-firewall";
 
 export class FirewallRows extends Context.Service<
@@ -13,6 +14,8 @@ export class FirewallRows extends Context.Service<
     // Every replica with an address and an environment, as the ruleset reads it. A stopped replica has live false.
     readonly replicas: Effect.Effect<ReadonlyArray<FirewallReplica>>;
     readonly vms: Effect.Effect<ReadonlyArray<FirewallVm>>;
+    // The replicas with an address, with the names the internal DNS answers by (network/address-sets.ts).
+    readonly addresses: Effect.Effect<ReadonlyArray<AddressRow>>;
   }
 >()("api/deploy/FirewallRows") {}
 
@@ -50,6 +53,41 @@ export const firewallRowsPostgres = Layer.effect(
                         ip: row.ip,
                         port: row.port,
                         live: row.status !== null && LIVE.includes(row.status),
+                      },
+                    ],
+            ),
+          ),
+        ),
+      addresses: db
+        .select({
+          vmId: replica.vmId,
+          ip: replica.ip,
+          status: replica.status,
+          serviceName: service.name,
+          envName: environment.name,
+          projectSlug: project.slug,
+        })
+        .from(replica)
+        .innerJoin(release, eq(replica.releaseId, release.id))
+        .innerJoin(service, eq(release.serviceId, service.id))
+        .innerJoin(environment, eq(service.envId, environment.id))
+        .innerJoin(project, eq(environment.projectId, project.id))
+        .where(and(isNotNull(replica.ip), isNotNull(service.name)))
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) =>
+            rows.flatMap(
+              (row): Array<AddressRow> =>
+                row.ip === null || row.status === null || row.serviceName === null
+                  ? []
+                  : [
+                      {
+                        vmId: row.vmId,
+                        ip: row.ip,
+                        status: row.status,
+                        serviceName: row.serviceName,
+                        envName: row.envName,
+                        projectSlug: row.projectSlug,
                       },
                     ],
             ),
