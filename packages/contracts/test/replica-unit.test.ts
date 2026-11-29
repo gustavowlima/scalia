@@ -236,3 +236,12 @@ test("the memory limit is a systemd MemoryMax in the service section, not a Quad
   expect(unit).toContain("[Service]\nRestart=always\nTasksMax=256\nMemoryMax=256M\n");
   expect(unit).not.toMatch(/^Memory=/m);
 });
+
+// Bug secrets-unreadable-userns: the replica runs as a non-root UID under UserNS=auto, so its UID inside maps to a shifted
+// host UID, and the secret files the agent gives to that UID on the host were foreign inside ("Permission denied" on
+// /run/secrets). An idmapped mount shows the host owner as the same UID inside; it works under runsc (checked on OrbStack).
+test("a replica's secrets mount is idmapped, so its non-root user reads its own secret files", () => {
+  const text = rendered({ secretsDir: "/run/scalia/secrets/api-1" });
+  expect(text).toContain("Volume=/run/scalia/secrets/api-1:/run/secrets:ro,Z,idmap\n");
+  expect(unitKeyProblems(text)).toEqual([]);
+});

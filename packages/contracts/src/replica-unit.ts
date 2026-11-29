@@ -91,7 +91,7 @@ export const renderReplicaUnit = (spec: ReplicaSpec): string => {
     "ReadOnly=true",
     "Tmpfs=/tmp",
     ...env,
-    ...(spec.secretsDir === undefined ? [] : [`Volume=${spec.secretsDir}:/run/secrets:ro,Z`]),
+    ...(spec.secretsDir === undefined ? [] : [`Volume=${spec.secretsDir}:/run/secrets:ro,Z,idmap`]),
     ...(spec.dns === undefined ? [] : [`DNS=${spec.dns}`]),
     "",
     "[Service]",
@@ -150,9 +150,10 @@ export const UNIT_KEYS: Readonly<Record<string, ReadonlyArray<string>>> = {
 // The one runtime a replica unit may name in PodmanArgs: gVisor (runsc), the sandbox of every replica.
 const PODMAN_RUNTIME = "--runtime=runsc";
 // A Volume line is the secrets mount and nothing else: <SECRETS_ROOT>/<unit> mounted read-only at /run/secrets, optionally with
-// ,Z. Any other source (an image, a home directory, the state directory, a host path outside SECRETS_ROOT) is refused. The root
-// holds no regex metacharacter, so it is spliced into the pattern as it is.
-const SECRETS_MOUNT = new RegExp(`^${SECRETS_ROOT}/[a-z0-9-]+:/run/secrets:ro(,Z)?$`);
+// ,Z and ,idmap. idmap lets the replica's non-root UID under UserNS=auto read the files the agent gave that UID on the host
+// (bug secrets-unreadable-userns). Any other source (an image, a home directory, the state directory, a host path outside
+// SECRETS_ROOT) is refused. The root holds no regex metacharacter, so it is spliced into the pattern as it is.
+const SECRETS_MOUNT = new RegExp(`^${SECRETS_ROOT}/[a-z0-9-]+:/run/secrets:ro(,Z)?(,idmap)?$`);
 const SECTION_LINE = /^\s*\[([A-Za-z]+)\]\s*$/;
 const KEY_LINE = /^\s*([A-Za-z]+)\s*=(.*)$/;
 
@@ -174,7 +175,7 @@ const RULES = {
   // The secrets mount, read-only, from the unit's own directory under SECRETS_ROOT.
   Volume: {
     accepts: (value) => SECRETS_MOUNT.test(value),
-    wants: `${SECRETS_ROOT}/<unit>:/run/secrets:ro, optionally ,Z`,
+    wants: `${SECRETS_ROOT}/<unit>:/run/secrets:ro, optionally ,Z and ,idmap`,
   },
   // The description the replica is named by (the prefix renderReplicaUnit writes): replicas.ts counts a loaded unit by its
   // fragment, not by this text, so the description is only checked here to keep every replica unit recognisable.

@@ -31,8 +31,10 @@ StateDirectoryMode=0700
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectHome=yes
+# No option that gives this service its own mount namespace (PrivateTmp, ProtectHome, ProtectSystem, PrivateMounts, ...):
+# containers/storage keeps its graph root a private mount, so the rootfs of a container started after this service would
+# never reach that namespace, and `podman exec` (pg_isready, pgBackRest) fails with "unable to find user root" (bug
+# exec-mount-namespace; apps/agent/test/exec-unit.test.ts).
 
 [Install]
 WantedBy=multi-user.target
