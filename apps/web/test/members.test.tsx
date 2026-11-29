@@ -92,3 +92,11 @@ test("an email that is not an address is refused on its field, without a search 
   expect(screen.getByText("Enter an email address, like name@example.com.")).toBeTruthy();
   expect(searched).toBe(false);
 });
+
+// FR-029: the screen picks whose members are listed, the organization's or a project's.
+test("the members screen shows the scope picker above the list @002-web @FR-029", async () => {
+  await renderInRouter(
+    <MembersView {...base({ scopePicker: <span>Members of: Project · checkout</span> })} />,
+  );
+  expect(screen.getByText("Members of: Project · checkout")).toBeTruthy();
+});

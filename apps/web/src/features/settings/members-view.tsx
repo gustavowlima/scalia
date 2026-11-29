@@ -1,5 +1,6 @@
 import type { Member, Person } from "@scalia/contracts";
 import { IconPlus } from "@tabler/icons-react";
+import type * as React from "react";
 import { useState } from "react";
 import {
   AppShell,
@@ -41,6 +42,8 @@ export type MembersViewProps = {
   readonly onAdd: (userId: string, role: MemberRole) => Promise<void>;
   // A failed read of the member list: cause and fix, never a stack trace.
   readonly error?: UiError | undefined;
+  // FR-029: which members are shown, the organization's or one project's. Absent: organization only.
+  readonly scopePicker?: React.ReactNode;
 };
 
 // S17 Members (zvQC87tn6u). Organization members are changed by an owner (FR-042); the last owner cannot go (LastOwner).
@@ -78,6 +81,7 @@ export function MembersView(props: MembersViewProps) {
       <div className="flex items-start gap-7">
         <SettingsNav current="members" />
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+          {props.scopePicker}
           {shownError && <ErrorNotice error={shownError} />}
           {members === undefined ? (
             <p className="px-1 text-body text-text-muted">Loading members…</p>
