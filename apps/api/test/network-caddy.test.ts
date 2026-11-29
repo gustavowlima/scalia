@@ -69,6 +69,18 @@ test("upstreams are the replicas' WireGuard addresses with active and passive he
   });
 });
 
+// T042 (OrbStack, 29/11/2026): with Caddy's 3 s default dial timeout, a request that picked a worker which had just gone
+// down waited 3 s before the retry, and clients with a 3 s timeout failed (2 per unplanned VM loss). Upstreams sit on the
+// WireGuard mesh, where a dial takes milliseconds, so a 1 s dial leaves room to retry on another replica.
+test("a dial to an upstream gives up after 1 s, so the retry reaches another replica in time", () => {
+  const config = buildCaddyConfig({ ...base, routes: [route()], challenges: [], certificates: [] });
+  const host = servers(config).https?.routes[0] as {
+    handle: Array<{ routes: Array<{ handle: unknown[] }> }>;
+  };
+  const proxy = host.handle[0]?.routes.at(-1)?.handle[0] as Record<string, unknown>;
+  expect(proxy.transport).toEqual({ protocol: "http", dial_timeout: "1s" });
+});
+
 test("IP rules from the policy become abort routes ahead of the proxy", () => {
   const config = buildCaddyConfig({ ...base, routes: [route()], challenges: [], certificates: [] });
   const host = servers(config).https?.routes[0] as { handle: Array<{ routes: unknown[] }> };

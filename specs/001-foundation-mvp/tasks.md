@@ -111,7 +111,7 @@
 - [x] T039 [US1] Operação de deploy com fases `pending → scaling_new → health_wait → shifting_traffic → done` e `rolling_back`, retomável e idempotente, em `apps/api/src/deploy/operation.ts` — motor de operação resumível e idempotente (apps/api/src/deploy/operation.ts), sem driver de VM ainda
 - [x] T040 [US1] Geração de unidades Quadlet por réplica (runtime `runsc`, `UserNS=auto`, SELinux, seccomp, `NoNewPrivileges`, caps zeradas, rootfs só leitura, limites da classe) em `apps/agent/src/exec/quadlet.ts` — unidade Quadlet gerada com validação (apps/agent/src/exec/quadlet.ts); falta validar as chaves do Quadlet no spike com Podman real — unidade validada na VM (sobe, UID 10000, CapEff 0, gVisor); campo Exec incluído
 - [x] T041 [US1] Health check por réplica e report ao painel em `apps/agent/src/reconcile/health.ts` — análise de saúde pura (apps/agent/src/reconcile/health.ts); falta a sonda real na VM
-- [~] T042 [US1] Config completa do Caddy (upstreams estáticos nos IPs WireGuard, health checks ativos/passivos) aplicada via Admin API por socket em `apps/api/src/network/caddy.ts` e `apps/agent/src/exec/caddy.ts`
+- [x] T042 [US1] Config completa do Caddy (upstreams estáticos nos IPs WireGuard, health checks ativos/passivos) aplicada via Admin API por socket em `apps/api/src/network/caddy.ts` e `apps/agent/src/exec/caddy.ts` — atualizado em 29/11/2026: `transport.dial_timeout` de 1 s nos upstreams (perda não planejada de worker: 1 falha em 111 pedidos em dois reboots, antes 2 por VM); validado no OrbStack (`e2e-orbstack.md`)
 - [x] T042a [P] [US1] Pacote `packages/edge`: validação de IP e CIDR (`cidr.ts`), precedência entre escopos (`policy.ts`) e montagem das rotas JSON do Caddy (`caddy.ts`); testes em `packages/edge/test/edge.test.ts` (já escritos, 9 testes passando)
 - [x] T042b [US1] Validar o JSON gerado com Caddy v2.11.9: `caddy validate` passa, CIDR inválido é recusado, `POST /load` inválido mantém a configuração anterior, bloqueio por IP derruba a conexão (resultados na ADR-033)
 - [~] T043 [US1] Subdomínio automático com certificado wildcard emitido no painel por DNS-01 e entregue cifrado às bordas em `apps/api/src/domains/auto.ts`
@@ -161,9 +161,9 @@
 **Independent Test**: painel desligado 24 h com tráfego; VM reiniciada religa apps.
 
 - [x] T060 [US4] Boot da VM: agente aplica último estado desejado salvo e segredos selados antes de contatar o painel em `apps/agent/src/reconcile/boot.ts`
-- [~] T061 [US4] Bordas servem com config e certificados locais sem painel em `apps/agent/src/exec/caddy.ts`
+- [x] T061 [US4] Bordas servem com config e certificados locais sem painel em `apps/agent/src/exec/caddy.ts` — validado em 29/11/2026 no OrbStack: borda reiniciada com o painel desligado volta a servir em 19 s com a config e o certificado (Pebble) locais; a malha volta pelo agent-exec ~2 s depois do Caddy (`e2e-orbstack.md`)
 - [x] T062 [US4] Reconexão: painel compara versões e converge sem ações duplicadas; VM `unreachable` após 60 s em `apps/api/src/vms/presence.ts` — presença e convergência por versão (apps/api/src/vms/presence.ts); falta ligar ao agente e ao painel
-- [~] T063 [US4] Teste de integração: painel parado + reboot da VM, apps voltam em ≤ 5 min em `tests/integration/static-stability.test.ts`
+- [x] T063 [US4] Teste de integração: painel parado + reboot da VM, apps voltam em ≤ 5 min em `tests/integration/static-stability.test.ts` — atualizado em 29/11/2026: `tests/integration/cluster-stability.test.ts` prova o caminho completo (painel parado, reboot de um worker e da borda, app de volta no domínio público em ≤ 5 min); passou no OrbStack em 23 s
 
 ---
 

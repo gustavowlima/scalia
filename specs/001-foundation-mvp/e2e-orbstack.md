@@ -41,8 +41,20 @@ timeout de 3 s.
 | Painel desligado + reboot de w1 e depois de w2 | ok após o fix: réplicas e malha voltam sem painel | 237/4 |
 | Banco gerenciado (ambiente preview, sem storage) + consumidor com `DATABASE_URL` | ok após os fixes: `consumer reached 10.96.0.34/32` | — |
 
-As 4 falhas no reboot são de perda não planejada de VM: 2 por VM, no instante em que ela cai (o Caddy espera 3 s de dial
-antes de tentar o outro upstream). Registrado em `docs/debt.md` (proposta: `dial_timeout` de 1 s).
+As 4 falhas no reboot são de perda não planejada de VM: 2 por VM, no instante em que ela cai (o Caddy esperava 3 s de dial
+antes de tentar o outro upstream). Corrigido no T042 com `dial_timeout` de 1 s; ver a segunda rodada abaixo.
+
+## Segunda rodada (29/11/2026, tarde)
+
+| Cenário | Resultado | Pedidos (ok / falha) |
+|---|---|---|
+| Borda reiniciada com o painel desligado (T061) | volta a servir em 19 s com a config e o certificado locais; a malha volta ~2 s depois do Caddy (503 nesses ~3 s) | 129 / 14, todas dentro da queda da única borda |
+| Painel reiniciado com tráfego | nenhuma queda | 108 / 0 |
+| Reboot de w1 e de w2, painel desligado, com `dial_timeout` de 1 s (T042) | 1 falha nos dois reboots (antes, 2 por VM) | 110 / 1 |
+| `tests/integration/cluster-stability.test.ts` (T063): painel parado, reboot de um worker e da borda, app de volta no domínio | passou em 23 s | — |
+
+Com uma borda só, o reboot dela é uma queda total do tráfego externo enquanto ela sobe; o requisito de disponibilidade
+pede mais de uma borda por organização.
 
 ## Bugs encontrados e corrigidos (cada um com teste que falhava antes)
 

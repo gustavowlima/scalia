@@ -20,6 +20,9 @@ export const EDGE_TIMING = {
   lbTryDuration: "5s",
   lbTryInterval: "250ms",
   failWindow: "30s",
+  // Upstreams are on the WireGuard mesh, where a dial takes milliseconds: a dead replica costs 1 s, not Caddy's 3 s default,
+  // before the retry goes to another one (T042).
+  dialTimeout: "1s",
   unhealthyStatus: [500, 502, 503, 504],
 } as const;
 
@@ -112,6 +115,7 @@ const replicaRoute = (route: EdgeRoute) => ({
     try_interval: EDGE_TIMING.lbTryInterval,
     selection_policy: { policy: "round_robin" },
   },
+  transport: { protocol: "http", dial_timeout: EDGE_TIMING.dialTimeout },
   health_checks: {
     active: {
       uri: route.health.path,
