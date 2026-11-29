@@ -19,6 +19,8 @@ test("a loaded replica of a named class takes its class's memory and CPU from it
     ip: null,
     status: "running",
     serviceId: "svc-1",
+    imageDigest: `sha256:${"a".repeat(64)}`,
+    releaseNumber: 1,
     resourceClass: "small",
     memoryMb: null,
     cpuMillicores: null,

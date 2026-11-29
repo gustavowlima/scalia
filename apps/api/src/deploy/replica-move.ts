@@ -19,6 +19,18 @@ import { PanelStore } from "@/rpc/store";
 
 const refuse = (cause: string, fix: string) => new Conflict({ cause, fix });
 
+// The replicas a drain moves (the VmFleet's replicas in production): those that hold work, placed or running, each with its
+// release. The store's replica list keeps stopped rows for logs, and carries no release (bug drain-stopped-replicas).
+export const drainableReplicas = Effect.gen(function* () {
+  const rows = yield* ReplicaRows;
+  return (yield* rows.loaded).map((replica) => ({
+    id: replica.id,
+    vmId: replica.vmId,
+    imageDigest: replica.imageDigest,
+    desiredVersion: replica.releaseNumber,
+  }));
+});
+
 // The agent's answer when the replica does not run on the source VM: it is already stopped there.
 const NOT_RUNNING = /does not run on this VM|not running/;
 

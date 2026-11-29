@@ -8,12 +8,13 @@ import {
   AgentOperationEvent,
   renderReplicaUnit,
 } from "@scalia/contracts";
-import { Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { storeFleet } from "@/agent/fleet";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { plan } from "@/deploy/plan";
-import { moveReplicaProgram } from "@/deploy/replica-move";
+import { drainableReplicas, moveReplicaProgram } from "@/deploy/replica-move";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
 import { noReplicaSecrets, ReplicaSecrets } from "@/deploy/replica-secrets";
 import {
@@ -28,6 +29,7 @@ import { pairBridgeName } from "@/network/pair-bridge";
 import { replicaAddressPostgres } from "@/network/replica-address";
 import { createPostgresStore } from "@/rpc/pg-store";
 import { PanelStore } from "@/rpc/store";
+import { drain, type ReplicaMove, VmFleet } from "@/vms/actions";
 import { recordingAgentHub } from "./support/agent-hub-fake";
 import { fakeEdgeStore } from "./support/edge-fakes";
 
@@ -714,6 +716,62 @@ test.skipIf(!hasDb)(
       ).toEqual({ ok: true });
       const vms = await Promise.all(ids.map(async (id) => (await rowOf(sql, id))?.vm_id));
       expect(new Set(vms)).toEqual(new Set([seeded.vmId, other.id]));
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
+// Bug drain-stopped-replicas: the drain read every replica row from the store, stopped ones included, with no release, so a
+// VM that ever ran a failed or superseded release refused every drain ("has no release recorded"). The drain moves the
+// replicas that hold work on the VM, each with its release's digest and number.
+test.skipIf(!hasDb)(
+  "a drain moves only the running replicas of the VM, each with its release",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update service set exposed = false where id = ${seeded.serviceId}`;
+      const [other] =
+        await sql`insert into vm (id, org_id, name, roles, state, capabilities, replica_block)
+        values (gen_random_uuid(), ${seeded.orgId}, ${`other-${crypto.randomUUID().slice(0, 8)}`}, '["worker"]'::jsonb,
+          'ready', '{"kvm":false,"vtpm":false,"cpus":2,"memoryMb":4096,"diskMb":10240}'::jsonb, '5') returning id`;
+      const failed = crypto.randomUUID();
+      await sql`insert into release (id, service_id, number, image_digest, status)
+        values (${failed}, ${seeded.serviceId}, 0, ${DIGEST}, 'failed')`;
+      await sql`insert into replica (id, release_id, vm_id, ip, status)
+        values (${`${failed}-0`}, ${failed}, ${seeded.vmId}, '10.96.16.9', 'stopped')`;
+      const { services, driver } = await driverFor(() => ({ ok: true }));
+      const replicaId = replicaIdOf(seeded.releaseId);
+      expect(
+        await driver.scaleNew(
+          seeded.serviceId,
+          DIGEST,
+          plan([], [{ releaseNumber: 1, replicaId }]),
+        ),
+      ).toEqual({ ok: true });
+      await sql`update vm set state = 'cordoned' where id = ${seeded.vmId}`;
+      const moved: ReplicaMove[] = [];
+      const fleet = storeFleet({
+        store: Context.get(services, PanelStore),
+        revoke: () => Effect.void,
+        send: () => Effect.succeed({ ok: true }),
+        move: (move) => Effect.sync(() => void moved.push(move)),
+        replicas: drainableReplicas.pipe(Effect.provideContext(services)),
+      });
+      const count = await Effect.runPromise(
+        drain(seeded.vmId, 0).pipe(Effect.provideService(VmFleet, fleet)),
+      );
+      expect(count).toBe(1);
+      expect(moved).toEqual([
+        {
+          replicaId,
+          fromVmId: seeded.vmId,
+          toVmId: other.id,
+          imageDigest: DIGEST,
+          desiredVersion: 1,
+        },
+      ]);
     } finally {
       await sql.close();
     }

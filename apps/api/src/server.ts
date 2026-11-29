@@ -108,6 +108,8 @@ export type ServerOptions = {
   readonly metrics?: MetricsStoreShape | undefined;
   // The full replica move of a drain (deploy/replica-move.ts). Absent: the in-memory move (start on target, stop source).
   readonly replicaMove?: VmFleetShape["moveReplica"] | undefined;
+  // The replicas a drain moves (deploy/replica-move.ts drainableReplicas). Absent: the store's replica list.
+  readonly drainReplicas?: VmFleetShape["replicas"] | undefined;
   // The data key of each secret scope (crypto/scope-keys.ts) and the S3 probe that reads its credential from a secret
   // (storage/secret-probe.ts). Absent: secrets and storage tests are refused with the fix (no data key).
   readonly keys?: SecretKeys | undefined;
@@ -190,7 +192,7 @@ const panelServices = (options: ServerOptions) => {
     Layer.succeed(DeployDriverPort, options.driver ?? unavailableDeployDriver),
     options.domains ?? PanelStoreDomainStoreLive(store),
     DnsTxtResolverLive,
-    storeVmFleet(options.replicaMove).pipe(
+    storeVmFleet(options.replicaMove, options.drainReplicas).pipe(
       Layer.provide(Layer.mergeAll(Layer.succeed(PanelStore, store), agentVmOperations)),
     ),
   );

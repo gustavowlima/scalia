@@ -39,7 +39,7 @@ import { migrationsFolder, pendingMigrations } from "@/db/migrate";
 import { vm } from "@/db/schema";
 import { resumeOpenDeploys } from "@/deploy/deploy-run";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
-import { moveReplicaProgram } from "@/deploy/replica-move";
+import { drainableReplicas, moveReplicaProgram } from "@/deploy/replica-move";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
 import { replicaSecretsWith } from "@/deploy/replica-secrets";
 import { platformFromRecords, ReplicaUnits, replicaDriverWith } from "@/deploy/replica-start";
@@ -331,6 +331,7 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
             Effect.provideContext(replicaContext),
             Effect.mapError((error) => new VmHostFailed({ cause: error.cause, fix: error.fix })),
           ),
+        drainReplicas: drainableReplicas.pipe(Effect.provideContext(replicaContext)),
         storage: secretStorageProbe(store, secretKeys),
         // A restore drives the VM its database runs on (T068).
         restore: routedRestoreDriver(async (instanceId) => {

@@ -15,10 +15,13 @@ export type FleetPorts = {
   // The full move of a replica (deploy/replica-move.ts: unit, address, firewall, secrets and health on the target, then the
   // source stop). Absent: the in-memory panel's move, which only starts the copy and stops the source.
   readonly move?: VmFleetShape["moveReplica"] | undefined;
+  // The replicas that hold work, with their release (deploy/replica-move.ts drainableReplicas). Absent: the store's list,
+  // which the in-memory panel fills with the release.
+  readonly replicas?: VmFleetShape["replicas"] | undefined;
 };
 
 // The fleet over the given store and agent ports. Plain data: the RPC handlers build it without a layer.
-export const storeFleet = ({ store, revoke, send, move }: FleetPorts): VmFleetShape => {
+export const storeFleet = ({ store, revoke, send, move, replicas }: FleetPorts): VmFleetShape => {
   // One agent refusal becomes the step's failure. The VM's state is not changed by a failed step.
   const sendOrFail = (vmId: string, operation: VmOperation, prefix: string) =>
     Effect.gen(function* () {
@@ -31,9 +34,11 @@ export const storeFleet = ({ store, revoke, send, move }: FleetPorts): VmFleetSh
 
   return {
     vms: Effect.promise(() => store.vms.list()).pipe(
-      Effect.map((vms) => vms.map((vm) => ({ id: vm.id, roles: vm.roles, state: vm.state }))),
+      Effect.map((vms) =>
+        vms.map((vm) => ({ id: vm.id, roles: vm.roles, state: vm.state, orgId: vm.orgId })),
+      ),
     ),
-    replicas: Effect.promise(() => store.replicas.list()),
+    replicas: replicas ?? Effect.promise(() => store.replicas.list()),
     setState: (vmId, state) =>
       Effect.promise(async () => {
         const vm = await store.vms.get(vmId);
@@ -73,7 +78,10 @@ export const storeFleet = ({ store, revoke, send, move }: FleetPorts): VmFleetSh
 
 // Production: the hub revokes the certificate (the VM's stream ends and its renewals are refused). Held in memory: a
 // restart keeps the VM's state, and the certificate lasts 24 hours at most.
-export const storeVmFleet = (move?: VmFleetShape["moveReplica"]) =>
+export const storeVmFleet = (
+  move?: VmFleetShape["moveReplica"],
+  replicas?: VmFleetShape["replicas"],
+) =>
   Layer.effect(
     VmFleet,
     Effect.gen(function* () {
@@ -85,6 +93,7 @@ export const storeVmFleet = (move?: VmFleetShape["moveReplica"]) =>
         revoke: (vmId) => hub.revoke(vmId),
         send: sender.send,
         move,
+        replicas,
       });
     }),
   );

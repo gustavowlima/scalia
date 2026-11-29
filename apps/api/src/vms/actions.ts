@@ -11,6 +11,9 @@ export type ActionVm = {
   readonly id: string;
   readonly roles: ReadonlyArray<string>;
   readonly state: VmStateName;
+  // The VM's organization: a drain moves replicas only to VMs of the same one (bug drain-cross-org-target). Absent in the
+  // testkit simulator, whose VMs all belong to one organization.
+  readonly orgId?: string;
 };
 
 // A side effect on a VM host (the agent) failed. The action stops and the VM keeps the state it had.
@@ -96,6 +99,7 @@ export const drain = (
     // planDrain marks the drain set by role; the VM being drained gets that mark here. VMs isolated from
     // scheduling are not move targets.
     const workers: ReadonlyArray<WorkerVm> = vms
+      .filter((candidate) => candidate.orgId === vm.orgId)
       .filter((candidate) => candidate.id === vm.id || !isolatesFromScheduling(candidate.state))
       .map((candidate) => ({
         id: candidate.id,
