@@ -258,6 +258,9 @@ export const issueCertificate = <E>(
 
     const run = Effect.gen(function* () {
       for (const authorization of authorizations) {
+        // A valid authorization (the server reuses a recent validation) needs no challenge, and answering it again is refused
+        // (RFC 8555 section 7.5; bug acme-valid-authorization).
+        if (authorization.status === "valid") continue;
         const challenge = authorization.challenges.find(
           (candidate) => candidate.type === presenter.challengeType,
         );

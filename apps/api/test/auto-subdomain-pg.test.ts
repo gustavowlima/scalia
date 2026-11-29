@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { makeEdgeStore } from "@/domains/pg-edge-store";
+import { platformCertificatesPg } from "@/domains/platform-certificate";
 
 const url = process.env.SCALIA_DB_URL ?? "";
 const hasDb = url !== "";
@@ -75,3 +76,28 @@ test.skipIf(!hasDb)(
     }
   },
 );
+
+// Found on OrbStack: the wildcard's version is the issue time in milliseconds (as the custom-domain renewal's), which an integer
+// column cannot hold, so the save died after every edge had installed the certificate, and nothing was stored.
+test.skipIf(!hasDb)("the wildcard is stored with a millisecond version and read back", async () => {
+  const host = `*.v-${crypto.randomUUID().slice(0, 8)}.example.com`;
+  const version = Date.now();
+  const issued = {
+    names: [host],
+    certificatePem: "PEM",
+    notAfter: new Date(Date.now() + 90 * 86_400_000),
+    wrappedDek: { iv: "aa", ciphertext: "bb" },
+    items: [],
+  };
+  const stored = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const certificates = platformCertificatesPg(yield* makePanelDrizzle);
+        // The issued certificate is test data: only its expiry, items and wrapped key are written, so its key fields are fakes.
+        yield* certificates.save(host, issued as never, version);
+        return yield* certificates.get(host);
+      }),
+    ).pipe(Effect.provide(PanelDbLive)),
+  );
+  expect(stored?.version).toBe(version);
+});

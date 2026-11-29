@@ -294,3 +294,32 @@ test("a stored certificate does not open under another KEK", async () => {
   );
   expect(failure._tag).toBe("AcmeFailure");
 });
+
+// Found on OrbStack (spec auto-subdomain): a second order within the validation's lifetime gets back authorizations already
+// valid, and answering their challenge again is refused by the server. A valid authorization needs no challenge (RFC 8555
+// section 7.5): nothing is presented or answered, and the order is finalized.
+test("an authorization that is already valid is neither presented nor answered", async () => {
+  const certificatePem = await selfSignedPem(future);
+  const gateway = fakeGateway({
+    challengeTypes: ["dns-01"],
+    certificatePem,
+    validAuthorizations: true,
+  });
+  const presented: string[] = [];
+  const issued = await Effect.runPromise(
+    issueCertificate({
+      identifiers: ["*.apps.example.com"],
+      kek: generateKey(),
+      binding: "tls:*.apps.example.com",
+      version: 1,
+      presenter: {
+        challengeType: "dns-01",
+        present: (item) => Effect.sync(() => void presented.push(item.identifier)),
+        withdraw: () => Effect.void,
+      },
+    }).pipe(Effect.provide(Layer.succeed(AcmeGateway, gateway.shape))),
+  );
+  expect(presented).toEqual([]);
+  expect(gateway.validated).toEqual([]);
+  expect(issued.names).toEqual(["*.apps.example.com"]);
+});

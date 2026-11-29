@@ -1,6 +1,7 @@
 import type { DeliverableSecret } from "@scalia/delivery";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   boolean,
   check,
@@ -606,7 +607,8 @@ export const platformCertificate = pgTable("platform_certificate", {
   host: text("host").primaryKey(),
   certItems: jsonb("cert_items").$type<ReadonlyArray<DeliverableSecret>>().notNull(),
   certWrappedDek: jsonb("cert_wrapped_dek").$type<Sealed>().notNull(),
-  version: integer("version").notNull(),
+  // The issue time in milliseconds, as the custom-domain renewal versions a certificate: it needs a bigint.
+  version: bigint("version", { mode: "number" }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   ...timestamps,
 });

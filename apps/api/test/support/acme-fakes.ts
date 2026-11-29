@@ -32,6 +32,8 @@ export type FakeGatewayOptions = {
   readonly certificatePem: string;
   readonly failValidation?: boolean;
   readonly tokenFor?: (identifier: string) => string;
+  // The authorizations are already valid (the server reuses a recent validation, RFC 8555 section 7.5).
+  readonly validAuthorizations?: boolean;
 };
 
 export const fakeGateway = (options: FakeGatewayOptions) => {
@@ -51,7 +53,7 @@ export const fakeGateway = (options: FakeGatewayOptions) => {
           (identifier): AcmeAuthorization => ({
             url: `https://acme.test/authz/${identifier.value}`,
             identifier: { type: "dns", value: identifier.value.replace(/^\*\./, "") },
-            status: "pending",
+            status: options.validAuthorizations === true ? "valid" : "pending",
             challenges: options.challengeTypes.map((type) => ({
               type,
               url: `https://acme.test/chal/${type}/${identifier.value}`,

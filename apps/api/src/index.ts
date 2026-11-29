@@ -459,8 +459,19 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
       // is read from its file here and handed only to the DNS adapter.
       const base = config.baseDomain;
       const tokenFile = config.cloudflareTokenFile;
-      if (base !== undefined && tokenFile !== undefined) {
-        const token = (yield* (yield* FileSystem).readFileString(tokenFile)).trim();
+      // An unreadable token file does not stop the panel: it serves without the wildcard, and the log names the cause and the fix.
+      const token =
+        base === undefined || tokenFile === undefined
+          ? undefined
+          : yield* (yield* FileSystem).readFileString(tokenFile).pipe(
+              Effect.map((text) => text.trim()),
+              Effect.catch((error) =>
+                Effect.logError(
+                  `the Cloudflare token file ${tokenFile} cannot be read: ${error.message}. Fix: give the panel's user read access to it (mode 0400), then restart the panel; automatic subdomains have no certificate until then`,
+                ).pipe(Effect.as(undefined)),
+              ),
+            );
+      if (base !== undefined && token !== undefined) {
         const provider = yield* cloudflareDnsProvider({
           token,
           ...(config.cloudflareApi === undefined ? {} : { api: config.cloudflareApi }),

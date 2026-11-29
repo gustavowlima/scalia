@@ -211,6 +211,12 @@ export const runPlatformCertificate = (
         `the platform certificate was not renewed: ${error.cause}. Fix: ${error.fix}`,
       ),
     ),
+    // A defect (a failed write) is logged too: a round must never end silently, and the next round tries again.
+    Effect.catchDefect((defect) =>
+      Effect.logError(
+        `the platform certificate round failed: ${String(defect)}. The next round tries again`,
+      ),
+    ),
     Effect.repeat(every),
     Effect.asVoid,
   );
