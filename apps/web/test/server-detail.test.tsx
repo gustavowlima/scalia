@@ -19,7 +19,7 @@ const vm = (state: string) => ({
 const quiet = {
   cpu: { kind: "loading" as const },
   memory: { kind: "loading" as const },
-  disk: { kind: "loading" as const },
+  io_write: { kind: "loading" as const },
 };
 
 const base = (over: Partial<ServerDetailProps> = {}): ServerDetailProps => ({

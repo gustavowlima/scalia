@@ -24,7 +24,7 @@ const SEND: Record<
   decommission: (panel, input) => panel["vm.decommission"](input),
 };
 
-// metrics.query (scope server) answers NotImplemented until a metrics store exists: the chart shows that error.
+// metrics.query (scope server) sums the VM's replicas; without a metrics store it answers a Conflict, which the chart shows.
 const useServerMetric = (
   vmId: string,
   series: Series,
@@ -66,7 +66,7 @@ export function ServerDetailScreen({ serverId }: { serverId: string }) {
   });
   const cpu = useServerMetric(serverId, "cpu", range, ready);
   const memory = useServerMetric(serverId, "memory", range, ready);
-  const disk = useServerMetric(serverId, "disk", range, ready);
+  const diskWrites = useServerMetric(serverId, "io_write", range, ready);
   const act = rpcMutation(
     (panel: Panel, action: VmAction) =>
       SEND[action](panel, { vmId: serverId, idempotencyKey: crypto.randomUUID() }),
@@ -85,7 +85,7 @@ export function ServerDetailScreen({ serverId }: { serverId: string }) {
       canManage={roleAtLeast(role, "admin")}
       range={range}
       onRange={setRange}
-      metrics={{ cpu, memory, disk }}
+      metrics={{ cpu, memory, io_write: diskWrites }}
       services={services.data}
       servicesError={services.error ? toUiError(services.error) : undefined}
       onAct={async (action) => {

@@ -10,7 +10,8 @@ export type VmAction =
 
 export type Range = "1h" | "24h" | "7d";
 export const RANGES: ReadonlyArray<Range> = ["1h", "24h", "7d"];
-export type Series = "cpu" | "memory" | "disk";
+// The wire names of metrics.query (apps/api metrics-store.ts METRIC_SERIES): disk usage has no series; disk writes do.
+export type Series = "cpu" | "memory" | "io_write";
 
 export const RANGE_MS: Record<Range, number> = {
   "1h": 60 * 60 * 1000,

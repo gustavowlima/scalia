@@ -73,7 +73,7 @@ const DOT = {
 const SERIES: ReadonlyArray<{ key: Series; label: string }> = [
   { key: "cpu", label: "CPU" },
   { key: "memory", label: "Memory" },
-  { key: "disk", label: "Disk" },
+  { key: "io_write", label: "Disk writes" },
 ];
 
 const shellOf = (title: string, children: ReactNode) => (

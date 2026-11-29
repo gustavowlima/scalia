@@ -506,7 +506,7 @@ const serverProps = (over: Partial<ServerDetailProps> = {}): ServerDetailProps =
   metrics: {
     cpu: { kind: "loading" },
     memory: { kind: "loading" },
-    disk: { kind: "loading" },
+    io_write: { kind: "loading" },
   },
   onAct: async () => {},
   ...over,
