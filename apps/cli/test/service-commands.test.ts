@@ -107,7 +107,19 @@ const handlers = FakeGroup.toLayer({
       targetId: "svc-1",
       phase: "done",
     }),
-  "domain.add": (payload) => record("domain.add", payload, domain("pending_verification")),
+  // The real panel answers expectedTxt as the whole record line (domain-procedures.ts); line.example.com gets that form.
+  "domain.add": (payload) =>
+    record(
+      "domain.add",
+      payload,
+      payload.host === "line.example.com"
+        ? {
+            ...domain("pending_verification"),
+            host: payload.host,
+            expectedTxt: "_scalia-verify.line.example.com TXT scalia-verify=xyz",
+          }
+        : domain("pending_verification"),
+    ),
   "domain.list": () => Effect.succeed([domain("active")]),
   "domain.verify": (payload) => record("domain.verify", payload, domain("verified")),
   "logs.query": () =>
@@ -243,4 +255,16 @@ test("metrics print the latest value of each series, summed over the replicas", 
   const metrics = await run(panelClient.metrics({ service: "web/production/api" }));
   expect(metrics[0]).toEqual({ name: "cpu", value: 0.75, unit: "cores" });
   expect(metrics.map((m) => m.name)).toEqual(["cpu", "memory", "restarts"]);
+});
+
+// Bug domain-txt-value: the panel's expectedTxt is the whole record line ("<name> TXT <value>"), and the CLI printed it as the
+// value, so the operator was told to create a TXT record whose value held its own name.
+test("domain add shows only the TXT value when the panel answers the whole record line", async () => {
+  const added = await run(
+    panelClient.addDomain({ domain: "line.example.com", service: "web/production/api" }),
+  );
+  expect(added.txt).toEqual({
+    name: "_scalia-verify.line.example.com",
+    value: "scalia-verify=xyz",
+  });
 });

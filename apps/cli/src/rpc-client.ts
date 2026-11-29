@@ -744,7 +744,11 @@ export const panelClient: PanelClient = {
       ).pipe(
         Effect.map((added) => ({
           domain: added.host,
-          txt: { name: domainTxtName(added.host), value: added.expectedTxt },
+          // expectedTxt is the whole record line, "<name> TXT <value>"; the value is what follows TXT (bug domain-txt-value).
+          txt: {
+            name: domainTxtName(added.host),
+            value: added.expectedTxt.split(" TXT ").at(-1) ?? added.expectedTxt,
+          },
         })),
       ),
     ),
