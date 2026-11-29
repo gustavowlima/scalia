@@ -25,7 +25,7 @@ export class PropagationPending extends Schema.TaggedError<PropagationPending>()
   { cause: Schema.String, fix: Schema.String },
 ) {}
 
-// The DNS provider port. The real adapter (Cloudflare, Route 53 or another) comes later; tests use a fake.
+// The DNS provider port. The real adapter is Cloudflare (domains/cloudflare-dns.ts, decision 2026-11-29); tests use a fake.
 // setTxt must return once the record is accepted by the provider; visibility is checked by the flow through TxtResolver.
 export type DnsProviderShape = {
   readonly setTxt: (name: string, value: string) => Effect.Effect<void, DnsProviderFailed>;
