@@ -192,6 +192,9 @@ const refusalOf = (error: unknown): Refusal => {
   };
 };
 
+export const withoutPem = (text: string): string =>
+  text.replace(/-----BEGIN [A-Z ]+-----[\s\S]*?(-----END [A-Z ]+-----|$)/g, "[PEM block left out]");
+
 // The agent CA files (T020), read and parsed at start. The raw error is logged; the refusal names the settings that fix it.
 export const AGENT_CA_REFUSAL: Refusal = {
   cause: "the agent CA certificate or key does not load",
@@ -207,7 +210,10 @@ const loadAgentCa = (config: StartupConfig) =>
       catch: (error) => error,
     });
   }).pipe(
-    Effect.tapError((error) => Effect.logError(`the agent CA files do not load: ${String(error)}`)),
+    // A parser error can quote what it read: any PEM block in the text is left out, so no key material reaches the log.
+    Effect.tapError((error) =>
+      Effect.logError(`the agent CA files do not load: ${withoutPem(String(error))}`),
+    ),
     Effect.mapError((): Refusal => AGENT_CA_REFUSAL),
   );
 
