@@ -16,10 +16,10 @@ import { applyCaddyConfig, type CaddyRefusal } from "@/exec/caddy";
 import { installCertificate } from "@/exec/certificate-install";
 import { type CommandResult, CommandRunner } from "@/exec/command";
 import { createDatabase } from "@/exec/database";
+import { isRestoreOperation, runRestoreOperation } from "@/exec/database-restore";
 import { ExecLock } from "@/exec/exec-lock";
 import { provisionVault } from "@/exec/luks";
 import { planBridge, planNftables } from "@/exec/nftables";
-import { planPitr } from "@/exec/pitr-plan";
 import type { Plan } from "@/exec/plan";
 import { pgbackrestIn } from "@/exec/postgres";
 import { applyUnit } from "@/exec/quadlet";
@@ -106,7 +106,13 @@ type OwnSteps = Extract<
       | "vault.provision"
       | "certificate.install"
       | "secrets.deliver"
-      | "db.create";
+      | "db.create"
+      | "pitr.restore"
+      | "pitr.start"
+      | "pitr.check"
+      | "pitr.stop"
+      | "pitr.discard"
+      | "pitr.switch";
   }
 >;
 type ReplicaStop = Extract<AgentOperation, { readonly op: "replica.stop" }>;
@@ -124,12 +130,6 @@ export const planOperation = (
       return { files: [], commands: [["systemctl", "start", `${op.unit}.service`]] };
     case "service.stop":
       return { files: [], commands: [["systemctl", "stop", `${op.unit}.service`]] };
-    case "pitr.restore":
-    case "pitr.start":
-    case "pitr.check":
-    case "pitr.stop":
-    case "pitr.discard":
-      return planPitr(op);
     case "bridge.apply":
       return planBridge(op);
     case "image.pull":
@@ -288,6 +288,10 @@ const execute = (
       yield* deliverForOperation(op).pipe(
         Effect.mapError((refusal) => executorRefusal(refusal.cause, refusal.fix)),
       );
+      return op.op;
+    }
+    if (isRestoreOperation(op)) {
+      yield* runRestoreOperation(op);
       return op.op;
     }
     if (op.op === "db.create") {

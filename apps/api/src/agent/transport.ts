@@ -34,13 +34,12 @@ export const makeAgentTransport = (vmId: string): Effect.Effect<AgentSender, nev
     return send;
   });
 
-// The restore driver for the database host VM: the one factory the RPC wiring needs. The restore job awaits a Promise
+// The restore driver for the VM that runs the database: the one factory the RPC wiring needs. The restore job awaits a Promise
 // port, so the caller runs this with Effect.runPromise once per restore (apps/api/src/index.ts shows the call site).
 export const restoreDriverOnVm = (input: {
   readonly vmId: string;
-  readonly stanza: string;
-  readonly portFor: (instanceId: string) => number;
+  readonly source: string;
 }): Effect.Effect<RestoreDriver, never, AgentHub> =>
   Effect.map(makeAgentTransport(input.vmId), (send) =>
-    agentRestoreDriver({ stanza: input.stanza, send, portFor: input.portFor }),
+    agentRestoreDriver({ source: input.source, send }),
   );

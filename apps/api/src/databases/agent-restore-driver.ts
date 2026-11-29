@@ -19,10 +19,9 @@ export const DEFAULT_CHECK_SCHEDULE = Schedule.spaced("1 second").pipe(
 );
 
 export type AgentRestoreOptions = {
-  readonly stanza: string;
+  // The database the restore reads from: its image, repo and secrets are the copy's (T068).
+  readonly source: string;
   readonly send: AgentTransport;
-  // The port the restored server listens on. The caller picks a free one per instance on the VM.
-  readonly portFor: (instanceId: string) => number;
   readonly checkSchedule?: Schedule.Schedule<unknown, AgentRefused>;
 };
 
@@ -50,8 +49,8 @@ const toPromise = <A>(program: Effect.Effect<A, AgentRefused>): Promise<A> =>
     ),
   );
 
-// Maps the restore phases to agent operations. switchTo sends nothing: the restored copy is already promoted and
-// running, and pointing the environment at it is the panel's routing change, not a VM operation.
+// Maps the restore phases to agent operations. switchTo makes the copy the database on its VM (pitr.switch): the unit is
+// pointed at the restored volume and restarted, so the database keeps its address and the services their connection.
 export const agentRestoreDriver = (options: AgentRestoreOptions): RestoreDriver => {
   const { send } = options;
   const checkSchedule = options.checkSchedule ?? DEFAULT_CHECK_SCHEDULE;
@@ -61,32 +60,47 @@ export const agentRestoreDriver = (options: AgentRestoreOptions): RestoreDriver 
         step(send, "pitr.restore", {
           op: "pitr.restore",
           instance: instanceId,
-          stanza: options.stanza,
+          source: options.source,
           pointInTime: toPointInTime(pointInTime),
         }).pipe(
           Effect.andThen(
             step(send, "pitr.start", {
               op: "pitr.start",
               instance: instanceId,
-              port: options.portFor(instanceId),
+              source: options.source,
             }),
           ),
         ),
       ),
     validate: (instanceId) =>
       toPromise(
-        step(send, "pitr.check", {
-          op: "pitr.check",
-          instance: instanceId,
-          port: options.portFor(instanceId),
-        }).pipe(
+        step(send, "pitr.check", { op: "pitr.check", instance: instanceId }).pipe(
           Effect.retry(checkSchedule),
           Effect.as(true),
           Effect.catch(() => Effect.succeed(false)),
         ),
       ),
-    switchTo: async () => {},
+    switchTo: (instanceId) =>
+      toPromise(
+        step(send, "pitr.switch", {
+          op: "pitr.switch",
+          instance: instanceId,
+          source: options.source,
+        }),
+      ),
     discard: (instanceId) =>
       toPromise(step(send, "pitr.discard", { op: "pitr.discard", instance: instanceId })),
   };
 };
+
+// The driver the panel serves: each call finds the restore's database and the VM it runs on, then drives that VM. The restore id
+// is the copy's instance id (rpc/handlers.ts database.restore). A restore of a database with no VM fails the step with the cause.
+export const routedRestoreDriver = (
+  resolve: (instanceId: string) => Promise<RestoreDriver>,
+): RestoreDriver => ({
+  restore: async (instanceId, pointInTime) =>
+    (await resolve(instanceId)).restore(instanceId, pointInTime),
+  validate: async (instanceId) => (await resolve(instanceId)).validate(instanceId),
+  switchTo: async (instanceId) => (await resolve(instanceId)).switchTo(instanceId),
+  discard: async (instanceId) => (await resolve(instanceId)).discard(instanceId),
+});

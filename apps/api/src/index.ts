@@ -23,12 +23,14 @@ import { expectedOsDigestPostgres } from "@/agent/expected-os-digest";
 import { AgentHub } from "@/agent/hub";
 import { certificateIssuerLayer } from "@/agent/issuer";
 import { registrationClaimsPostgres } from "@/agent/registration-claims";
+import { restoreDriverOnVm } from "@/agent/transport";
 import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
 import type { KeyBytes } from "@/crypto/envelope";
 import { KeyEncryptionKey } from "@/crypto/kek";
 import { scopeKeysPostgres } from "@/crypto/scope-keys";
-import { databaseRowsPostgres } from "@/databases/database-rows";
+import { routedRestoreDriver } from "@/databases/agent-restore-driver";
+import { DatabaseRows, databaseRowsPostgres } from "@/databases/database-rows";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { runDatabaseProvisioning } from "@/databases/provision";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
@@ -323,6 +325,31 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
             Effect.mapError((error) => new VmHostFailed({ cause: error.cause, fix: error.fix })),
           ),
         storage: secretStorageProbe(store, secretKeys),
+        // A restore drives the VM its database runs on (T068).
+        restore: routedRestoreDriver(async (instanceId) => {
+          const restore = await store.restores.get(instanceId);
+          const placement =
+            restore === undefined
+              ? undefined
+              : await Effect.runPromise(
+                  Effect.gen(function* () {
+                    return yield* (yield* DatabaseRows).placement(restore.databaseId);
+                  }).pipe(
+                    Effect.provide(
+                      databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie),
+                    ),
+                  ),
+                );
+          if (restore === undefined || placement?.vmId == null)
+            throw new Error(
+              `restore ${instanceId} has no database on a VM; a database is restored on the VM it was provisioned on`,
+            );
+          return Effect.runPromise(
+            restoreDriverOnVm({ vmId: placement.vmId, source: restore.databaseId }).pipe(
+              Effect.provide(hubLayer),
+            ),
+          );
+        }),
         store,
         auth,
         publicUrl: config.publicUrl,

@@ -104,34 +104,35 @@ const CaddyReload = Schema.Struct({
 const ServiceStart = Schema.Struct({ op: Schema.Literal("service.start"), unit: UnitName });
 const ServiceStop = Schema.Struct({ op: Schema.Literal("service.stop"), unit: UnitName });
 
-// Point-in-time restore (T068, T071): a restored instance is a data directory under the agent's restore root, run as
-// the postgres user. Every field that reaches a path or an argv is pinned by pattern: an instance is a UUID, a stanza
-// is a pgBackRest name, and the point in time is an ISO 8601 instant in UTC (pgBackRest reads a target without a zone
-// as local time).
+// Point-in-time restore (T068) of a managed database (db.create): the restore runs in the database's own image, into a new
+// volume named for the restore, with the source's pgBackRest config and secrets. pitr.start runs the restored copy with no network
+// and no WAL archiving, pitr.check passes once it is promoted, pitr.switch makes it the database (the unit is pointed at the
+// restored volume and restarted, then a full backup is taken), and pitr.discard removes the copy. Every field that reaches an argv
+// is pinned by pattern: instance and source are UUIDs, and the point in time is an ISO 8601 instant in UTC (pgBackRest reads a
+// target without a zone as local time).
 const InstanceId = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
 );
-const StanzaName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/));
 const PointInTime = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/));
-const InstancePort = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }));
 const PitrRestore = Schema.Struct({
   op: Schema.Literal("pitr.restore"),
   instance: InstanceId,
-  stanza: StanzaName,
+  source: InstanceId,
   pointInTime: PointInTime,
 });
 const PitrStart = Schema.Struct({
   op: Schema.Literal("pitr.start"),
   instance: InstanceId,
-  port: InstancePort,
+  source: InstanceId,
 });
-const PitrCheck = Schema.Struct({
-  op: Schema.Literal("pitr.check"),
-  instance: InstanceId,
-  port: InstancePort,
-});
+const PitrCheck = Schema.Struct({ op: Schema.Literal("pitr.check"), instance: InstanceId });
 const PitrStop = Schema.Struct({ op: Schema.Literal("pitr.stop"), instance: InstanceId });
 const PitrDiscard = Schema.Struct({ op: Schema.Literal("pitr.discard"), instance: InstanceId });
+const PitrSwitch = Schema.Struct({
+  op: Schema.Literal("pitr.switch"),
+  instance: InstanceId,
+  source: InstanceId,
+});
 
 // Per-project bridge (T050). The name is scalia- and 8 hex characters: 15 characters, the interface name limit.
 const BridgeName = Schema.String.check(Schema.isPattern(/^scalia-[0-9a-f]{8}$/));
@@ -250,6 +251,7 @@ export const AgentOperation = Schema.Union([
   PitrCheck,
   PitrStop,
   PitrDiscard,
+  PitrSwitch,
   BridgeApply,
   ImagePull,
   ReplicaHealthOperation,
@@ -270,7 +272,9 @@ export type WireguardOperation = Extract<AgentOperation, { readonly op: "wiregua
 // The operations of a point-in-time restore: what the API's restore driver sends.
 export type RestoreOperation = Extract<
   AgentOperation,
-  { readonly op: "pitr.restore" | "pitr.start" | "pitr.check" | "pitr.discard" }
+  {
+    readonly op: "pitr.restore" | "pitr.start" | "pitr.check" | "pitr.discard" | "pitr.switch";
+  }
 >;
 
 // The closed list, in the order the union declares it. Kept beside the union so a new member is added in one place.
@@ -286,6 +290,7 @@ export const OPERATION_NAMES = [
   "pitr.check",
   "pitr.stop",
   "pitr.discard",
+  "pitr.switch",
   "bridge.apply",
   "image.pull",
   "replica.health",

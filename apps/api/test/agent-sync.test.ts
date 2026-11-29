@@ -18,7 +18,6 @@ const pause = Effect.sleep("20 millis");
 const start: RestoreOperation = {
   op: "pitr.check",
   instance: "0f8fad5b-d9cb-469f-a165-8c45a5c3b9b1",
-  port: 5432,
 };
 
 test("events are numbered from 1, follow from a cursor, and leave the log when acknowledged", async () => {

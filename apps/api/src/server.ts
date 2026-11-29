@@ -19,6 +19,7 @@ import { CertificateIssuer } from "@/agent/rpc";
 import type { AuditSink } from "@/audit/pipeline";
 import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
+import type { RestoreDriver } from "@/databases/restore";
 import type { ReplicaDriver } from "@/deploy/driver";
 import type { DomainStore } from "@/domains/custom";
 import { PanelStoreDomainStoreLive } from "@/domains/panel-store-domains";
@@ -111,6 +112,8 @@ export type ServerOptions = {
   // (storage/secret-probe.ts). Absent: secrets and storage tests are refused with the fix (no data key).
   readonly keys?: SecretKeys | undefined;
   readonly storage?: StorageProbeFactory | undefined;
+  // The point-in-time restore driver (databases/agent-restore-driver.ts). Absent: a restore is refused with the fix.
+  readonly restore?: RestoreDriver | undefined;
   // The custom-domain store. Absent: the panel store's own domain records (the in-memory mode and the tests).
   readonly domains?: Layer.Layer<DomainStore> | undefined;
   // Built panel (apps/web/dist). Absent: the API serves no pages.
@@ -216,6 +219,7 @@ const rpcRoute = (options: ServerOptions, protocol: "http" | "websocket") =>
         ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
         ...(options.keys === undefined ? {} : { keys: options.keys }),
         ...(options.storage === undefined ? {} : { storage: options.storage }),
+        ...(options.restore === undefined ? {} : { restore: options.restore }),
       }),
     ),
     Layer.provide(panelServices(options)),
