@@ -179,3 +179,27 @@ test("following an operation reports each phase in order and answers with the la
   expect(seen).toEqual(["scaling_new", "health_wait", "shifting_traffic", "done"]);
   expect(last).toBe("done");
 });
+
+// Spec 003 through the CLI: the platform values a replica needs travel with service create.
+test("service create sends the command, run user and task limit when given", async () => {
+  await run(
+    panelClient.createService({
+      project: "web",
+      environment: "production",
+      name: "static",
+      port: 8080,
+      replicas: 1,
+      exposed: true,
+      healthCheck: { path: "/healthz", intervalSeconds: 5, timeoutSeconds: 2, threshold: 3 },
+      resourceClass: "nano",
+      command: ["httpd", "-f", "-p", "8080", "-h", "/www"],
+      runUser: 10000,
+      pidsLimit: 256,
+    }),
+  );
+  expect(asked[0]?.payload).toMatchObject({
+    command: ["httpd", "-f", "-p", "8080", "-h", "/www"],
+    runUser: 10000,
+    pidsLimit: 256,
+  });
+});

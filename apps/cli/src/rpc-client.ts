@@ -343,6 +343,9 @@ export const panelClient: PanelClient = {
     exposed,
     healthCheck,
     resourceClass,
+    command,
+    runUser,
+    pidsLimit,
   }) =>
     withEnvironment(`${project}/${environment}`, (env) =>
       callPanel(PanelRpc, (client) =>
@@ -355,6 +358,9 @@ export const panelClient: PanelClient = {
           healthCheck,
           // Invariant: the command offers only the class names the contract lists (commands/deploy.ts).
           resourceClass: resourceClass as "nano" | "micro" | "small" | "medium" | "large",
+          ...(command === undefined ? {} : { command: [...command] }),
+          ...(runUser === undefined ? {} : { runUser }),
+          ...(pidsLimit === undefined ? {} : { pidsLimit }),
           idempotencyKey: crypto.randomUUID(),
         }),
       ).pipe(

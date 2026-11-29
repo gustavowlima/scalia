@@ -108,6 +108,19 @@ const serviceCreate = Command.make(
       Flag.withDefault(3),
       Flag.withDescription("Failed probes in a row before a replica is unhealthy"),
     ),
+    command: Flag.optional(
+      Flag.String("command").pipe(
+        Flag.withDescription(
+          "Command the replica runs, space-separated, e.g. 'httpd -f -p 8080 -h /www'",
+        ),
+      ),
+    ),
+    runUser: Flag.optional(
+      Flag.Int("run-user").pipe(Flag.withDescription("Non-root UID the replica runs as")),
+    ),
+    pidsLimit: Flag.optional(
+      Flag.Int("pids-limit").pipe(Flag.withDescription("Task limit of each replica (256 or more)")),
+    ),
     size: Flag.Literals("size", ["nano", "micro", "small", "medium", "large"]).pipe(
       Flag.withDefault("small"),
       Flag.withDescription("Resource class of each replica"),
@@ -124,6 +137,9 @@ const serviceCreate = Command.make(
     healthInterval,
     healthTimeout,
     healthThreshold,
+    command,
+    runUser,
+    pidsLimit,
     size,
   }) =>
     runCommand("service create", (json) =>
@@ -143,6 +159,11 @@ const serviceCreate = Command.make(
             threshold: healthThreshold,
           },
           resourceClass: size,
+          ...(Option.isSome(command)
+            ? { command: command.value.split(/\s+/).filter((a) => a !== "") }
+            : {}),
+          ...(Option.isSome(runUser) ? { runUser: runUser.value } : {}),
+          ...(Option.isSome(pidsLimit) ? { pidsLimit: pidsLimit.value } : {}),
         });
         yield* emit(json, "service create", { service }, [
           `Created service ${service.name} in ${environment}.`,

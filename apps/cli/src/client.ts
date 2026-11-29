@@ -166,6 +166,10 @@ export interface PanelClient {
     readonly exposed: boolean;
     readonly healthCheck: HealthCheckInput;
     readonly resourceClass: string;
+    // Spec 003: the replica's command, its non-root user and its task limit; a replica cannot start until they are recorded.
+    readonly command?: ReadonlyArray<string>;
+    readonly runUser?: number;
+    readonly pidsLimit?: number;
   }): Call<Service>;
   getService(input: { readonly name: string }): Call<Service>;
   updateService(input: {
