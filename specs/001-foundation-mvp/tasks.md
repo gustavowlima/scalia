@@ -83,7 +83,7 @@
 ### Agente mínimo
 
 - [x] T027 Implementar `agent-exec` (root mínimo) com socket local e lista fechada de operações tipadas, recusando operação desconhecida, em `apps/agent/src/exec/`
-- [~] T028 Implementar `agent-net` (sem privilégios): registro, renovação de certificado, stream `agent.sync` com versão do estado desejado e eventos numerados, em `apps/agent/src/net/`
+- [~] T028 Implementar `agent-net` (sem privilégios): registro, renovação de certificado, stream `agent.sync` com versão do estado desejado e eventos numerados, em `apps/agent/src/net/` — atualizado em 29/11/2026: renovação agendada no agent-net (`apps/agent/src/net/renew-loop.ts`, a cada 30 min, renova a partir de metade da validade e regrava `identity.json` de forma atômica; testes em `apps/agent/test/renew-loop.test.ts`). Pendente: certificado vencido não se renova (dívida em `docs/debt.md`)
 - [x] T029 Implementar reconciler local que persiste o último estado desejado em disco e converge sem painel em `apps/agent/src/reconcile/` — store com escrita atômica, convergência e recuperação no boot (apps/agent/src/reconcile/)
 - [x] T030 [P] Teste: nenhuma entrada vinda do painel vira argumento de shell (operações só montam args de Schema) em `apps/agent/test/no-shell.test.ts`
 

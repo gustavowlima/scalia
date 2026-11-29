@@ -8,6 +8,7 @@
 import { BunHttpClient, BunServices } from "@effect/platform-bun";
 import {
   AGENT_SYNC_PATH,
+  AgentRpc,
   type VaultProvisionOperation,
   VaultProvisionOperation as VaultProvisionSchema,
 } from "@scalia/contracts";
@@ -23,6 +24,7 @@ import {
   Schema,
 } from "effect";
 import type { HttpClient } from "effect/http";
+import { RpcClient } from "effect/rpc";
 import { Redactor } from "@/exec/redact";
 import { followReplicas } from "@/logs/follow";
 import { LogWindows } from "@/logs/window";
@@ -34,7 +36,8 @@ import { type LinkTls, loadLinkTls } from "@/net/identity";
 import { runLogPush } from "@/net/logs-push";
 import { runMetricsPush } from "@/net/metrics-push";
 import { registerVm } from "@/net/registration";
-import { RECONNECT, runSync, type SessionError, SyncHandlers } from "@/net/sync";
+import { renewalRound } from "@/net/renew-loop";
+import { clientLayer, RECONNECT, runSync, type SessionError, SyncHandlers } from "@/net/sync";
 import { bootRecovery, type SealedSecrets, sealedSecretsOver } from "@/reconcile/boot";
 import { execExecutor } from "@/reconcile/executor";
 import {
@@ -192,6 +195,9 @@ const paths = (config: AgentConfig) => ({
 });
 
 // The panel link runs on wss when the panel is https; the path is the contract's.
+// How often the renewal round looks at the certificate; renewal itself starts at half the 24 h lifetime.
+const RENEWAL_CHECK = "30 minutes";
+
 const syncUrl = (config: AgentConfig): string =>
   `${config.panelUrl.replace(/^https/, "wss")}${AGENT_SYNC_PATH}`;
 
@@ -517,7 +523,40 @@ export const runAgent = (
       }),
     );
 
-    yield* Effect.all([register, provision, link, dns, logs, logPush, metricsPush], {
+    // The certificate renewal (T028): the identity lives 24 h, so it is renewed over the link once half its life has passed.
+    // Each round reads the current certificate, so a renewed one is presented from the next round and connection on.
+    const renewal = supervise(
+      "certificate renewal",
+      say,
+      Effect.forever(
+        Effect.gen(function* () {
+          const identity = yield* certificate;
+          const tls = tlsOf(identity, yield* panelCa);
+          const renew = (csrPublicKeyPem: string) =>
+            Effect.scoped(
+              RpcClient.make(AgentRpc).pipe(
+                Effect.flatMap((client) => client["agent.renew"]({ csrPublicKeyPem })),
+              ),
+            ).pipe(Effect.provide(clientLayer(syncUrl(config), tls)));
+          const outcome = yield* renewalRound({
+            identityPath: files.identity,
+            link: deps.link,
+            renew,
+            now: new Date(),
+          });
+          if (outcome.kind === "renewed")
+            yield* say(
+              "info",
+              `certificate renewed; valid until ${outcome.notAfter.toISOString()}`,
+            );
+          if (outcome.kind === "failed")
+            yield* say("warn", `certificate not renewed: ${outcome.cause}. Fix: ${outcome.fix}`);
+          yield* Effect.sleep(RENEWAL_CHECK);
+        }),
+      ),
+    );
+
+    yield* Effect.all([register, provision, link, dns, logs, logPush, metricsPush, renewal], {
       concurrency: "unbounded",
     });
     return yield* Effect.never;
