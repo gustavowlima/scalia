@@ -65,3 +65,29 @@ test("missing capacity is an explained error", () => {
 test("microvm needs a KVM-capable VM", () => {
   expect(place(vms, { replicas: 1, memMb: 128, cpu: 1, needsKvm: true }).ok).toBe(false);
 });
+
+// Bug placement-stacks-replicas: the spread treated "has a replica of the service" as yes or no. With the live release on both
+// workers, each new replica tied on both and went to the first VM listed, so a whole release landed on one worker.
+test("a new replica goes to the worker with the fewest replicas of the service", () => {
+  const equal = {
+    roles: ["worker"],
+    kvm: false,
+    freeMemMb: 4096,
+    freeCpu: 4,
+    state: "ready" as const,
+  };
+  const pool = [
+    { ...equal, id: "vm-a" },
+    { ...equal, id: "vm-b" },
+  ];
+  // The live release has one replica on each worker; the first new one went to vm-a.
+  expect(
+    place(pool, {
+      replicas: 1,
+      memMb: 256,
+      cpu: 1,
+      needsKvm: false,
+      usedVmIds: ["vm-a", "vm-b", "vm-a"],
+    }),
+  ).toEqual({ ok: true, vmIds: ["vm-b"] });
+});

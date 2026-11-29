@@ -20,6 +20,8 @@ export type ReplicaRow = {
 // A replica that holds capacity on its VM: placed or running, with the sizes of its service.
 export type LoadedReplica = ReplicaRow & {
   readonly serviceId: string;
+  // The service's class; memoryMb and cpuMillicores are recorded only for the custom class (slotsOf sizes the others).
+  readonly resourceClass: string | null;
   readonly memoryMb: number | null;
   readonly cpuMillicores: number | null;
 };
@@ -111,6 +113,7 @@ export const replicaRowsPostgres = Layer.effect(
           ip: replica.ip,
           status: replica.status,
           serviceId: release.serviceId,
+          resourceClass: service.resourceClass,
           memoryMb: service.memoryMb,
           cpuMillicores: service.cpuMillicores,
         })

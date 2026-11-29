@@ -199,8 +199,20 @@ export const freeHost = (
   };
 };
 
-const sum = (values: ReadonlyArray<number | null>): number =>
-  values.reduce<number>((total, value) => total + (value ?? 0), 0);
+const sum = (values: ReadonlyArray<number>): number =>
+  values.reduce<number>((total, value) => total + value, 0);
+
+// What a loaded replica holds: its class's size, as sizingOf sizes a new replica (bug placement-stacks-replicas: a named class
+// records no numbers on the service, so reading them counted the replica as 0). A service the class table refuses holds 0.
+const heldBy = (replica: LoadedReplica): Sizing => {
+  const sized = sizingOf({
+    id: replica.serviceId,
+    ...(replica.resourceClass === null ? {} : { resourceClass: replica.resourceClass }),
+    ...(replica.memoryMb === null ? {} : { memoryMb: replica.memoryMb }),
+    ...(replica.cpuMillicores === null ? {} : { cpuMillicores: replica.cpuMillicores }),
+  });
+  return sized.ok ? sized.value : { memoryMb: 0, cpuMillicores: 0 };
+};
 
 // The scheduler's slots for the given workers: capacity minus what the replicas already on each VM hold. A VM without recorded
 // capabilities has no capacity, so the scheduler refuses it with its own cause.
@@ -209,7 +221,7 @@ export const slotsOf = (
   loaded: ReadonlyArray<LoadedReplica>,
 ): ReadonlyArray<VmSlot> =>
   workers.map((worker) => {
-    const held = loaded.filter((replica) => replica.vmId === worker.id);
+    const held = loaded.filter((replica) => replica.vmId === worker.id).map(heldBy);
     return {
       id: worker.id,
       roles: worker.roles,
@@ -225,7 +237,9 @@ type Sizing = { readonly memoryMb: number; readonly cpuMillicores: number };
 
 // The memory and CPU the scheduler places a replica with. service.create stores only the name of a named class, so a named
 // class is sized from the class table; custom is sized by the numbers the service recorded.
-export const sizingOf = (service: ServiceRecord): Result<Sizing> => {
+export const sizingOf = (
+  service: Pick<ServiceRecord, "id" | "resourceClass" | "memoryMb" | "cpuMillicores">,
+): Result<Sizing> => {
   const name = RESOURCE_CLASS_NAMES.find((candidate) => candidate === service.resourceClass);
   if (name === undefined)
     return {
