@@ -30,6 +30,7 @@ import type { KeyBytes } from "@/crypto/envelope";
 import { KeyEncryptionKey } from "@/crypto/kek";
 import { scopeKeysPostgres } from "@/crypto/scope-keys";
 import { routedRestoreDriver } from "@/databases/agent-restore-driver";
+import { databaseUrlsFor } from "@/databases/consumer-url";
 import { DatabaseRows, databaseRowsPostgres } from "@/databases/database-rows";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { runDatabaseProvisioning } from "@/databases/provision";
@@ -282,7 +283,13 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           replicaLayers,
           ReplicaUnits.from(platformFromRecords),
           Layer.succeed(EdgeStore, edgeStore),
-          replicaSecretsWith({ store, keys: secretKeys, deliveryKeyOf }),
+          replicaSecretsWith({
+            store,
+            keys: secretKeys,
+            deliveryKeyOf,
+            // DATABASE_URL of a database the service consumes (FR-027).
+            linkedFor: databaseUrlsFor(panelDb, store, secretKeys),
+          }),
         ),
       );
 

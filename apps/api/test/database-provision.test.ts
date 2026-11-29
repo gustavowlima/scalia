@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { type AgentOperation, AgentOperationEvent } from "@scalia/contracts";
 import { openDelivery } from "@scalia/delivery";
 import { Effect, Layer, ManagedRuntime, Schedule, Schema } from "effect";
+import { databaseUrlsFor } from "@/databases/consumer-url";
 import { databaseRowsPostgres } from "@/databases/database-rows";
 import {
   BACKUP_CIPHER_SECRET,
@@ -12,7 +13,7 @@ import {
   passwordSecretOf,
   runDatabaseProvisioning,
 } from "@/databases/provision";
-import { PanelDbLive } from "@/db/client";
+import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
 import { pairBridgeName } from "@/network/pair-bridge";
@@ -245,6 +246,30 @@ test.skipIf(!hasDb)("a database with no storage connection is failed with the fi
     expect(operations).toEqual([]);
     const [row] = await sql`select status from managed_database where id = ${seeded.databaseId}`;
     expect(row?.status).toBe("failed");
+  } finally {
+    await sql.close();
+  }
+});
+
+test.skipIf(!hasDb)("a service that consumes a ready database gets its DATABASE_URL", async () => {
+  const sql = new Bun.SQL(url);
+  try {
+    const seeded = await seed(sql);
+    await provisionOnce(portsFor(seeded, sql), () => ({ ok: true }));
+    const [service] = await sql`insert into service
+      (id, scope_type, scope_id, env_id, name, port, health_check, resource_class, replicas, exposed)
+      values (gen_random_uuid(), 'project', ${seeded.projectId}, ${seeded.envId}, 'api', 8080,
+        '{"path":"/healthz","intervalSeconds":5,"timeoutSeconds":2,"threshold":3}'::jsonb, 'small', 1, false) returning id`;
+    await sql`insert into database_consumer (database_id, service_id) values (${seeded.databaseId}, ${service.id})`;
+    const runtime = ManagedRuntime.make(PanelDbLive);
+    const urls = await runtime.runPromise(
+      makePanelDrizzle.pipe(
+        Effect.flatMap((db) => databaseUrlsFor(db, seeded.store, keys)(service.id as string)),
+      ),
+    );
+    expect(urls).toHaveLength(1);
+    expect(urls[0]?.name).toBe("DATABASE_URL");
+    expect(urls[0]?.value).toMatch(/^postgresql:\/\/postgres:[^@]+@10\.96\.16\.2:5432\/postgres$/);
   } finally {
     await sql.close();
   }
