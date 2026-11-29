@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { asResult, handleLine, runOperation } from "@/exec/agent-exec";
+import { asResult, handleLine, reapplyMesh, runOperation } from "@/exec/agent-exec";
 import { planWireguard, provisionWireguardKey, wireguardPlan } from "@/exec/wireguard";
 import { fakeHost } from "./support/fake-host";
 
@@ -128,4 +128,31 @@ test("the apply brings wg0 up and routes every peer's allowed IPs through it", (
   expect(plan.commands).toContainEqual(["ip", "route", "replace", "10.200.0.3/32", "dev", "wg0"]);
   expect(plan.commands).toContainEqual(["ip", "route", "replace", "10.96.4.0/22", "dev", "wg0"]);
   expect(plan.firstMayExist).toBe(true);
+});
+
+// Bug mesh-lost-on-reboot: wg0 lived only in the kernel, and the image's scalia-wireguard.service needs /run/scalia/wg.conf,
+// which the apply removes. A VM rebooted with the panel off came back without the mesh, and the edge could not reach its
+// replicas (OrbStack: 503 from the edge after both workers rebooted). The apply seals the panel's config; agent-exec
+// re-applies it when it starts.
+test("an apply seals the mesh config, and agent-exec re-applies it at start after a reboot", async () => {
+  const applied = fakeHost(() => ({ exitCode: 0, output: "" }), {}, { "wireguard-key": KEY });
+  await Effect.runPromise(
+    runOperation({ op: "wireguard.apply", config: CONFIG }).pipe(Effect.provide(applied.layer)),
+  );
+  expect(applied.vault.get("wireguard-config")).toBe(CONFIG);
+
+  // After the reboot: no interface and no file, only the sealed copies.
+  const rebooted = fakeHost(
+    () => ({ exitCode: 0, output: "" }),
+    {},
+    { "wireguard-key": KEY, "wireguard-config": CONFIG },
+  );
+  await Effect.runPromise(reapplyMesh.pipe(Effect.provide(rebooted.layer)));
+  expect(rebooted.calls[0]).toEqual(["ip", "link", "add", "dev", "wg0", "type", "wireguard"]);
+  expect(rebooted.calls[1]).toEqual(["wg", "syncconf", "wg0", STAGED]);
+
+  // A VM that was never sent a mesh config runs nothing at start.
+  const fresh = fakeHost(() => ({ exitCode: 0, output: "" }), {}, { "wireguard-key": KEY });
+  await Effect.runPromise(reapplyMesh.pipe(Effect.provide(fresh.layer)));
+  expect(fresh.calls).toEqual([]);
 });

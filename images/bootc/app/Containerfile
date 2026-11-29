@@ -111,7 +111,7 @@ COPY images/bootc/app/config/tmpfiles.d/ /usr/lib/tmpfiles.d/
 
 # 5. Units on. The Podman API socket and SSH stay off: no daemon with root power is exposed (ADR-020, ADR-007).
 RUN systemctl enable scalia-state-luks.service scalia-agent-exec.service scalia-agent-net.service scalia-nftables.service \
-      scalia-wireguard.service scalia-caddy.service \
+      scalia-caddy.service \
  && systemctl mask podman.socket sshd.service sshd.socket
 
 # 6. CIS baseline as a report only (see the control Containerfile, step 6).

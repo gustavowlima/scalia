@@ -12,6 +12,9 @@ import type { Refusal } from "@/reconcile/types";
 import { fail, message } from "@/reconcile/types";
 
 export const WG_KEY_NAME = "wireguard-key";
+// The panel's last mesh config (no private key), sealed on each apply: agent-exec re-applies it when it starts, so the mesh
+// comes back after a reboot with the panel off (bug mesh-lost-on-reboot; the interface lives only in the kernel).
+export const WG_CONFIG_NAME = "wireguard-config";
 // ponytail: fixed interface name and staging file; a second WireGuard interface needs the name in the operation.
 const WG_INTERFACE = "wg0";
 const WG_STAGED = "/run/scalia/wg.conf";
@@ -91,12 +94,26 @@ export const wireguardPlan = (
 ): Effect.Effect<Plan, WireguardRefusal, SealVault | Redactor> =>
   Effect.gen(function* () {
     const key = yield* openKey;
-    return yield* Effect.try({
+    const plan = yield* Effect.try({
       try: () => planWireguard(op.config, key),
       catch: (error): WireguardRefusal =>
         fail("key-unusable", message(error), "re-provision the WireGuard key, then apply again")
           .error,
     });
+    const vault = yield* SealVault;
+    yield* vault
+      .seal(WG_CONFIG_NAME, op.config)
+      .pipe(
+        Effect.mapError(
+          (error): WireguardRefusal =>
+            fail(
+              "key-unusable",
+              `the mesh config could not be sealed: ${error.cause}`,
+              "check the sealed vault on this VM, then apply again",
+            ).error,
+        ),
+      );
+    return plan;
   });
 
 // Provisioning (first boot of a VM): reuse the sealed key, or generate one with `wg genkey` and seal it. Returns the

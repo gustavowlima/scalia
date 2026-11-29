@@ -5,7 +5,7 @@
 
 import { EXEC_SOCKET_PATH } from "@scalia/contracts";
 import { Effect, FileSystem } from "effect";
-import { hostRuntime } from "@/exec/agent-exec";
+import { hostRuntime, reapplyMesh } from "@/exec/agent-exec";
 import { serveExecSocket } from "@/exec/exec-socket";
 import type { Result } from "@/reconcile/types";
 
@@ -107,10 +107,15 @@ export const main = async (
   process.once("SIGINT", stop);
   try {
     await hostRuntime.runPromise(
-      say(
-        "info",
-        `agent-exec serves ${config.value.socketPath} to group ${config.value.group}`,
-      ).pipe(Effect.andThen(serveExecSocket(config.value.socketPath, { uid: 0, gid }))),
+      reapplyMesh.pipe(
+        Effect.andThen(
+          say(
+            "info",
+            `agent-exec serves ${config.value.socketPath} to group ${config.value.group}`,
+          ),
+        ),
+        Effect.andThen(serveExecSocket(config.value.socketPath, { uid: 0, gid })),
+      ),
       { signal: controller.signal },
     );
     return 0;

@@ -11,7 +11,7 @@ import {
   ExecQuery as ExecQuerySchema,
   QUERY_NAMES,
 } from "@scalia/contracts";
-import { Effect, FileSystem, Layer, ManagedRuntime, type Path, Schema } from "effect";
+import { Effect, FileSystem, Layer, ManagedRuntime, Option, type Path, Schema } from "effect";
 import { applyCaddyConfig, type CaddyRefusal } from "@/exec/caddy";
 import { installCertificate } from "@/exec/certificate-install";
 import { type CommandResult, CommandRunner } from "@/exec/command";
@@ -31,7 +31,7 @@ import { SealVault } from "@/exec/seal";
 import { deliverForOperation } from "@/exec/secrets-deliver";
 import { SecretsRestored } from "@/exec/secrets-restored";
 import { wipeState } from "@/exec/state-disk";
-import { wireguardPlan } from "@/exec/wireguard";
+import { WG_CONFIG_NAME, wireguardPlan } from "@/exec/wireguard";
 import type { Refusal, Result } from "@/reconcile/types";
 import { asResult, fail, message } from "@/reconcile/types";
 
@@ -387,6 +387,25 @@ const locked = <A, E>(
 export const runOperation = (
   op: AgentOperation,
 ): Effect.Effect<AgentOperation["op"], ExecRefusal, HostServices> => locked(execute(op));
+
+// At start: the mesh config the panel last sent is applied again (bug mesh-lost-on-reboot), so a VM rebooted with the panel off
+// is back in the mesh. A VM never sent one runs nothing; a refusal is logged and agent-exec serves anyway.
+export const reapplyMesh: Effect.Effect<void, never, HostServices> = Effect.gen(function* () {
+  const vault = yield* SealVault;
+  if (!(yield* vault.exists(WG_CONFIG_NAME).pipe(Effect.orElseSucceed(() => false)))) return;
+  const config = yield* vault.open(WG_CONFIG_NAME).pipe(Effect.option);
+  if (Option.isNone(config))
+    return yield* Effect.logWarning("the sealed mesh config could not be opened");
+  yield* runOperation({ op: "wireguard.apply", config: config.value }).pipe(
+    Effect.matchEffect({
+      onSuccess: () => Effect.logInfo("the mesh config was applied again at start"),
+      onFailure: (refusal) =>
+        Effect.logWarning(
+          `the mesh config was not applied at start: ${refusal.cause}. Fix: ${refusal.fix}`,
+        ),
+    }),
+  );
+});
 
 // Redacts every string a refusal carries, so an exact secret value never reaches the panel.
 export const redactRefusal = (refusal: ExecRefusal): Effect.Effect<ExecRefusal, never, Redactor> =>
