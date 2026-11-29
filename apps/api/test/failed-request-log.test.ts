@@ -25,3 +25,8 @@ test("a request that dies is logged with its cause, and one that succeeds is not
   ).toBe(true);
   expect(await logged(Effect.succeed(HttpServerResponse.empty({ status: 200 })))).toEqual([]);
 });
+
+// The client closed the connection before the answer (status 499, a CLI that stopped waiting): not a failure of the panel.
+test("a request the client abandoned is not logged as a failure", async () => {
+  expect(await logged(Effect.fail(HttpServerResponse.empty({ status: 499 })))).toEqual([]);
+});

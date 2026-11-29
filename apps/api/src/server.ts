@@ -1,6 +1,6 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Forbidden, PanelRpc, Unauthenticated } from "@scalia/contracts";
-import { Cause, Config, Effect, Layer, Option, Redacted } from "effect";
+import { Cause, Config, Effect, Layer, Option, Predicate, Redacted } from "effect";
 import { HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { DrainContext } from "evlog";
@@ -258,10 +258,17 @@ const agentDependencies = (
 
 // The request logger stays off (one line per request is noise), so a failed request (a defect or an unhandled error, answered
 // 500) is logged here with its cause; a request that succeeds is not (bug silent-http-500).
+// The client closed the connection before the answer: the server answers 499, and nothing failed on the panel's side.
+const clientAbandoned = (cause: Cause.Cause<unknown>): boolean => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return Predicate.hasProperty(error, "status") && error.status === 499;
+};
 export const logFailedRequests = HttpMiddleware.make((app) =>
   app.pipe(
     Effect.tapCause((cause) =>
-      Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("HTTP request failed", cause),
+      Cause.hasInterruptsOnly(cause) || clientAbandoned(cause)
+        ? Effect.void
+        : Effect.logError("HTTP request failed", cause),
     ),
   ),
 );
