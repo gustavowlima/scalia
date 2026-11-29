@@ -16,6 +16,7 @@ export type WorkerVm = { readonly id: string; readonly roles: ReadonlyArray<stri
 export type Move = { readonly replicaId: string; readonly targetVmId: string };
 
 const DRAINING = "draining";
+const WORKER = "worker";
 
 // Make-before-break: each replica is recreated on its target before the old copy is removed,
 // so the running count stays at replicas.length, which must be at least minAvailable.
@@ -26,7 +27,8 @@ export const planDrain = (
   minAvailable: number,
 ): Result<ReadonlyArray<Move>> => {
   const draining = new Set(vms.filter((vm) => vm.roles.includes(DRAINING)).map((vm) => vm.id));
-  const targets = vms.filter((vm) => !draining.has(vm.id));
+  // Only worker VMs take replicas, as the scheduler places them (bug drain-non-worker-target).
+  const targets = vms.filter((vm) => !draining.has(vm.id) && vm.roles.includes(WORKER));
   const toMove = replicas.filter((replica) => draining.has(replica.vmId));
   if (toMove.length === 0) return { ok: true, value: [] };
   if (replicas.length < minAvailable)
