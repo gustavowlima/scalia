@@ -168,3 +168,13 @@ export const audit = Command.make("audit").pipe(
   Command.withDescription("Read the audit log."),
   Command.withSubcommands([auditQuery, auditExport]),
 );
+
+export const org = Command.make("org", {}, () =>
+  runCommand("org", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const found = yield* client.getOrg();
+      yield* emit(json, "org", { org: found }, [`${found.name} (${found.slug}, ${found.id})`]);
+    }),
+  ),
+).pipe(Command.withDescription("Show the organization this CLI works in."));

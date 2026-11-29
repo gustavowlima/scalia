@@ -34,6 +34,8 @@ export type VmRecord = Omit<typeof Vm.Type, "state"> & {
   readonly wgIp?: string;
 };
 
+export type OrgRecord = { readonly id: string; readonly name: string; readonly slug: string };
+
 export type ApiTokenRecord = {
   readonly id: string;
   readonly name: string;
@@ -189,6 +191,11 @@ export type Store = {
     readonly insert: (record: RegistrationTokenRecord) => Promise<void>;
     readonly list: () => Promise<ReadonlyArray<RegistrationTokenRecord>>;
   };
+  // The organization's own record (the Better Auth organization row): its name and slug.
+  readonly orgs: {
+    readonly get: (orgId: string) => Promise<OrgRecord | undefined>;
+    readonly put: (org: OrgRecord) => Promise<void>;
+  };
   readonly projects: {
     readonly put: (project: ProjectRecord) => Promise<void>;
     readonly get: (projectId: string) => Promise<ProjectRecord | undefined>;
@@ -285,6 +292,7 @@ export const createInMemoryStore = (): Store => {
   const members = new Map<string, MemberRecord>();
   const apiTokens = new Map<string, ApiTokenRecord>();
   const projects = new Map<string, ProjectRecord>();
+  const orgs = new Map<string, OrgRecord>();
   const environments = new Map<string, EnvironmentRecord>();
   const services = new Map<string, ServiceRecord>();
   const registrationTokens: Array<RegistrationTokenRecord> = [];
@@ -327,6 +335,12 @@ export const createInMemoryStore = (): Store => {
       revoke: async (id, revokedAt) => {
         const token = apiTokens.get(id);
         if (token !== undefined) apiTokens.set(id, { ...token, revokedAt });
+      },
+    },
+    orgs: {
+      get: async (orgId) => orgs.get(orgId),
+      put: async (org) => {
+        orgs.set(org.id, org);
       },
     },
     projects: {

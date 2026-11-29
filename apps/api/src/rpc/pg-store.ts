@@ -762,6 +762,33 @@ export const createPostgresStore = (): Store => {
         );
       },
     },
+    orgs: {
+      get: async (orgId) => {
+        const [row] = await run((db) =>
+          db
+            .select({
+              id: schema.organization.id,
+              name: schema.organization.name,
+              slug: schema.organization.slug,
+            })
+            .from(schema.organization)
+            .where(eq(schema.organization.id, orgId))
+            .limit(1),
+        );
+        return row;
+      },
+      put: async (org) => {
+        await run((db) =>
+          db
+            .insert(schema.organization)
+            .values({ id: org.id, name: org.name, slug: org.slug })
+            .onConflictDoUpdate({
+              target: schema.organization.id,
+              set: { name: org.name, slug: org.slug, updatedAt: new Date() },
+            }),
+        );
+      },
+    },
     projects: {
       put: async (project) => {
         const fields = {

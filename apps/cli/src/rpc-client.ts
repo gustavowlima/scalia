@@ -867,6 +867,7 @@ export const panelClient: PanelClient = {
         client["member.remove"]({ scopeType: "org", scopeId: orgId, userId: user }),
       ).pipe(Effect.asVoid),
     ),
+  getOrg: () => orgCall((orgId) => callPanel(PanelRpc, (client) => client["org.get"]({ orgId }))),
   createToken: ({ name, role, days, project }) =>
     orgCall((orgId) =>
       Effect.gen(function* () {

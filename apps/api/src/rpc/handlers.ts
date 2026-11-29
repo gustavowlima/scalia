@@ -366,11 +366,17 @@ export const buildHandlers = (store: Store, ports: Ports) => {
       send: unsupportedSend,
     });
   return PanelRpc.of({
-    "org.get": missing(
-      "org.get",
-      "no org store or org module exists yet",
-      "Add the org record and its read path",
-    ),
+    "org.get": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        yield* readAccess(store, principal, "org.get", { orgId: payload.orgId });
+        return yield* required(
+          "organization",
+          payload.orgId,
+          () => store.orgs.get(payload.orgId),
+          "Check the organization id",
+        );
+      }),
     "project.list": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);

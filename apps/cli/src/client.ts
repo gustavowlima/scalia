@@ -217,6 +217,7 @@ export interface PanelClient {
   setMember(input: { readonly user: string; readonly role: string }): Call<Member>;
   removeMember(input: { readonly user: string }): Call<void>;
   // `project` scopes the token to that project; without it, to the organization. It expires after `days` (1 to 365).
+  getOrg(): Call<{ readonly id: string; readonly name: string; readonly slug: string }>;
   createToken(input: {
     readonly name: string;
     readonly role: string;
@@ -281,5 +282,6 @@ export const NotConnectedClient: PanelClient = {
   setMember: () => failNotConnected,
   removeMember: () => failNotConnected,
   createToken: () => failNotConnected,
+  getOrg: () => failNotConnected,
   revokeToken: () => failNotConnected,
 };
