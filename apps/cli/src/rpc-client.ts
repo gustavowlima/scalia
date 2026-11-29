@@ -455,6 +455,19 @@ const METRIC_UNITS = [
   ["restarts", "count"],
 ] as const;
 
+// The scope of a secret command: the named service (delivered to its replicas), or the organization.
+type SecretScope = { readonly scopeType: "org" | "service"; readonly scopeId: string };
+const secretScope = (service: string | undefined): Panel<SecretScope> =>
+  service === undefined
+    ? orgCall((orgId) => Effect.succeed({ scopeType: "org" as const, scopeId: orgId }))
+    : withService(service, (found) =>
+        Effect.succeed({ scopeType: "service" as const, scopeId: found.service.id }),
+      );
+
+const ROLES = ["owner", "admin", "deployer", "viewer", "secret-reader"] as const;
+const isRole = (role: string): role is (typeof ROLES)[number] =>
+  (ROLES as ReadonlyArray<string>).includes(role);
+
 const vmDetail = (vmId: string) =>
   callPanel(PanelRpc, (client) => client["vm.get"]({ vmId })).pipe(Effect.map(toVm));
 
@@ -641,18 +654,37 @@ export const panelClient: PanelClient = {
         ),
       );
     }),
-  // Secrets are read and written at organization scope; the CLI has no project flag yet.
-  setSecret: ({ name, value }) =>
-    orgCall((orgId) =>
-      callPanel(PanelRpc, (client) =>
-        client["secret.set"]({ scopeType: "org", scopeId: orgId, name, value }),
-      ).pipe(Effect.map((secret) => ({ name: secret.name, version: secret.version }))),
+  setSecret: ({ name, value, service }) =>
+    secretScope(service).pipe(
+      Effect.flatMap((scope) =>
+        callPanel(PanelRpc, (client) =>
+          client["secret.set"]({ ...scope, name, value, idempotencyKey: crypto.randomUUID() }),
+        ),
+      ),
+      Effect.map((secret) => ({ name: secret.name, version: secret.version })),
     ),
-  revealSecret: ({ name }) =>
-    orgCall((orgId) =>
-      callPanel(PanelRpc, (client) =>
-        client["secret.reveal"]({ scopeType: "org", scopeId: orgId, name }),
-      ).pipe(Effect.map((secret) => ({ name: secret.name, value: secret.value }))),
+  revealSecret: ({ name, service }) =>
+    secretScope(service).pipe(
+      Effect.flatMap((scope) =>
+        callPanel(PanelRpc, (client) => client["secret.reveal"]({ ...scope, name })),
+      ),
+      Effect.map((secret) => ({ name: secret.name, value: secret.value })),
+    ),
+  listSecrets: ({ service }) =>
+    secretScope(service).pipe(
+      Effect.flatMap((scope) => callPanel(PanelRpc, (client) => client["secret.list"](scope))),
+      Effect.map((secrets) =>
+        secrets.map((secret) => ({ name: secret.name, version: secret.version })),
+      ),
+    ),
+  deleteSecret: ({ name, service }) =>
+    secretScope(service).pipe(
+      Effect.flatMap((scope) =>
+        callPanel(PanelRpc, (client) =>
+          client["secret.delete"]({ ...scope, name, idempotencyKey: crypto.randomUUID() }),
+        ),
+      ),
+      Effect.asVoid,
     ),
   connectStorage: () =>
     Effect.fail(
@@ -835,12 +867,40 @@ export const panelClient: PanelClient = {
         client["member.remove"]({ scopeType: "org", scopeId: orgId, userId: user }),
       ).pipe(Effect.asVoid),
     ),
-  createToken: () =>
-    Effect.fail(
-      needsInput(
-        "token create",
-        "The panel needs a role, a scope and an expiry time for an API token; scalia token create takes none of them yet.",
-      ),
+  createToken: ({ name, role, days, project }) =>
+    orgCall((orgId) =>
+      Effect.gen(function* () {
+        if (!isRole(role))
+          return yield* Effect.fail(
+            new PlatError({
+              message: `"${role}" is not a role`,
+              cause: `An API token carries one of these roles: ${ROLES.join(", ")}.`,
+              fix: "Pass --role with one of them; the token can do what the role allows, and no more than your own role.",
+            }),
+          );
+        if (!Number.isInteger(days) || days < 1 || days > 365)
+          return yield* Effect.fail(
+            new PlatError({
+              message: `${days} days is not a token lifetime`,
+              cause: "An API token expires after 1 to 365 days.",
+              fix: "Pass --days between 1 and 365.",
+            }),
+          );
+        const scope =
+          project === undefined
+            ? { scopeType: "org" as const, scopeId: orgId }
+            : { scopeType: "project" as const, scopeId: (yield* projectNamed(orgId, project)).id };
+        const created = yield* callPanel(PanelRpc, (client) =>
+          client["apiToken.create"]({
+            name,
+            ...scope,
+            role,
+            expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        );
+        return { id: created.id, name, token: created.token };
+      }),
     ),
   revokeToken: ({ id }) =>
     callPanel(PanelRpc, (client) => client["apiToken.revoke"]({ tokenId: id })).pipe(Effect.asVoid),

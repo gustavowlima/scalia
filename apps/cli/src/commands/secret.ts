@@ -51,10 +51,18 @@ const readValue = (file: Option.Option<string>, stdin: boolean) =>
     );
   });
 
+// Without --service a secret belongs to the organization; with it, to that service, whose replicas receive it.
+const serviceFlag = Flag.optional(
+  Flag.String("service").pipe(
+    Flag.withDescription("Scope the secret to a service, as <project>/<environment>/<service>"),
+  ),
+);
+
 const secretSet = Command.make(
   "set",
   {
     name: Argument.String("NAME"),
+    service: serviceFlag,
     value: Argument.String("value").pipe(
       Argument.optional,
       Argument.withDescription("Never pass the value here; it is refused"),
@@ -67,7 +75,7 @@ const secretSet = Command.make(
       Flag.withDefault(false),
     ),
   },
-  ({ name, value, file, stdin }) =>
+  ({ name, service, value, file, stdin }) =>
     runCommand("secret set", (json) =>
       Effect.gen(function* () {
         if (Option.isSome(value)) {
@@ -101,7 +109,11 @@ const secretSet = Command.make(
           );
         }
         const client = yield* PanelService;
-        const stored = yield* client.setSecret({ name, value: secret });
+        const stored = yield* client.setSecret({
+          name,
+          value: secret,
+          service: Option.getOrUndefined(service),
+        });
         yield* emit(
           json,
           "secret set",
@@ -116,17 +128,21 @@ const secretReveal = Command.make(
   "reveal",
   {
     name: Argument.String("NAME"),
+    service: serviceFlag,
     yes: Flag.Boolean("yes").pipe(
       Flag.withDescription("Skip the confirmation prompt"),
       Flag.withDefault(false),
     ),
   },
-  ({ name, yes }) =>
+  ({ name, service, yes }) =>
     runCommand("secret reveal", (json) =>
       Effect.gen(function* () {
         yield* confirmDestructive(`reveal secret ${name}`, yes);
         const client = yield* PanelService;
-        const secret = yield* client.revealSecret({ name });
+        const secret = yield* client.revealSecret({
+          name,
+          service: Option.getOrUndefined(service),
+        });
         yield* emit(json, "secret reveal", { secret: { name: secret.name, value: secret.value } }, [
           secret.value,
         ]);
@@ -134,7 +150,47 @@ const secretReveal = Command.make(
     ),
 ).pipe(Command.withDescription("Print a secret's value. Asks for confirmation first."));
 
+const secretList = Command.make("list", { service: serviceFlag }, ({ service }) =>
+  runCommand("secret list", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const secrets = yield* client.listSecrets({ service: Option.getOrUndefined(service) });
+      yield* emit(
+        json,
+        "secret list",
+        { secrets },
+        secrets.length === 0
+          ? ["No secrets."]
+          : secrets.map((s) => `${s.name}  version ${s.version}`),
+      );
+    }),
+  ),
+).pipe(Command.withDescription("List secret names and versions. Values are never listed."));
+
+const secretDelete = Command.make(
+  "delete",
+  {
+    name: Argument.String("NAME"),
+    service: serviceFlag,
+    yes: Flag.Boolean("yes").pipe(
+      Flag.withDescription("Skip the confirmation prompt"),
+      Flag.withDefault(false),
+    ),
+  },
+  ({ name, service, yes }) =>
+    runCommand("secret delete", (json) =>
+      Effect.gen(function* () {
+        yield* confirmDestructive(`delete secret ${name}`, yes);
+        const client = yield* PanelService;
+        yield* client.deleteSecret({ name, service: Option.getOrUndefined(service) });
+        yield* emit(json, "secret delete", { name }, [
+          `Deleted secret ${name}. Older versions stay readable for audit.`,
+        ]);
+      }),
+    ),
+).pipe(Command.withDescription("Delete a secret. Asks for confirmation first."));
+
 export const secret = Command.make("secret").pipe(
   Command.withDescription("Manage secrets."),
-  Command.withSubcommands([secretSet, secretReveal]),
+  Command.withSubcommands([secretSet, secretReveal, secretList, secretDelete]),
 );

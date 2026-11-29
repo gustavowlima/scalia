@@ -37,22 +37,45 @@ export const member = Command.make("member").pipe(
   Command.withSubcommands([memberSet, memberRemove]),
 );
 
-const tokenCreate = Command.make("create", { name: Argument.String("name") }, ({ name }) =>
-  runCommand("token create", (json) =>
-    Effect.gen(function* () {
-      const client = yield* PanelService;
-      const created = yield* client.createToken({ name });
-      yield* emit(
-        json,
-        "token create",
-        { token: { id: created.id, name: created.name, value: created.token } },
-        [
-          `Token ${created.name} (${created.id}): ${created.token}`,
-          "This token is shown once and will not be shown again. Store it now.",
-        ],
-      );
-    }),
-  ),
+const tokenCreate = Command.make(
+  "create",
+  {
+    name: Argument.String("name"),
+    role: Flag.String("role").pipe(
+      Flag.withDefault("viewer"),
+      Flag.withDescription(
+        "owner, admin, deployer, viewer or secret-reader; never more than your own role",
+      ),
+    ),
+    days: Flag.Int("days").pipe(
+      Flag.withDefault(30),
+      Flag.withDescription("Lifetime in days, 1 to 365"),
+    ),
+    project: Flag.optional(
+      Flag.String("project").pipe(Flag.withDescription("Scope the token to this project")),
+    ),
+  },
+  ({ name, role, days, project }) =>
+    runCommand("token create", (json) =>
+      Effect.gen(function* () {
+        const client = yield* PanelService;
+        const created = yield* client.createToken({
+          name,
+          role,
+          days,
+          project: Option.getOrUndefined(project),
+        });
+        yield* emit(
+          json,
+          "token create",
+          { token: { id: created.id, name: created.name, value: created.token } },
+          [
+            `Token ${created.name} (${created.id}): ${created.token}`,
+            "This token is shown once and will not be shown again. Store it now.",
+          ],
+        );
+      }),
+    ),
 ).pipe(Command.withDescription("Create an API token. It is printed once."));
 
 const tokenRevoke = Command.make(

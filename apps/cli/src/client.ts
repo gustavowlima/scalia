@@ -169,8 +169,19 @@ export interface PanelClient {
     readonly replica?: string;
   }): Stream.Stream<string, PlatError, PanelRequirements>;
   metrics(input: { readonly service: string }): Call<ReadonlyArray<Metric>>;
-  setSecret(input: { readonly name: string; readonly value: string }): Call<SecretVersion>;
-  revealSecret(input: { readonly name: string }): Call<Secret>;
+  // `service` (<project>/<environment>/<service>) scopes the secret to that service, which delivers it to its replicas;
+  // without it the secret belongs to the organization.
+  setSecret(input: {
+    readonly name: string;
+    readonly value: string;
+    readonly service?: string | undefined;
+  }): Call<SecretVersion>;
+  revealSecret(input: {
+    readonly name: string;
+    readonly service?: string | undefined;
+  }): Call<Secret>;
+  listSecrets(input: { readonly service?: string | undefined }): Call<ReadonlyArray<SecretVersion>>;
+  deleteSecret(input: { readonly name: string; readonly service?: string | undefined }): Call<void>;
   connectStorage(input: {
     readonly name: string;
     readonly endpoint: string;
@@ -205,7 +216,13 @@ export interface PanelClient {
   exportAudit(input: { readonly format: string; readonly since?: string }): Call<AuditExport>;
   setMember(input: { readonly user: string; readonly role: string }): Call<Member>;
   removeMember(input: { readonly user: string }): Call<void>;
-  createToken(input: { readonly name: string }): Call<ApiToken>;
+  // `project` scopes the token to that project; without it, to the organization. It expires after `days` (1 to 365).
+  createToken(input: {
+    readonly name: string;
+    readonly role: string;
+    readonly days: number;
+    readonly project?: string | undefined;
+  }): Call<ApiToken>;
   revokeToken(input: { readonly id: string }): Call<void>;
 }
 
@@ -237,6 +254,8 @@ export const NotConnectedClient: PanelClient = {
   metrics: () => failNotConnected,
   setSecret: () => failNotConnected,
   revealSecret: () => failNotConnected,
+  listSecrets: () => failNotConnected,
+  deleteSecret: () => failNotConnected,
   connectStorage: () => failNotConnected,
   listStorage: () => failNotConnected,
   removeStorage: () => failNotConnected,
