@@ -104,3 +104,15 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   agent-net se registrou de novo com o **mesmo id**. A VM manteve nome, bloco 1 e endereço de malha 10.200.0.2.
 - O link voltou 10 s depois do novo registro, sem reiniciar o agent-net, depois do fix link-stale-identity. Antes, o
   link, os logs e as métricas seguiam com o certificado lido no início do processo, e o mesmo valia para a renovação comum.
+
+## Subdomínio automático (spec auto-subdomain, T043, 29/11/2026)
+
+- Painel com `SCALIA_BASE_DOMAIN=apps.scalia-e2e.test` e o adaptador do Cloudflare apontado para um substituto da API v4
+  (`SCALIA_CLOUDFLARE_API`), que grava os TXT no challtestsrv, o DNS que o Pebble consulta. O coringa
+  `*.apps.scalia-e2e.test` foi emitido via DNS-01 com a conta ACME do painel, instalado na borda e guardado selado.
+- Um deploy de `web/production/api` (exposto) criou o domínio `auto` `api-production-web.apps.scalia-e2e.test`. A borda
+  responde nele com HTTP 200 e o certificado de SAN `DNS:*.apps.scalia-e2e.test`, emitido pelo Pebble.
+- Três bugs achados e corrigidos no caminho: autorização ACME já válida respondida de novo (afetava também a renovação de
+  domínio próprio); versão em milissegundos numa coluna `integer`; e token ilegível derrubando o painel na partida.
+- Não exercitado: a API real do Cloudflare. A credencial do `cloudflared` na máquina foi recusada pelo classificador de
+  segurança. O teste `tests/integration/cloudflare-dns.test.ts` roda com um token em arquivo e uma zona.
