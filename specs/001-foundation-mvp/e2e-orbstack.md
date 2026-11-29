@@ -85,3 +85,14 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   dados).
 - O vínculo consumidor ↔ banco foi gravado direto no banco do painel (a CLI não tem esse comando; a web tem), e o ambiente
   `pr-1` foi marcado `preview` direto no banco (a CLI não cria ambiente preview).
+
+## `db delete` (spec database-delete, 29/11/2026)
+
+- `scalia db delete` de um banco em w1: o banco passa por `deleting` e some do painel em poucos segundos. Em w1 não
+  sobra nada: nem container, nem unidade Quadlet, nem volume, nem diretório do pgBackRest, nem segredos. O endereço saiu
+  do firewall da VM.
+- Depois de um reboot de w1, os segredos do banco apagado não voltam (a entrada saiu do índice selado).
+- Um banco novo ficou `ready` em seguida. O scheduler o colocou em w2; a reutilização do endereço liberado em w1 não foi
+  exercitada. Deletado também, w2 ficou limpo do mesmo jeito.
+- Sobra de teste: as pastas de segredos dos dois bancos limpos à mão antes desta funcionalidade continuam no índice selado
+  de w1 e voltam a cada boot. Não há linha no painel para elas.
