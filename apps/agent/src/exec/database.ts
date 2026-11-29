@@ -56,8 +56,11 @@ export const createDatabase = (
         "check that agent-exec runs as root and its state directory is writable, then send db.create again",
       );
 
+    const repo = op.repo;
+    // A preview database with no backups needs only its password.
+    const needed = repo === undefined ? (["POSTGRES_PASSWORD"] as const) : DATABASE_SECRET_NAMES;
     const missing: string[] = [];
-    for (const name of DATABASE_SECRET_NAMES)
+    for (const name of needed)
       if (
         !(yield* fs
           .exists(`${SECRETS_ROOT}/${unit}/${name}`)
@@ -68,21 +71,22 @@ export const createDatabase = (
       return yield* Effect.fail(
         refuse(
           `the secrets of ${unit} are not on this VM: ${missing.join(", ")}`,
-          `send secrets.deliver for unit ${unit} with ${DATABASE_SECRET_NAMES.join(", ")}, then send db.create again`,
+          `send secrets.deliver for unit ${unit} with ${needed.join(", ")}, then send db.create again`,
         ),
       );
 
     const unitText = yield* Effect.try({
-      try: () => renderPostgresUnit(op),
+      try: () => renderPostgresUnit({ ...op, backups: repo !== undefined }),
       catch: (error) => refuse(message(error), "send db.create with valid values"),
     });
     yield* fs
       .makeDirectory(`${DATABASE_ROOT}/${op.instance}`, { recursive: true, mode: 0o755 })
       .pipe(Effect.mapError(io("could not create the instance directory")));
     // Readable by the container's postgres user, which is outside the host's users (UserNS=auto): no secret is in it.
-    yield* fs
-      .writeFileString(configPathOf(op.instance), renderPgbackrestConfig(op), { mode: 0o644 })
-      .pipe(Effect.mapError(io("could not write the pgBackRest config")));
+    if (repo !== undefined)
+      yield* fs
+        .writeFileString(configPathOf(op.instance), renderPgbackrestConfig(repo), { mode: 0o644 })
+        .pipe(Effect.mapError(io("could not write the pgBackRest config")));
     yield* fs
       .writeFileString(`${QUADLET_DIR}/${unit}${SUFFIX}`, unitText, { mode: 0o644 })
       .pipe(Effect.mapError(io("could not write the database unit")));
@@ -102,6 +106,8 @@ export const createDatabase = (
       `waiting for ${unit} to accept connections`,
       `read journalctl -u ${unit}.service; the instance did not answer in time`,
     ).pipe(Effect.retry(ready));
+    // No repo: a preview database, ready once it answers.
+    if (repo === undefined) return;
     const repoFix =
       "check the storage connection (endpoint, bucket, credential and its prefix), then send db.create again";
     yield* run(pgbackrestIn(op.instance, ["stanza-create"]), "pgBackRest stanza-create", repoFix);

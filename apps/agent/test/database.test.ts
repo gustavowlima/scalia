@@ -118,3 +118,11 @@ test("db.create asks for readiness over TCP, which only the real server answers"
     "postgres",
   ]);
 });
+
+test("a preview db.create with no repo needs only the password, writes no pgBackRest config and takes no backup", async () => {
+  const { repo: _repo, ...preview } = op;
+  const host = fakeHost(undefined, { [`/run/scalia/secrets/${UNIT}/POSTGRES_PASSWORD`]: "x" });
+  await Effect.runPromise(createDatabase(preview, NO_WAIT).pipe(Effect.provide(host.layer)));
+  expect(host.files.map(([path]) => path)).toEqual([`/etc/containers/systemd/${UNIT}.container`]);
+  expect(host.calls.some((args) => args.includes("pgbackrest"))).toBe(false);
+});

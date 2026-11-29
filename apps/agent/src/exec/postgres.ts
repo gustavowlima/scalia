@@ -10,7 +10,10 @@ export const STANZA = "main";
 // The data directory of the PostgreSQL 18 image: the volume is mounted at /var/lib/postgresql, the image's PGDATA under it.
 const PG_DATA = "/var/lib/postgresql/18/docker";
 
-export type PostgresSpec = Omit<DbCreateOperation, "op" | "repo">;
+export type PostgresSpec = Omit<DbCreateOperation, "op" | "repo"> & {
+  // False for a preview database with no backup repo: no WAL archiving and no pgBackRest config mount.
+  readonly backups?: boolean;
+};
 
 const NO_LINE_BREAKS = /[\r\n\0]/;
 // Same rule as the replica unit: repository@sha256:<64 hex>. Tags are refused.
@@ -63,8 +66,13 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     "[Container]",
     `Image=${spec.image}`,
     `ContainerName=${unit}`,
-    // WAL goes to the repo as it is written; %% is systemd's escape for the % pgBackRest's %p needs.
-    `Exec=postgres -c wal_level=replica -c archive_mode=on -c "archive_command=pgbackrest --stanza=${STANZA} archive-push %%p"`,
+    // WAL goes to the repo as it is written; %% is systemd's escape for the % pgBackRest's %p needs. A preview database without
+    // backups runs the image's default command.
+    ...(spec.backups === false
+      ? []
+      : [
+          `Exec=postgres -c wal_level=replica -c archive_mode=on -c "archive_command=pgbackrest --stanza=${STANZA} archive-push %%p"`,
+        ]),
     `Network=${spec.network}`,
     `IP=${spec.ip}`,
     "UserNS=auto",
@@ -80,7 +88,9 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     `Volume=${unit}:/var/lib/postgresql:idmap`,
     // U: podman gives the files to the container's root at each start, so the image's scalia-pg wrapper can read them.
     `Volume=${SECRETS_ROOT}/${unit}:/run/secrets:ro,U`,
-    `Volume=${configPathOf(spec.instance)}:/etc/pgbackrest/pgbackrest.conf:ro`,
+    ...(spec.backups === false
+      ? []
+      : [`Volume=${configPathOf(spec.instance)}:/etc/pgbackrest/pgbackrest.conf:ro`]),
     "",
     "[Service]",
     "Restart=always",
@@ -95,16 +105,18 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
 
 // The pgBackRest config: every value but the secrets, which the image's wrapper exports from /run/secrets. Encryption is
 // client side (aes-256-cbc with the project's passphrase). File logging is off: the container's log goes to the journal.
-export const renderPgbackrestConfig = (op: DbCreateOperation): string =>
+export type DatabaseRepo = NonNullable<DbCreateOperation["repo"]>;
+
+export const renderPgbackrestConfig = (repo: DatabaseRepo): string =>
   [
     "[global]",
     "repo1-type=s3",
-    `repo1-s3-bucket=${op.repo.bucket}`,
-    `repo1-s3-endpoint=${op.repo.endpoint}`,
-    `repo1-storage-port=${op.repo.port}`,
-    `repo1-s3-region=${op.repo.region}`,
-    `repo1-s3-uri-style=${op.repo.uriStyle}`,
-    `repo1-path=${op.repo.path}`,
+    `repo1-s3-bucket=${repo.bucket}`,
+    `repo1-s3-endpoint=${repo.endpoint}`,
+    `repo1-storage-port=${repo.port}`,
+    `repo1-s3-region=${repo.region}`,
+    `repo1-s3-uri-style=${repo.uriStyle}`,
+    `repo1-path=${repo.path}`,
     "repo1-cipher-type=aes-256-cbc",
     "repo1-retention-full-type=count",
     "repo1-retention-full=2",

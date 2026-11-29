@@ -85,7 +85,8 @@ test("the memory limit of the database is a systemd MemoryMax in the service sec
 });
 
 test("the pgBackRest config holds the repo, the client-side cipher and no secret", () => {
-  const conf = renderPgbackrestConfig(op);
+  // Invariant: the fixture names a repo.
+  const conf = renderPgbackrestConfig(op.repo as NonNullable<typeof op.repo>);
   for (const line of [
     "repo1-type=s3",
     "repo1-s3-bucket=acme-backups",
@@ -104,4 +105,12 @@ test("the pgBackRest config holds the repo, the client-side cipher and no secret
 // denied on its data). An idmapped volume stores the files as the container sees them, so any range opens them.
 test("the data volume is idmapped, so a start under another uid range still owns the data", () => {
   expect(renderPostgresUnit(op)).toContain(`Volume=${unit}:/var/lib/postgresql:idmap`);
+});
+
+// A preview database with no backup repo: no archiving and no pgBackRest config mount.
+test("a database without backups runs the image's command and mounts no pgBackRest config", () => {
+  const text = renderPostgresUnit({ ...op, backups: false });
+  expect(text).not.toContain("archive_command");
+  expect(text).not.toContain("pgbackrest.conf");
+  expect(text).toContain(`Volume=${unit}:/var/lib/postgresql:idmap`);
 });

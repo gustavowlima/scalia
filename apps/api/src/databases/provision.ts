@@ -5,8 +5,8 @@
 //      restore needs the same passphrase), and the S3 credential of its storage connection;
 //   3. on the VM: the pair bridge, the firewall (the address joins the pair set), secrets.deliver, image.pull, then db.create,
 //      which answers once the first full backup is in the encrypted repo.
-// A step the VM refuses fails the database ("failed") with its cause in the log. A database without a storage connection (a
-// preview with no backups) is refused: db.create always sets up pgBackRest.
+// A step the VM refuses fails the database ("failed") with its cause in the log. A preview database without a storage
+// connection runs with no backups: its password is the only secret, and db.create sets up no pgBackRest.
 import { Conflict, type DbCreateOperation, databaseUnitOf, NoCapacity } from "@scalia/contracts";
 import { sealForVm } from "@scalia/delivery";
 import { classLimits, type ResourceClassName } from "@scalia/domain";
@@ -163,18 +163,22 @@ export const provisionDatabase = Effect.fnUntraced(function* (
         "Set SCALIA_POSTGRES_IMAGE to the Scalia Postgres image by digest (images/postgres), restart the panel, then create the database again",
       ),
     );
-  if (record.storageId === null)
+  const storageId = record.storageId;
+  const environment = yield* read(() => store.environments.get(record.envId), "the environment");
+  // database.create accepts no storage only in a preview environment; anything else without one is refused here too.
+  if (storageId === null && environment.kind !== "preview")
     return yield* Effect.fail(
       refuse(
-        `database ${databaseId} has no storage connection, and a database without backups is not supported yet`,
+        `database ${databaseId} is outside a preview environment and has no storage connection for its backups`,
         "Delete it and create it again with --storage <connection>",
       ),
     );
-  const storageId = record.storageId;
-  const environment = yield* read(() => store.environments.get(record.envId), "the environment");
   const project = yield* read(() => store.projects.get(environment.projectId), "the project");
   const org = yield* read(() => store.orgs.get(project.orgId), "the organization");
-  const storage = yield* read(() => store.storage.get(storageId), "the storage connection");
+  const storage =
+    storageId === null
+      ? undefined
+      : yield* read(() => store.storage.get(storageId), "the storage connection");
   // Invariant: database.create stored a size class from DATABASE_SIZE_CLASSES (databases/create.ts), all named classes.
   const limits = classLimits(record.sizeClass as ResourceClassName);
   if (!limits.ok) return yield* Effect.fail(refuse(limits.error.cause, limits.error.fix));
@@ -211,14 +215,31 @@ export const provisionDatabase = Effect.fnUntraced(function* (
   }
   const pair = yield* environmentPair(project.orgId, vmId, record.envId, `database ${databaseId}`);
 
-  const credential = yield* onHost(
-    () =>
-      readS3Credential(store, ports.keys, project.orgId, storage.connection.credentialSecretName),
-    "the storage credential",
-    "Fix the organization secret named by the storage connection, then create the database again",
-  );
   const password = yield* projectSecret(ports, project.id, passwordSecretOf(databaseId));
-  const cipher = yield* projectSecret(ports, project.id, BACKUP_CIPHER_SECRET);
+  // The backup secrets and repo exist only with a storage connection; a preview database without one has its password only.
+  const backup =
+    storage === undefined
+      ? undefined
+      : {
+          credential: yield* onHost(
+            () =>
+              readS3Credential(
+                store,
+                ports.keys,
+                project.orgId,
+                storage.connection.credentialSecretName,
+              ),
+            "the storage credential",
+            "Fix the organization secret named by the storage connection, then create the database again",
+          ),
+          cipher: yield* projectSecret(ports, project.id, BACKUP_CIPHER_SECRET),
+          repo: {
+            ...repoEndpointOf(storage.connection.endpoint),
+            bucket: storage.connection.bucket,
+            region: storage.connection.region,
+            path: `/${[storage.connection.prefix.replace(/^\/+|\/+$/g, ""), org.slug, project.slug, environment.name, databaseId].filter((part) => part !== "").join("/")}`,
+          },
+        };
   const deliveryKey = yield* ports.deliveryKeyOf(vmId);
   if (deliveryKey === null)
     return yield* Effect.fail(
@@ -231,16 +252,22 @@ export const provisionDatabase = Effect.fnUntraced(function* (
     () =>
       sealForVm(deliveryKey, [
         { name: "POSTGRES_PASSWORD", version: 1, value: password },
-        { name: "PGBACKREST_REPO1_S3_KEY", version: 1, value: credential.accessKeyId },
-        { name: "PGBACKREST_REPO1_S3_KEY_SECRET", version: 1, value: credential.secretAccessKey },
-        { name: "PGBACKREST_REPO1_CIPHER_PASS", version: 1, value: cipher },
+        ...(backup === undefined
+          ? []
+          : [
+              { name: "PGBACKREST_REPO1_S3_KEY", version: 1, value: backup.credential.accessKeyId },
+              {
+                name: "PGBACKREST_REPO1_S3_KEY_SECRET",
+                version: 1,
+                value: backup.credential.secretAccessKey,
+              },
+              { name: "PGBACKREST_REPO1_CIPHER_PASS", version: 1, value: backup.cipher },
+            ]),
       ]),
     "sealing the database's secrets for its VM",
     REFUSAL_FIX,
   );
 
-  const prefix = storage.connection.prefix.replace(/^\/+|\/+$/g, "");
-  const repoPath = `/${[prefix, org.slug, project.slug, environment.name, databaseId].filter((part) => part !== "").join("/")}`;
   const operation: DbCreateOperation = {
     op: "db.create",
     instance: databaseId,
@@ -249,12 +276,7 @@ export const provisionDatabase = Effect.fnUntraced(function* (
     ip,
     memoryMb: limits.value.memoryMb,
     pidsLimit: PIDS_LIMIT,
-    repo: {
-      ...repoEndpointOf(storage.connection.endpoint),
-      bucket: storage.connection.bucket,
-      region: storage.connection.region,
-      path: repoPath,
-    },
+    ...(backup === undefined ? {} : { repo: backup.repo }),
   };
 
   const send = yield* makeAgentTransport(vmId);

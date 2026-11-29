@@ -274,3 +274,28 @@ test.skipIf(!hasDb)("a service that consumes a ready database gets its DATABASE_
     await sql.close();
   }
 });
+
+test.skipIf(!hasDb)(
+  "a preview database with no storage runs without backups: password only, no repo",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update environment set kind = 'preview' where id = ${seeded.envId}`;
+      await sql`update managed_database set storage_connection_id = null where id = ${seeded.databaseId}`;
+      const operations = await provisionOnce(portsFor(seeded, sql), () => ({ ok: true }));
+      const create = operations.find((op) => op.op === "db.create");
+      if (create?.op !== "db.create") throw new Error("expected db.create");
+      expect(create.repo).toBeUndefined();
+      const deliver = operations.find((op) => op.op === "secrets.deliver");
+      if (deliver?.op !== "secrets.deliver") throw new Error("expected secrets.deliver");
+      expect(
+        (await openDelivery(seeded.vmPrivateKey, deliver.bundle)).map((item) => item.name),
+      ).toEqual(["POSTGRES_PASSWORD"]);
+      const [row] = await sql`select status from managed_database where id = ${seeded.databaseId}`;
+      expect(row?.status).toBe("ready");
+    } finally {
+      await sql.close();
+    }
+  },
+);

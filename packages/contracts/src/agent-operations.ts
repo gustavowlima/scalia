@@ -234,7 +234,8 @@ export const DbCreateOperation = Schema.Struct({
   ip: ProbeAddress,
   memoryMb: Schema.Int.check(Schema.isBetween({ minimum: 128, maximum: 1048576 })),
   pidsLimit: Schema.Int.check(Schema.isBetween({ minimum: 64, maximum: 65536 })),
-  repo: DbRepo,
+  // Absent for a preview database with no backups: no pgBackRest, no WAL archiving, and only POSTGRES_PASSWORD is delivered.
+  repo: Schema.optionalKey(DbRepo),
 });
 export type DbCreateOperation = typeof DbCreateOperation.Type;
 const DbBackupCheck = Schema.Struct({ op: Schema.Literal("db.backupCheck"), instance: InstanceId });
