@@ -184,7 +184,13 @@ test("secret.reveal is refused for a viewer", async () => {
 test("a procedure with no backing module dies with NotImplemented that names the gap", async () => {
   const { url, dispose } = await serve(await seededStore());
   try {
-    const exit = await callAs(url, "tok-owner", "org.get", { orgId: "org_acme" });
+    // member.set has no role-change rule in the spec yet, so it stays NotImplemented (org.get was the example before it was built).
+    const exit = await callAs(url, "tok-owner", "member.set", {
+      scopeType: "org",
+      scopeId: "org_acme",
+      userId: "usr_viewer",
+      role: "admin",
+    });
     expect(Exit.isFailure(exit)).toBe(true);
     // The wire carries the defect's class name and the fixed cause (rpc/defects.ts); the NotImplemented text stays in the server log.
     expect(JSON.stringify(exit)).toContain('"name":"NotImplemented"');

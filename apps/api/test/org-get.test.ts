@@ -14,7 +14,11 @@ test("a member reads the organization's name and slug", async () => {
   try {
     const exit = await callAs(url, "tok-viewer", "org.get", { orgId: "org_acme" });
     expect(failureTag(exit)).toBeUndefined();
-    expect(Exit.isSuccess(exit) ? exit.value : undefined).toEqual({ id: "org_acme", name: "Acme", slug: "acme" });
+    expect(Exit.isSuccess(exit) ? exit.value : undefined).toEqual({
+      id: "org_acme",
+      name: "Acme",
+      slug: "acme",
+    });
   } finally {
     await dispose();
   }
