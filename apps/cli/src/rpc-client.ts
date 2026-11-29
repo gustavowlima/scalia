@@ -489,7 +489,8 @@ export const panelClient: PanelClient = {
         client["operation.watch"]({ operationId }).pipe(
           Stream.runFoldEffect(
             () => "pending",
-            (_, event) => onPhase(event.phase, event.step).pipe(Effect.as(event.phase)),
+            (_, event) =>
+              onPhase(event.phase, event.step, event.error).pipe(Effect.as(event.phase)),
           ),
         ),
       { timeout: WATCH_TIMEOUT },

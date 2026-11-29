@@ -118,7 +118,7 @@ test("the apply brings wg0 up and routes every peer's allowed IPs through it", (
     "MTU = 1420",
     "",
     "[Peer]",
-    "PublicKey = " + "A".repeat(43) + "=",
+    `PublicKey = ${"A".repeat(43)}=`,
     "Endpoint = 192.168.139.203:51820",
     "AllowedIPs = 10.200.0.3/32, 10.96.4.0/22",
     "",

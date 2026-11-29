@@ -221,15 +221,23 @@ const noWaitFlag = Flag.Boolean("no-wait").pipe(
   Flag.withDescription("Return once the rollout starts, without following its phases"),
 );
 
-// Follows the rollout's phases until it ends, printing each change; answers with the last phase.
+type OperationError = { readonly cause: string; readonly fix: string };
+
+// Follows the rollout's phases until it ends, printing each change; answers with the last phase and the error the panel
+// recorded, if any.
 const follow = (json: boolean, operationId: string | undefined) =>
   Effect.gen(function* () {
     if (operationId === undefined) return undefined;
     const client = yield* PanelService;
-    return yield* client.followOperation({
+    let error: OperationError | undefined;
+    const phase = yield* client.followOperation({
       operationId,
-      onPhase: (phase, step) => (json ? Effect.void : Console.log(`  - ${phase} (${step})`)),
+      onPhase: (phase, step, recorded) => {
+        if (recorded !== undefined) error = recorded;
+        return json ? Effect.void : Console.log(`  - ${phase} (${step})`);
+      },
     });
+    return { phase, error };
   });
 
 const outcomeLines = (phase: string | undefined): ReadonlyArray<string> =>
@@ -239,14 +247,19 @@ const outcomeLines = (phase: string | undefined): ReadonlyArray<string> =>
       ? ["Done: the new release serves all traffic."]
       : [`Ended in ${phase}.`];
 
-// A rollout the panel rolled back is a failed command: the previous release keeps serving.
-const rolledBack = (service: string) =>
+// A rollout the panel rolled back is a failed command: the previous release keeps serving. The cause and fix are the ones
+// the panel recorded (bug deploy-failure-cause); a panel that recorded none gets the general advice.
+const rolledBack = (service: string, error: OperationError | undefined) =>
   Effect.fail(
     new PlatError({
       message: `the rollout of ${service} was rolled back`,
       cause:
-        "The new release did not pass its health check, so the previous release keeps serving.",
-      fix: `Read the replica logs with scalia logs --service ${service}, fix the release, then deploy again.`,
+        error === undefined
+          ? "The new release did not complete, so the previous release keeps serving."
+          : `${error.cause}. The previous release keeps serving.`,
+      fix:
+        error?.fix ??
+        `Read the replica logs with scalia logs --service ${service}, fix the release, then deploy again.`,
     }),
   );
 
@@ -268,12 +281,13 @@ export const deploy = Command.make(
         const deployment = yield* client.deploy({ service, image });
         if (!json)
           yield* Console.log(`Release ${deployment.release} of ${service} is rolling out.`);
-        const phase = noWait ? undefined : yield* follow(json, deployment.operationId);
+        const followed = noWait ? undefined : yield* follow(json, deployment.operationId);
+        const phase = followed?.phase;
         yield* emit(json, "deploy", { deployment, ...(phase === undefined ? {} : { phase }) }, [
           ...(phase === undefined ? phaseLines(deployment.phases) : []),
           ...outcomeLines(phase),
         ]);
-        if (phase === "rolled_back") return yield* rolledBack(service);
+        if (phase === "rolled_back") return yield* rolledBack(service, followed?.error);
       }),
     ),
 ).pipe(Command.withDescription("Deploy an image digest to a service."));
@@ -294,12 +308,13 @@ export const rollback = Command.make(
           yield* Console.log(
             `Rolling ${service} back to release ${release} (now release ${deployment.release}).`,
           );
-        const phase = noWait ? undefined : yield* follow(json, deployment.operationId);
+        const followed = noWait ? undefined : yield* follow(json, deployment.operationId);
+        const phase = followed?.phase;
         yield* emit(json, "rollback", { deployment, ...(phase === undefined ? {} : { phase }) }, [
           ...(phase === undefined ? phaseLines(deployment.phases) : []),
           ...outcomeLines(phase),
         ]);
-        if (phase === "rolled_back") return yield* rolledBack(service);
+        if (phase === "rolled_back") return yield* rolledBack(service, followed?.error);
       }),
     ),
 ).pipe(Command.withDescription("Roll a service back to an earlier release."));

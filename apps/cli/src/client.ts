@@ -182,10 +182,15 @@ export interface PanelClient {
   listReleases(input: { readonly service: string }): Call<ReadonlyArray<Release>>;
   // The services of <project>/<environment>, each with its live release.
   status(input: { readonly env: string }): Call<ReadonlyArray<ServiceStatus>>;
-  // Watches an operation until it ends, calling onPhase on each change; answers with the last phase.
+  // Watches an operation until it ends, calling onPhase on each change; answers with the last phase. error is the cause and
+  // fix the panel recorded when the operation did not complete; absent otherwise.
   followOperation(input: {
     readonly operationId: string;
-    readonly onPhase: (phase: string, step: string) => Effect.Effect<void>;
+    readonly onPhase: (
+      phase: string,
+      step: string,
+      error?: { readonly cause: string; readonly fix: string },
+    ) => Effect.Effect<void>;
   }): Call<string>;
   streamLogs(input: {
     readonly service: string;

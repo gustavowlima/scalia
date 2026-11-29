@@ -44,8 +44,14 @@ export const operationWatchProcedures = (
             const step = operation.completedSteps.at(-1) ?? "pending";
             const key = `${operation.phase}/${step}`;
             const changed = (yield* Ref.getAndSet(last, key)) !== key;
+            const event = {
+              operationId: operation.id,
+              phase: operation.phase,
+              step,
+              ...(operation.error === undefined ? {} : { error: operation.error }),
+            };
             return {
-              events: changed ? [{ operationId: operation.id, phase: operation.phase, step }] : [],
+              events: changed ? [event] : [],
               done: finished(operation.phase),
             };
           });

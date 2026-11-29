@@ -94,6 +94,27 @@ describe("deploy", () => {
   });
 });
 
+// Bug deploy-failure-cause: a rolled-back rollout always printed "did not pass its health check", whatever stopped it (on
+// OrbStack: an unsigned image at scaleNew). The cause and fix the panel recorded for the operation are printed.
+test("a rolled-back deploy prints the cause and fix the panel recorded", async () => {
+  const digest = `registry.example/app@sha256:${"a".repeat(64)}`;
+  const client = fakeClient({
+    deploy: ({ service }) =>
+      Effect.succeed({ service, release: 3, phases: [], operationId: "op-9" }),
+    followOperation: ({ onPhase }) =>
+      onPhase("rolled_back", "pending", {
+        cause: "Step scaleNew failed: no signature verifies against an organization key",
+        fix: "Sign the image with an organization key, then deploy again",
+      }).pipe(Effect.as("rolled_back")),
+  });
+  const result = await runPlat(["deploy", "--service", "api", "--image", digest], { client });
+  expect(result.failed).toBe(true);
+  const errors = result.errors.join("\n");
+  expect(errors).toContain("no signature verifies against an organization key");
+  expect(errors).toContain("Sign the image with an organization key");
+  expect(errors).not.toContain("health check");
+});
+
 describe("secret", () => {
   test("set refuses a value passed as an argument and never echoes it", async () => {
     const calls: Array<string> = [];

@@ -155,6 +155,9 @@ export const OperationEvent = Schema.Struct({
   operationId: Schema.String,
   phase: Schema.String,
   step: Schema.String,
+  // What stopped the operation, as the panel recorded it. Optional: only an operation that did not complete has one, and a
+  // client shows it instead of guessing the cause (bug deploy-failure-cause).
+  error: Schema.optional(Schema.Struct({ cause: Schema.String, fix: Schema.String })),
 });
 export const Release = Schema.Struct({
   id: Schema.String,

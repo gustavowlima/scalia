@@ -94,3 +94,22 @@ test("a caller without access to the operation's service is refused", async () =
   );
   expect(Exit.isFailure(exit)).toBe(true);
 });
+
+// Bug deploy-failure-cause: the events carried no cause, so a client could only guess why an operation rolled back. The
+// event of an operation that did not complete carries the cause and fix the engine recorded.
+test("the event of a rolled-back operation carries the cause and fix the panel recorded", async () => {
+  const store = await seed();
+  const error = { cause: "Step scaleNew failed: no signature verifies", fix: "Sign the image" };
+  await store.operations.put({
+    id: "op1",
+    kind: "deploy",
+    targetId: "svc_web",
+    phase: "rolled_back",
+    completedSteps: [],
+    error,
+  });
+  const events = await Effect.runPromise(Stream.runCollect(watch(store, "tok-owner")));
+  expect([...events]).toEqual([
+    { operationId: "op1", phase: "rolled_back", step: "pending", error },
+  ]);
+});
