@@ -1,6 +1,7 @@
 import { defineAuditAction } from "evlog";
 
 // Wire names are stored in the audit log: renaming one is a breaking change for every reader of the trail.
+export const memberSet = defineAuditAction("member.set");
 export const memberRemove = defineAuditAction("member.remove");
 export const apiTokenCreate = defineAuditAction("apiToken.create");
 export const apiTokenRevoke = defineAuditAction("apiToken.revoke");
@@ -20,6 +21,7 @@ export const serviceUpdate = defineAuditAction("service.update");
 export const vmRegistrationTokenCreate = defineAuditAction("vm.createRegistrationToken");
 
 export const panelAuditActions = {
+  memberSet,
   memberRemove,
   apiTokenCreate,
   apiTokenRevoke,

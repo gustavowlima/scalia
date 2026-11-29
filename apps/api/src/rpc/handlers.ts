@@ -73,7 +73,7 @@ import {
 import { apiTokenProcedures } from "@/rpc/api-token-procedures";
 import { guardDefects } from "@/rpc/defects";
 import { domainProcedures } from "@/rpc/domain-procedures";
-import { NotImplemented } from "@/rpc/errors";
+import { setMember } from "@/rpc/member-set";
 import { operationWatchProcedures } from "@/rpc/operation-watch";
 import {
   auditCreatedPlatform,
@@ -289,9 +289,6 @@ export const defaultPorts: Omit<Ports, "authenticator"> = {
   restore: noRestore,
   logs: noLogs,
 };
-
-const missing = (procedure: string, cause: string, fix: string) => () =>
-  Effect.die(new NotImplemented({ cause: `${procedure}: ${cause}`, fix }));
 
 const keyOrRefuse = (keys: SecretKeys, scope: Scope) =>
   Effect.gen(function* () {
@@ -586,11 +583,8 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const principal = yield* callerOf(authenticator, headers);
         return yield* updateServiceValues(store, principal, payload, toService);
       }),
-    "member.set": missing(
-      "member.set",
-      "the spec defines the last-owner rule for removal only (members/rules.ts), not for role changes",
-      "Define the role-change rule in the spec, then add it to members/rules.ts",
-    ),
+    "member.set": (payload, { headers }) =>
+      callerOf(authenticator, headers).pipe(Effect.flatMap((p) => setMember(store, p, payload))),
 
     "member.remove": (payload, { headers }) =>
       Effect.gen(function* () {

@@ -65,3 +65,25 @@ export const verifyApiTokenExpiry = (expiresAt: Date, now: Date, revoked = false
     };
   return { ok: true, value: null };
 };
+
+// The role-change rule (T052, FR-029), decided for member.set: the caller already manages the scope (owner or admin).
+//   - Only an owner gives the owner role, or changes the role of someone who is an owner: an admin cannot make an owner, nor
+//     demote one.
+//   - The organization keeps an owner: the last owner cannot be demoted (the same rule as removal, canRemoveMember).
+export const canSetRole = (input: {
+  readonly callerIsOwner: boolean;
+  readonly owners: ReadonlyArray<string>;
+  readonly target: string;
+  readonly currentRole: string | undefined;
+  readonly nextRole: string;
+}): Result<null> => {
+  const { callerIsOwner, owners, target, currentRole, nextRole } = input;
+  if ((nextRole === "owner" || currentRole === "owner") && !callerIsOwner)
+    return {
+      ok: false,
+      cause: "only an owner can give the owner role or change an owner's role",
+      fix: "Ask an owner of the organization to make this change",
+    };
+  if (currentRole === "owner" && nextRole !== "owner") return canRemoveMember(owners, target);
+  return { ok: true, value: null };
+};

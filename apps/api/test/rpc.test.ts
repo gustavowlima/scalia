@@ -181,19 +181,74 @@ test("secret.reveal is refused for a viewer", async () => {
   }
 });
 
-test("a procedure with no backing module dies with NotImplemented that names the gap", async () => {
-  const { url, dispose } = await serve(await seededStore());
+// T052, FR-029: member.set adds a person or changes a role. member.set was the NotImplemented example of this file until the
+// role rule was decided (members/rules.ts canSetRole); the defect sanitizing it showed is covered by rpc-defects.test.ts.
+const withPeople = (store: Store): Store => ({
+  ...store,
+  people: {
+    byEmail: async () => undefined,
+    byId: async (id) =>
+      id === "usr_unknown" ? undefined : { id, name: id, email: `${id}@example.com` },
+  },
+});
+
+test("an owner adds a person to the organization with a role", async () => {
+  const store = withPeople(await seededStore());
+  const { url, dispose } = await serve(store);
   try {
-    // member.set has no role-change rule in the spec yet, so it stays NotImplemented (org.get was the example before it was built).
     const exit = await callAs(url, "tok-owner", "member.set", {
       scopeType: "org",
       scopeId: "org_acme",
-      userId: "usr_viewer",
-      role: "admin",
+      userId: "usr_new",
+      role: "deployer",
+      idempotencyKey: "k-member-1",
     });
-    expect(Exit.isFailure(exit)).toBe(true);
-    // The wire carries the defect's class name and the fixed cause (rpc/defects.ts); the NotImplemented text stays in the server log.
-    expect(JSON.stringify(exit)).toContain('"name":"NotImplemented"');
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(
+      (await store.members.find({ scopeType: "org", scopeId: "org_acme" }, "usr_new"))?.role,
+    ).toBe("deployer");
+  } finally {
+    await dispose();
+  }
+});
+
+test("the last owner cannot be demoted, and a person without an account cannot be added", async () => {
+  const store = withPeople(await seededStore());
+  const { url, dispose } = await serve(store);
+  try {
+    const demote = await callAs(url, "tok-owner", "member.set", {
+      scopeType: "org",
+      scopeId: "org_acme",
+      userId: "usr_owner",
+      role: "admin",
+      idempotencyKey: "k-member-2",
+    });
+    expect(failureTag(demote)).toBe("LastOwner");
+    const unknown = await callAs(url, "tok-owner", "member.set", {
+      scopeType: "org",
+      scopeId: "org_acme",
+      userId: "usr_unknown",
+      role: "viewer",
+      idempotencyKey: "k-member-3",
+    });
+    expect(failureTag(unknown)).toBe("NotFound");
+  } finally {
+    await dispose();
+  }
+});
+
+test("a project admin cannot set organization roles", async () => {
+  const store = withPeople(await seededStore());
+  const { url, dispose } = await serve(store);
+  try {
+    const exit = await callAs(url, "tok-admin", "member.set", {
+      scopeType: "org",
+      scopeId: "org_acme",
+      userId: "usr_new",
+      role: "owner",
+      idempotencyKey: "k-member-4",
+    });
+    expect(failureTag(exit)).toBe("Forbidden");
   } finally {
     await dispose();
   }

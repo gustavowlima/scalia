@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   canRemoveMember,
+  canSetRole,
   createApiTokenExpiry,
   hashApiToken,
   verifyApiTokenExpiry,
@@ -37,4 +38,54 @@ test("expired and revoked tokens are refused", () => {
   expect(verifyApiTokenExpiry(expiresAt, new Date("2026-01-31T00:00:00Z")).ok).toBe(true);
   expect(verifyApiTokenExpiry(expiresAt, expiresAt).ok).toBe(false);
   expect(verifyApiTokenExpiry(expiresAt, new Date("2026-01-31T00:00:00Z"), true).ok).toBe(false);
+});
+
+// T052: the role-change rule member.set applies.
+test("only an owner makes or changes an owner, and the last owner keeps the role", () => {
+  const owners = ["ana"];
+  expect(
+    canSetRole({
+      callerIsOwner: false,
+      owners,
+      target: "bia",
+      currentRole: "viewer",
+      nextRole: "owner",
+    }).ok,
+  ).toBe(false);
+  expect(
+    canSetRole({
+      callerIsOwner: false,
+      owners,
+      target: "ana",
+      currentRole: "owner",
+      nextRole: "admin",
+    }).ok,
+  ).toBe(false);
+  expect(
+    canSetRole({
+      callerIsOwner: true,
+      owners,
+      target: "ana",
+      currentRole: "owner",
+      nextRole: "admin",
+    }).ok,
+  ).toBe(false);
+  expect(
+    canSetRole({
+      callerIsOwner: true,
+      owners: ["ana", "bia"],
+      target: "ana",
+      currentRole: "owner",
+      nextRole: "admin",
+    }).ok,
+  ).toBe(true);
+  expect(
+    canSetRole({
+      callerIsOwner: false,
+      owners,
+      target: "bia",
+      currentRole: undefined,
+      nextRole: "deployer",
+    }).ok,
+  ).toBe(true);
 });
