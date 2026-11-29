@@ -5,6 +5,7 @@ import { RpcTest } from "effect/rpc";
 import { AgentHub } from "@/agent/hub";
 import { agentHandlers, CertificateIssuer } from "@/agent/rpc";
 import { MetricsStore, MetricsUnavailable } from "@/observability/metrics-store";
+import { UNEXPECTED_CAUSE } from "@/rpc/defects";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
 
 // T079, the panel's side of agent.metrics: a VM writes the series of its own replicas only.
@@ -79,4 +80,17 @@ test("a store that does not answer loses the batch, but the agent's call succeed
   );
   expect(exit._tag).toBe("Success");
   expect(written.length).toBe(1);
+});
+
+// Bug agent-rpc-raw-defect: a defect in an agent procedure (a driver or database error) reached the VM with its raw message.
+// It now goes through guardDefects, like the panel's procedures: the VM gets the fixed text, and the raw defect is logged.
+test("a defect in an agent procedure reaches the VM as the fixed text, without its raw message", async () => {
+  const { exit } = await asVm(
+    [sample(MINE)],
+    Effect.die(new Error("SELECT * FROM vm at db.internal:5432")),
+  );
+  expect(exit._tag).toBe("Failure");
+  const text = JSON.stringify(exit);
+  expect(text).not.toContain("db.internal");
+  expect(text).toContain(UNEXPECTED_CAUSE);
 });

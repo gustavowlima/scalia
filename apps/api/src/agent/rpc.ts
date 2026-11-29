@@ -14,6 +14,7 @@ import { contactWhileOpen } from "@/agent/contact";
 import { AgentHub, type CursorBehind, type VmRevoked } from "@/agent/hub";
 import { linesToStore } from "@/agent/logs-batch";
 import { MetricsStore } from "@/observability/metrics-store";
+import { guardDefects } from "@/rpc/defects";
 import { PanelStore, type Store } from "@/rpc/store";
 
 export class CertificateIssuer extends Context.Service<
@@ -62,7 +63,7 @@ const agentMetricsHandlers = (vmId: string) =>
     Effect.gen(function* () {
       const store = yield* PanelStore;
       const metrics = yield* MetricsStore;
-      return {
+      return guardDefects({
         "agent.metrics": ({ samples }) =>
           Effect.gen(function* () {
             const onVm = new Set(
@@ -86,7 +87,7 @@ const agentMetricsHandlers = (vmId: string) =>
                 ),
               );
           }),
-      };
+      });
     }),
   );
 
@@ -97,7 +98,7 @@ const agentLogsHandlers = (vmId: string) =>
       const hub = yield* AgentHub;
       const store = yield* PanelStore;
       const taken = yield* Ref.make(new Map<string, number>());
-      return {
+      return guardDefects({
         "agent.logs": ({ replicaId, fromSeq, lines, dropped, missed }) =>
           Effect.gen(function* () {
             if (!(yield* Effect.promise(() => replicaOnVm(store, replicaId, vmId))))
@@ -116,7 +117,7 @@ const agentLogsHandlers = (vmId: string) =>
             );
             if (fresh.length > 0) yield* hub.pushLogs(replicaId, fresh);
           }),
-      };
+      });
     }),
   );
 
@@ -126,7 +127,7 @@ const agentRpcHandlers = (vmId: string) =>
       const hub = yield* AgentHub;
       const issuer = yield* CertificateIssuer;
       const store = yield* PanelStore;
-      return {
+      return guardDefects({
         // The open stream is the heartbeat: the VM is recorded while it runs (agent/contact.ts).
         "agent.sync": ({ fromSeq }) =>
           Stream.merge(
@@ -145,6 +146,6 @@ const agentRpcHandlers = (vmId: string) =>
             )
             .pipe(Effect.asVoid),
         "agent.renew": ({ csrPublicKeyPem }) => issuer.renew(vmId, csrPublicKeyPem),
-      };
+      });
     }),
   );
