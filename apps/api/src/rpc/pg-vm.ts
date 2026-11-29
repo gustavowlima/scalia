@@ -1,10 +1,10 @@
 // The VM row of the Postgres store and its record (split out of pg-store.ts, which is over the file-size limit). A put writes only
 // the facts the record carries: a field it leaves out keeps the stored value.
-import { eq, isNotNull } from "drizzle-orm";
-import type { Effect } from "effect";
+import { eq, isNotNull, sql } from "drizzle-orm";
+import { Effect } from "effect";
 import type { makePanelDrizzle } from "@/db/client";
 import * as schema from "@/db/schema";
-import type { Store, VmRecord } from "@/rpc/store";
+import type { AllocationPick, Store, VmRecord } from "@/rpc/store";
 
 type VmRow = typeof schema.vm.$inferSelect;
 type Db = Effect.Success<typeof makePanelDrizzle>;
@@ -90,6 +90,32 @@ export const vmsOf = (run: Run): Store["vms"] => ({
     return row === undefined ? undefined : toVm(row);
   },
   list: async () => (await run((db) => db.select().from(schema.vm))).map(toVm),
+  // One transaction under an advisory lock (bug vm-address-race): two panels on this database allocate one at a time, so no two
+  // VMs get the same block or address. The lock is released with the transaction.
+  allocate: (vm, pick) =>
+    run((db) =>
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx.execute(sql`select pg_advisory_xact_lock(hashtext('scalia.vm-allocate'))`);
+          const held = yield* tx
+            .select({ replicaBlock: schema.vm.replicaBlock, wgIp: schema.vm.wgIp })
+            .from(schema.vm);
+          const chosen: AllocationPick = pick({
+            blocks: held.flatMap((row) =>
+              row.replicaBlock === null ? [] : [Number(row.replicaBlock)],
+            ),
+            addresses: held.flatMap((row) => (row.wgIp === null ? [] : [row.wgIp])),
+          });
+          if (!chosen.ok) return chosen;
+          const fields = vmFields({ ...vm, replicaBlock: chosen.replicaBlock, wgIp: chosen.wgIp });
+          yield* tx
+            .insert(schema.vm)
+            .values({ id: vm.id, ...fields })
+            .onConflictDoUpdate({ target: schema.vm.id, set: fields });
+          return chosen;
+        }),
+      ),
+    ),
   // One UPDATE of last_seen_at: the contact never writes the state (bug contact-overwrites-ready).
   touch: async (vmId, at) => {
     await run((db) =>

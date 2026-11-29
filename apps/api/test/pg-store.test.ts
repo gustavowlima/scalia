@@ -255,6 +255,29 @@ describe.skipIf(!hasDb)("postgres store", () => {
     await store.vms.touch(Bun.randomUUIDv7(), "2026-11-29T12:00:00.000Z");
   });
 
+  // Bug vm-address-race: two allocations at once read the held blocks and addresses one after the other (advisory lock), so
+  // the "next free" pick of each sees the other's insert.
+  test("two allocations at once get different blocks and addresses", async () => {
+    const { orgId } = await seedProject();
+    const next = (held: ReadonlyArray<number>) => Math.max(1_000_000, ...held) + 1;
+    const allocate = (name: string) =>
+      store.vms.allocate(
+        { id: Bun.randomUUIDv7(), orgId, name, roles: ["worker"], state: "registering" },
+        (held) => {
+          const block = next(held.blocks);
+          return {
+            ok: true,
+            replicaBlock: String(block),
+            wgIp: `10.250.${Math.floor(block / 250) % 250}.${block % 250}`,
+          };
+        },
+      );
+    const [a, b] = await Promise.all([allocate("a"), allocate("b")]);
+    if (!a.ok || !b.ok) throw new Error("allocation refused");
+    expect(a.replicaBlock).not.toBe(b.replicaBlock);
+    expect(a.wgIp).not.toBe(b.wgIp);
+  });
+
   test("a replica is written and read back by its VM", async () => {
     const { orgId } = await seedProject();
     const vmId = Bun.randomUUIDv7();

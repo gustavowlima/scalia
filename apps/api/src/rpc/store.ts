@@ -168,6 +168,15 @@ export type RestoreRecord = {
 // The audit trail rows as the contract reads them (AuditEvent). The hash-chain records are kept whole in auditChain.
 export type AuditRecord = typeof AuditEvent.Type;
 
+// What VMs already hold, for an allocation: the replica blocks (as indexes) and the WireGuard addresses.
+export type VmHeld = {
+  readonly blocks: ReadonlyArray<number>;
+  readonly addresses: ReadonlyArray<string>;
+};
+export type AllocationPick =
+  | { readonly ok: true; readonly replicaBlock: string; readonly wgIp: string }
+  | { readonly ok: false; readonly cause: string; readonly fix: string };
+
 export type Store = {
   readonly members: {
     readonly put: (member: MemberRecord) => Promise<void>;
@@ -252,6 +261,12 @@ export type Store = {
     readonly put: (vm: VmRecord) => Promise<void>;
     readonly get: (vmId: string) => Promise<VmRecord | undefined>;
     readonly list: () => Promise<ReadonlyArray<VmRecord>>;
+    // Inserts a new VM with a replica block and a WireGuard address that no VM holds, as one step: the held ones are read, `pick`
+    // chooses, and the VM is written, with no other allocation in between (bug vm-address-race). A refused pick inserts nothing.
+    readonly allocate: (
+      vm: Omit<VmRecord, "replicaBlock" | "wgIp">,
+      pick: (held: VmHeld) => AllocationPick,
+    ) => Promise<AllocationPick>;
     // Records the agent's contact: writes lastSeenAt only, so a state written meanwhile is kept (bug contact-overwrites-ready).
     // An unknown VM is left alone.
     readonly touch: (vmId: string, at: string) => Promise<void>;
@@ -444,6 +459,19 @@ export const createInMemoryStore = (): Store => {
       },
       get: async (vmId) => vms.get(vmId),
       list: async () => [...vms.values()],
+      // No await between the read and the write: in this process nothing can run in between.
+      allocate: async (vm, pick) => {
+        const all = [...vms.values()];
+        const chosen = pick({
+          blocks: all.flatMap((held) =>
+            held.replicaBlock === undefined ? [] : [Number(held.replicaBlock)],
+          ),
+          addresses: all.flatMap((held) => (held.wgIp === undefined ? [] : [held.wgIp])),
+        });
+        if (chosen.ok)
+          vms.set(vm.id, { ...vm, replicaBlock: chosen.replicaBlock, wgIp: chosen.wgIp });
+        return chosen;
+      },
       touch: async (vmId, at) => {
         const vm = vms.get(vmId);
         if (vm !== undefined) vms.set(vmId, { ...vm, lastSeenAt: at });

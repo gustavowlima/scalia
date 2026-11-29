@@ -405,3 +405,43 @@ test("a bound token for a VM of another organization, a decommissioned VM or no 
     });
   }
 });
+
+// Bug vm-address-race: the held blocks and addresses were read, a free one picked, and the VM inserted in separate steps, so two
+// registrations in the same instant got the same ones. The pick and the insert are one step of the store now.
+test("two registrations at the same instant get different addresses and blocks", async () => {
+  const store = createInMemoryStore();
+  const [first, second] = [await seedToken(store), await seedToken(store)];
+  // Both registrations read the held blocks before either inserts: the read waits until the second one arrives (or 2 s).
+  let arrived = 0;
+  let release = () => {};
+  const bothRead = new Promise<void>((resolve) => {
+    release = resolve;
+    setTimeout(resolve, 2000);
+  });
+  const racing = {
+    ...store,
+    vms: {
+      ...store.vms,
+      replicaBlocks: async () => {
+        const held = await store.vms.replicaBlocks();
+        arrived += 1;
+        if (arrived >= 2) release();
+        await bothRead;
+        return held;
+      },
+    },
+  };
+  await withPanel(racing as typeof store, async (base) => {
+    const replies = await Promise.all([
+      post(base, await registrationBody(first)),
+      post(base, await registrationBody(second)),
+    ]);
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200]);
+    const ids = await Promise.all(
+      replies.map(async (reply) => ((await reply.json()) as { vmId: string }).vmId),
+    );
+    const vms = await Promise.all(ids.map((id) => store.vms.get(id)));
+    expect(vms[0]?.wgIp).not.toBe(vms[1]?.wgIp);
+    expect(vms[0]?.replicaBlock).not.toBe(vms[1]?.replicaBlock);
+  });
+});

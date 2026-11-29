@@ -129,39 +129,39 @@ const register = (
       return yield* reply();
     }
 
-    // The VM's /22 block is its own: the next free index, so two VMs never share an address block (spec 004).
-    const blocks = yield* Effect.promise(() => store.vms.replicaBlocks());
-    const block = firstFreeIndex(blocks, VM_BLOCKS);
-    if (block === undefined)
-      return refused(
-        409,
-        `all ${VM_BLOCKS} replica blocks are taken`,
-        "Remove a VM that is no longer used, then register this one again",
-      );
-    // The VM's WireGuard address is its own too: the first free one of 10.200.0.0/16 (spec vm-firewall-ruleset, FR-008).
-    const heldAddresses = yield* Effect.promise(() => store.vms.list()).pipe(
-      Effect.map((vms) => vms.flatMap((vm) => (vm.wgIp === undefined ? [] : [vm.wgIp]))),
+    // The VM's /22 block and its WireGuard address are its own (spec 004; spec vm-firewall-ruleset, FR-008): the first free ones,
+    // picked and inserted as one step of the store, so two registrations at once never get the same (bug vm-address-race).
+    const allocated = yield* Effect.promise(() =>
+      store.vms.allocate(
+        {
+          id: vmId,
+          orgId: matched.orgId,
+          name: `vm-${vmId.slice(0, 8)}`,
+          roles: [...matched.roles],
+          state: "registering",
+          // The host facts the VM sent (T073): the scheduler can place on it before its first boot report arrives.
+          capabilities: body.hardware,
+          os: body.os,
+          // spec wireguard-mesh (FR-001): the key the VM made, and the address it registered from (the TLS terminator's
+          // X-Forwarded-For) on the mesh port. ponytail: a VM behind NAT needs an endpoint it declares itself.
+          wgPublicKey: body.wireguardPublicKey,
+          ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
+        },
+        (held) => {
+          const block = firstFreeIndex(held.blocks, VM_BLOCKS);
+          if (block === undefined)
+            return {
+              ok: false,
+              cause: `all ${VM_BLOCKS} replica blocks are taken`,
+              fix: "Remove a VM that is no longer used, then register this one again",
+            };
+          const wgAddress = nextVmWgIp(held.addresses);
+          if (!wgAddress.ok) return { ok: false, cause: wgAddress.cause, fix: wgAddress.fix };
+          return { ok: true, replicaBlock: String(block), wgIp: wgAddress.value };
+        },
+      ),
     );
-    const wgAddress = nextVmWgIp(heldAddresses);
-    if (!wgAddress.ok) return refused(409, wgAddress.cause, wgAddress.fix);
-    yield* Effect.promise(() =>
-      store.vms.put({
-        id: vmId,
-        orgId: matched.orgId,
-        name: `vm-${vmId.slice(0, 8)}`,
-        roles: [...matched.roles],
-        state: "registering",
-        replicaBlock: String(block),
-        wgIp: wgAddress.value,
-        // The host facts the VM sent (T073): the scheduler can place on it before its first boot report arrives.
-        capabilities: body.hardware,
-        os: body.os,
-        // spec wireguard-mesh (FR-001): the key the VM made, and the address it registered from (the TLS terminator's
-        // X-Forwarded-For) on the mesh port. ponytail: a VM behind NAT needs an endpoint it declares itself.
-        wgPublicKey: body.wireguardPublicKey,
-        ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
-      }),
-    );
+    if (!allocated.ok) return refused(409, allocated.cause, allocated.fix);
     // Second write, after the row exists. ponytail: one write with the insert once VmRecord carries
     // the key (rpc/store.ts is outside this change); until then a failure here leaves the row without a key.
     yield* deliveryKeys.record(vmId, body.deliveryPublicKey);
