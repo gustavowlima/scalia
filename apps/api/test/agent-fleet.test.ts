@@ -119,7 +119,7 @@ test("the fleet reads VMs and replicas from the store, writes states, and refuse
         .pipe(Effect.flip);
       expect(move.fix.length).toBeGreaterThan(0);
     }).pipe(
-      Effect.provide(storeVmFleet),
+      Effect.provide(storeVmFleet()),
       Effect.provide(
         Layer.mergeAll(Layer.succeed(PanelStore, store), AgentHub.layer, unsupportedVmOperations),
       ),

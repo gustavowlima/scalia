@@ -12,10 +12,13 @@ export type FleetPorts = {
   readonly store: Store;
   readonly revoke: VmFleetShape["revokeCertificate"];
   readonly send: VmOperationSenderShape["send"];
+  // The full move of a replica (deploy/replica-move.ts: unit, address, firewall, secrets and health on the target, then the
+  // source stop). Absent: the in-memory panel's move, which only starts the copy and stops the source.
+  readonly move?: VmFleetShape["moveReplica"] | undefined;
 };
 
 // The fleet over the given store and agent ports. Plain data: the RPC handlers build it without a layer.
-export const storeFleet = ({ store, revoke, send }: FleetPorts): VmFleetShape => {
+export const storeFleet = ({ store, revoke, send, move }: FleetPorts): VmFleetShape => {
   // One agent refusal becomes the step's failure. The VM's state is not changed by a failed step.
   const sendOrFail = (vmId: string, operation: VmOperation, prefix: string) =>
     Effect.gen(function* () {
@@ -37,24 +40,27 @@ export const storeFleet = ({ store, revoke, send }: FleetPorts): VmFleetShape =>
         if (vm !== undefined) await store.vms.put({ ...vm, state });
       }),
     // Make-before-break: the copy starts on the target first; the source copy stops only after that answer is ok.
-    moveReplica: (move) =>
-      Effect.gen(function* () {
-        yield* sendOrFail(
-          move.toVmId,
-          {
-            op: "replica.start",
-            replicaId: move.replicaId,
-            imageDigest: move.imageDigest,
-            desiredVersion: move.desiredVersion,
-          },
-          "the replica copy did not start on the target VM: ",
-        );
-        yield* sendOrFail(
-          move.fromVmId,
-          { op: "replica.stop", replicaId: move.replicaId },
-          `the copy runs on ${move.toVmId} but the source copy was not stopped: `,
-        );
-      }),
+    moveReplica: (replicaMove) =>
+      move !== undefined
+        ? move(replicaMove)
+        : Effect.gen(function* () {
+            const move = replicaMove;
+            yield* sendOrFail(
+              move.toVmId,
+              {
+                op: "replica.start",
+                replicaId: move.replicaId,
+                imageDigest: move.imageDigest,
+                desiredVersion: move.desiredVersion,
+              },
+              "the replica copy did not start on the target VM: ",
+            );
+            yield* sendOrFail(
+              move.fromVmId,
+              { op: "replica.stop", replicaId: move.replicaId },
+              `the copy runs on ${move.toVmId} but the source copy was not stopped: `,
+            );
+          }),
     revokeCertificate: revoke,
     wipeDisk: (vmId) =>
       sendOrFail(
@@ -67,16 +73,18 @@ export const storeFleet = ({ store, revoke, send }: FleetPorts): VmFleetShape =>
 
 // Production: the hub revokes the certificate (the VM's stream ends and its renewals are refused). Held in memory: a
 // restart keeps the VM's state, and the certificate lasts 24 hours at most.
-export const storeVmFleet = Layer.effect(
-  VmFleet,
-  Effect.gen(function* () {
-    const store = yield* PanelStore;
-    const hub = yield* AgentHub;
-    const sender = yield* VmOperationSender;
-    return storeFleet({
-      store,
-      revoke: (vmId) => hub.revoke(vmId),
-      send: sender.send,
-    });
-  }),
-);
+export const storeVmFleet = (move?: VmFleetShape["moveReplica"]) =>
+  Layer.effect(
+    VmFleet,
+    Effect.gen(function* () {
+      const store = yield* PanelStore;
+      const hub = yield* AgentHub;
+      const sender = yield* VmOperationSender;
+      return storeFleet({
+        store,
+        revoke: (vmId) => hub.revoke(vmId),
+        send: sender.send,
+        move,
+      });
+    }),
+  );

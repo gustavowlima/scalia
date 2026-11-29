@@ -44,6 +44,7 @@ import {
 } from "@/rpc/ports";
 import type { AuditRecord, Store } from "@/rpc/store";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
+import type { VmFleetShape } from "@/vms/actions";
 import { agentVmOperations } from "@/vms/operations";
 
 // Default deny: every /rpc request must carry a credential the authenticator accepts before any procedure runs. A browser
@@ -104,6 +105,8 @@ export type ServerOptions = {
   readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
   // The metrics store (VictoriaMetrics, ADR-034). Absent: pushed samples are dropped and metrics.query is refused with the fix.
   readonly metrics?: MetricsStoreShape | undefined;
+  // The full replica move of a drain (deploy/replica-move.ts). Absent: the in-memory move (start on target, stop source).
+  readonly replicaMove?: VmFleetShape["moveReplica"] | undefined;
   // The data key of each secret scope (crypto/scope-keys.ts) and the S3 probe that reads its credential from a secret
   // (storage/secret-probe.ts). Absent: secrets and storage tests are refused with the fix (no data key).
   readonly keys?: SecretKeys | undefined;
@@ -184,7 +187,7 @@ const panelServices = (options: ServerOptions) => {
     Layer.succeed(DeployDriverPort, options.driver ?? unavailableDeployDriver),
     options.domains ?? PanelStoreDomainStoreLive(store),
     DnsTxtResolverLive,
-    storeVmFleet.pipe(
+    storeVmFleet(options.replicaMove).pipe(
       Layer.provide(Layer.mergeAll(Layer.succeed(PanelStore, store), agentVmOperations)),
     ),
   );

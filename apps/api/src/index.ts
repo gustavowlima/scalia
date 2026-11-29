@@ -33,6 +33,7 @@ import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
 import { vm } from "@/db/schema";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
+import { moveReplicaProgram } from "@/deploy/replica-move";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
 import { replicaSecretsWith } from "@/deploy/replica-secrets";
 import { platformFromRecords, ReplicaUnits, replicaDriverWith } from "@/deploy/replica-start";
@@ -59,6 +60,7 @@ import { createPostgresStore } from "@/rpc/pg-store";
 import { PanelStore } from "@/rpc/store";
 import { auditSinkFor, makeServerLayer } from "@/server";
 import { secretStorageProbe } from "@/storage/secret-probe";
+import { VmHostFailed } from "@/vms/actions";
 
 export type Refusal = { readonly cause: string; readonly fix: string };
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -305,6 +307,12 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
         issue: issueFirstCertificate,
         metrics,
         keys: secretKeys,
+        // A drain moves each replica the way a deploy creates it, then stops the source copy (T074).
+        replicaMove: (move) =>
+          moveReplicaProgram(move.replicaId, move.toVmId).pipe(
+            Effect.provideContext(replicaContext),
+            Effect.mapError((error) => new VmHostFailed({ cause: error.cause, fix: error.fix })),
+          ),
         storage: secretStorageProbe(store, secretKeys),
         store,
         auth,

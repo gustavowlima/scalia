@@ -8,6 +8,7 @@ import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { plan } from "@/deploy/plan";
+import { moveReplicaProgram } from "@/deploy/replica-move";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
 import { noReplicaSecrets, ReplicaSecrets } from "@/deploy/replica-secrets";
 import {
@@ -135,7 +136,12 @@ const driverFor = async (
   );
   const runtime = ManagedRuntime.make(context);
   const services = await runtime.runPromise(Effect.context<ReplicaServices>());
-  return { published: hub.published, driver: replicaDriverWith(services) satisfies ReplicaDriver };
+  return {
+    published: hub.published,
+    targets: hub.targets,
+    services,
+    driver: replicaDriverWith(services) satisfies ReplicaDriver,
+  };
 };
 
 const sentOperations = (published: ReadonlyArray<unknown>): ReadonlyArray<AgentOperation> =>
@@ -502,6 +508,58 @@ test.skipIf(!hasDb)(
       expect(unit?.op === "quadlet.apply" ? unit.contents : "").toContain(
         `Volume=/run/scalia/secrets/${replicaId}:/run/secrets:ro`,
       );
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
+// T074 (audit, 2026-11-29): a drain sent only replica.start to the target, which had no unit, address, bridge or firewall.
+// The move now makes the copy the way a deploy does, probes it, and only then stops the source copy.
+test.skipIf(!hasDb)(
+  "a moved replica is created on the target with its own address and probed, then the source copy stops",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update service set exposed = false where id = ${seeded.serviceId}`;
+      const [target] =
+        await sql`insert into vm (id, org_id, name, roles, state, capabilities, replica_block)
+        values (gen_random_uuid(), ${seeded.orgId}, ${`target-${crypto.randomUUID().slice(0, 8)}`}, '["worker"]'::jsonb,
+          'ready', '{"kvm":false,"vtpm":false,"cpus":2,"memoryMb":4096,"diskMb":10240}'::jsonb, '5') returning id`;
+      const { published, targets, services, driver } = await driverFor(() => ({ ok: true }));
+      const replicaId = replicaIdOf(seeded.releaseId);
+      expect(
+        await driver.scaleNew(
+          seeded.serviceId,
+          DIGEST,
+          plan([], [{ releaseNumber: 1, replicaId }]),
+        ),
+      ).toEqual({
+        ok: true,
+      });
+      const before = published.length;
+      const exit = await Effect.runPromise(
+        moveReplicaProgram(replicaId, target.id).pipe(Effect.provideContext(services), Effect.exit),
+      );
+      expect(exit._tag).toBe("Success");
+      const sent = sentOperations(published.slice(before)).map((op, index) => [
+        targets[before + index],
+        op.op,
+      ]);
+      expect(sent).toEqual([
+        [target.id, "bridge.apply"],
+        [target.id, "nftables.apply"],
+        [target.id, "image.pull"],
+        [target.id, "quadlet.apply"],
+        [target.id, "replica.start"],
+        [target.id, "replica.health"],
+        [seeded.vmId, "replica.stop"],
+        [seeded.vmId, "nftables.apply"],
+      ]);
+      const row = await rowOf(sql, replicaId);
+      expect(row?.vm_id).toBe(target.id);
+      expect(row?.ip).not.toBe(FIRST_ADDRESS);
     } finally {
       await sql.close();
     }

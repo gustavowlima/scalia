@@ -239,7 +239,7 @@ export const sizingOf = (service: ServiceRecord): Result<Sizing> => {
   return { ok: true, value: sized.value };
 };
 
-type CreateInput = {
+export type CreateInput = {
   readonly service: ServiceRecord;
   readonly sizing: Sizing;
   readonly orgId: string;
@@ -345,7 +345,7 @@ const allocateAddress = Effect.fnUntraced(function* (input: CreateInput, placed:
 });
 
 // One planned create. A running replica is done; a placed one resumes on its VM; a new one is placed first.
-const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
+export const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
   const rows = yield* ReplicaRows;
   const existing = yield* rows.find(input.replicaId);
   if (existing?.status === "running") return;
@@ -527,33 +527,40 @@ const awaitHealthProgram = Effect.fnUntraced(function* (serviceId: string) {
         "Set the service's port and health check, then deploy again",
       ),
     );
-  const check = service.healthCheck;
-  for (const replica of yield* deployingReplicas(serviceId)) {
-    if (replica.ip === null)
-      return yield* Effect.fail(
-        refuse(`replica ${replica.id} has no address, so it cannot be probed`, REFUSAL_FIX),
-      );
-    const send = yield* makeAgentTransport(replica.vmId);
-    const probe = {
-      op: "replica.health" as const,
-      replicaId: replica.id,
-      address: replica.ip,
-      port: service.port,
-      path: check.path,
-    };
-    let answer = yield* send(probe);
-    for (let attempt = 1; !answer.ok && attempt < check.threshold; attempt++) {
-      yield* Effect.sleep(Duration.seconds(check.intervalSeconds));
-      answer = yield* send(probe);
-    }
-    if (!answer.ok)
-      return yield* Effect.fail(
-        refuse(
-          `replica ${replica.id} did not answer its health check ${check.path} on port ${service.port}: ${answer.cause}`,
-          "Check that the service serves its health path, then deploy again; the deploy rolls back",
-        ),
-      );
+  for (const replica of yield* deployingReplicas(serviceId))
+    yield* probeReplica(service.port, service.healthCheck, replica);
+});
+
+// One replica answers its health path within the threshold (threshold attempts, intervalSeconds apart), or the cause names it.
+export const probeReplica = Effect.fnUntraced(function* (
+  port: number,
+  check: NonNullable<ServiceRecord["healthCheck"]>,
+  replica: { readonly id: string; readonly vmId: string; readonly ip: string | null },
+) {
+  if (replica.ip === null)
+    return yield* Effect.fail(
+      refuse(`replica ${replica.id} has no address, so it cannot be probed`, REFUSAL_FIX),
+    );
+  const send = yield* makeAgentTransport(replica.vmId);
+  const probe = {
+    op: "replica.health" as const,
+    replicaId: replica.id,
+    address: replica.ip,
+    port,
+    path: check.path,
+  };
+  let answer = yield* send(probe);
+  for (let attempt = 1; !answer.ok && attempt < check.threshold; attempt++) {
+    yield* Effect.sleep(Duration.seconds(check.intervalSeconds));
+    answer = yield* send(probe);
   }
+  if (!answer.ok)
+    return yield* Effect.fail(
+      refuse(
+        `replica ${replica.id} did not answer its health check ${check.path} on port ${port}: ${answer.cause}`,
+        "Check that the service serves its health path, then try again",
+      ),
+    );
 });
 
 // shiftTraffic: a service that is not exposed has no traffic to move. An exposed service's custom domains are routed to its

@@ -45,6 +45,8 @@ export class ReplicaRows extends Context.Service<
       readonly vmId: string;
     }) => Effect.Effect<void>;
     readonly setStatus: (replicaId: string, status: string) => Effect.Effect<void>;
+    // Moves a replica's row to another VM for a drain (T074): its address is cleared and it is placed again there.
+    readonly relocate: (replicaId: string, vmId: string) => Effect.Effect<void>;
     readonly loaded: Effect.Effect<ReadonlyArray<LoadedReplica>>;
     readonly workersOf: (orgId: string) => Effect.Effect<ReadonlyArray<WorkerVm>>;
     // The environment's subnet allocation, which is the pair index of its /27 (network/ipam.ts pairSubnet); null when unset.
@@ -86,6 +88,12 @@ export const replicaRowsPostgres = Layer.effect(
           .insert(replica)
           .values({ id: row.id, releaseId: row.releaseId, vmId: row.vmId, status: "placed" })
           .onConflictDoNothing({ target: replica.id })
+          .pipe(Effect.orDie, Effect.asVoid),
+      relocate: (replicaId, vmId) =>
+        db
+          .update(replica)
+          .set({ vmId, ip: null, status: "placed", updatedAt: new Date() })
+          .where(eq(replica.id, replicaId))
           .pipe(Effect.orDie, Effect.asVoid),
       setStatus: (replicaId, status) =>
         db

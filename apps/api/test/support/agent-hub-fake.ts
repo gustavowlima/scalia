@@ -5,12 +5,15 @@ import { AgentHub, type OperationOutcome, type PublishedEvent } from "@/agent/hu
 
 export const recordingAgentHub = (answer: (event: PublishedEvent) => OperationOutcome) => {
   const published: PublishedEvent[] = [];
+  // The VM each event was published to, in the same order as `published`.
+  const targets: string[] = [];
   // Keyed by operation id: the transport registers each outcome before it publishes the operation.
   const pending = new Map<string, Deferred.Deferred<OperationOutcome>>();
   const layer = Layer.succeed(AgentHub, {
-    publish: (_vmId, event) =>
+    publish: (vmId, event) =>
       Effect.gen(function* () {
         published.push(event);
+        targets.push(vmId);
         if (event.kind === "operation") {
           const outcome = pending.get(event.operationId);
           if (outcome !== undefined) yield* Deferred.succeed(outcome, answer(event));
@@ -31,5 +34,5 @@ export const recordingAgentHub = (answer: (event: PublishedEvent) => OperationOu
     isRevoked: () => Effect.succeed(false),
     complete: () => Effect.succeed(false),
   });
-  return { layer, published };
+  return { layer, published, targets };
 };
