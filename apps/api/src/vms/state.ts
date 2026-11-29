@@ -31,8 +31,8 @@ const move = (current: VmStateName, next: VmStateName): Result<VmStateName> =>
         fix: "Check the VM state machine in packages/domain/src/states.ts before changing the digest rule",
       };
 
-// Only a ready VM goes to drift, and only a drift VM returns to ready. A VM in any other state,
-// or an "unknown" result, keeps its state: a digest result never moves cordoned or decommissioned VMs.
+// A registering VM becomes ready on a match or an unknown result. Only a ready VM goes to drift, and only a drift VM returns to
+// ready. A VM in any other state keeps its state: a digest result never moves cordoned or decommissioned VMs.
 export const deriveVmState = ({
   current,
   osDigestResult,
@@ -40,6 +40,8 @@ export const deriveVmState = ({
   readonly current: VmStateName;
   readonly osDigestResult: OsDigestResult;
 }): Result<VmStateName> => {
+  // The first boot report finishes a registration (bug registering-never-ready): the VM is ready unless its digest differs.
+  if (current === "registering" && osDigestResult !== "drift") return move(current, "ready");
   if (current === "ready" && osDigestResult === "drift") return move(current, "drift");
   if (current === "drift" && osDigestResult === "match") return move(current, "ready");
   return { ok: true, value: current };

@@ -55,3 +55,21 @@ test("drift and ready isolate differently from scheduling", () => {
 test("a VM still registering receives no replicas", () => {
   expect(isolatesFromScheduling("registering")).toBe(true);
 });
+
+// Bug registering-never-ready: nothing moved a registered VM to ready, so the scheduler never placed a replica on it (found
+// validating on OrbStack). Its first boot report finishes the registration: a digest that matches, or no expected digest to
+// compare with, makes it ready; a digest that differs keeps it registering (the machine has no registering -> drift).
+test("a registering VM's boot report makes it ready, unless its digest differs from the expected one", () => {
+  expect(deriveVmState({ current: "registering", osDigestResult: "match" })).toEqual({
+    ok: true,
+    value: "ready",
+  });
+  expect(deriveVmState({ current: "registering", osDigestResult: "unknown" })).toEqual({
+    ok: true,
+    value: "ready",
+  });
+  expect(deriveVmState({ current: "registering", osDigestResult: "drift" })).toEqual({
+    ok: true,
+    value: "registering",
+  });
+});
