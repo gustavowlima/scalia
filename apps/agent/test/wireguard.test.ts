@@ -40,7 +40,9 @@ test("the apply runs through the sealed key and removes the staged file", async 
     ),
   );
   expect(result.ok).toBe(true);
-  expect(host.calls[0]).toEqual(["wg", "syncconf", "wg0", STAGED]);
+  // spec wireguard-mesh (FR-003): the interface is made first (an existing one is the desired state), then synced.
+  expect(host.calls[0]).toEqual(["ip", "link", "add", "dev", "wg0", "type", "wireguard"]);
+  expect(host.calls[1]).toEqual(["wg", "syncconf", "wg0", STAGED]);
   expect(host.files).toEqual([[STAGED, expect.stringContaining(`PrivateKey = ${KEY}`)]]);
   expect(host.modes.get(STAGED)).toBe(0o600);
   expect(host.removed).toContain(STAGED);
@@ -105,4 +107,25 @@ test("the wireguard plan refuses a key that is not usable", async () => {
   );
   expect(outcome.ok).toBe(false);
   if (!outcome.ok) expect(outcome.error.kind).toBe("key-unusable");
+});
+
+// spec wireguard-mesh (FR-003): wg0 is brought up and each peer's mesh address and replica block are routed through it.
+test("the apply brings wg0 up and routes every peer's allowed IPs through it", () => {
+  const config = [
+    "[Interface]",
+    "Address = 10.200.0.2/32",
+    "ListenPort = 51820",
+    "MTU = 1420",
+    "",
+    "[Peer]",
+    "PublicKey = " + "A".repeat(43) + "=",
+    "Endpoint = 192.168.139.203:51820",
+    "AllowedIPs = 10.200.0.3/32, 10.96.4.0/22",
+    "",
+  ].join("\n");
+  const plan = planWireguard(config, KEY);
+  expect(plan.commands).toContainEqual(["ip", "link", "set", "dev", "wg0", "up"]);
+  expect(plan.commands).toContainEqual(["ip", "route", "replace", "10.200.0.3/32", "dev", "wg0"]);
+  expect(plan.commands).toContainEqual(["ip", "route", "replace", "10.96.4.0/22", "dev", "wg0"]);
+  expect(plan.firstMayExist).toBe(true);
 });

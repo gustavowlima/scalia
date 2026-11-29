@@ -32,6 +32,9 @@ export type VmRecord = Omit<typeof Vm.Type, "state"> & {
   readonly replicaBlock?: string;
   // The VM's WireGuard address (vm.wg_ip, ipam.nextVmWgIp): assigned at registration; an edge VM is reached at it (FR-008).
   readonly wgIp?: string;
+  // The VM's WireGuard public key and the endpoint its peers dial (spec wireguard-mesh, FR-001); absent until registered.
+  readonly wgPublicKey?: string;
+  readonly wgEndpoint?: string;
 };
 
 export type OrgRecord = { readonly id: string; readonly name: string; readonly slug: string };

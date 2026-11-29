@@ -20,6 +20,7 @@ const WgMtu = /^MTU = (\d{3,5})$/m;
 // Lines the wg tool rejects or the agent sets itself; the staged file keeps the rest.
 const SET_BY_AGENT = /^(Address|MTU|DNS|SaveConfig|PrivateKey)\s*=/;
 const WG_KEY = /^[A-Za-z0-9+/]{43}=$/;
+const CIDR = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
 
 export type WireguardRefusal = Refusal<"no-key" | "key-unusable" | "key-command">;
 
@@ -33,13 +34,33 @@ export const planWireguard = (config: string, privateKey: string): Plan => {
     .filter((line) => !SET_BY_AGENT.test(line))
     .join("\n")
     .replace("[Interface]\n", `[Interface]\nPrivateKey = ${privateKey}\n`);
+  // Each peer's AllowedIPs (its mesh address and replica block) is routed through wg0 (spec wireguard-mesh, FR-003).
+  const allowed = [
+    ...new Set(
+      config
+        .split("\n")
+        .filter((line) => line.startsWith("AllowedIPs = "))
+        .flatMap((line) =>
+          line
+            .slice("AllowedIPs = ".length)
+            .split(",")
+            .map((cidr) => cidr.trim()),
+        )
+        .filter((cidr) => CIDR.test(cidr)),
+    ),
+  ];
   return {
     files: [{ path: WG_STAGED, contents: staged, mode: 0o600 }],
     commands: [
+      // The interface is made on the first apply; on a later one it exists, which is the desired state (firstMayExist).
+      ["ip", "link", "add", "dev", WG_INTERFACE, "type", "wireguard"],
       ["wg", "syncconf", WG_INTERFACE, WG_STAGED],
       ["ip", "address", "replace", address, "dev", WG_INTERFACE],
       ["ip", "link", "set", "dev", WG_INTERFACE, "mtu", mtu],
+      ["ip", "link", "set", "dev", WG_INTERFACE, "up"],
+      ...allowed.map((cidr) => ["ip", "route", "replace", cidr, "dev", WG_INTERFACE]),
     ],
+    firstMayExist: true,
     removeAfter: [WG_STAGED],
   };
 };

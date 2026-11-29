@@ -10,6 +10,7 @@ import {
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { vmIdFromSubject } from "@/agent/rpc";
+import { applyMesh } from "@/network/mesh";
 import { PanelStore } from "@/rpc/store";
 import { applyOsDigestReport } from "@/vms/state";
 
@@ -69,6 +70,9 @@ const bootReport = Effect.gen(function* () {
       ...(parsed.value.bootedAt === undefined ? {} : { bootedAt: parsed.value.bootedAt }),
     }),
   );
+  // spec wireguard-mesh (FR-002): every VM of the organization gets its peers again, this one included. In the background: the
+  // agent's answer to its report does not wait for the other VMs.
+  yield* applyMesh(store, vm.orgId).pipe(Effect.forkDetach);
   return yield* HttpServerResponse.schemaJson(AgentBootReportResponse)(
     { state: next.value },
     { status: 200 },

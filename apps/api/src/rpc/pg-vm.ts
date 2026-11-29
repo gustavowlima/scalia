@@ -19,6 +19,8 @@ export const toVm = (row: VmRow): VmRecord => {
     ...(row.lastSeenAt === null ? {} : { lastSeenAt: row.lastSeenAt.toISOString() }),
     ...(row.replicaBlock === null ? {} : { replicaBlock: row.replicaBlock }),
     ...(row.wgIp === null ? {} : { wgIp: row.wgIp, address: row.wgIp }),
+    ...(row.wgPublicKey === null ? {} : { wgPublicKey: row.wgPublicKey }),
+    ...(row.wgEndpoint === null ? {} : { wgEndpoint: row.wgEndpoint }),
     // T047: the server detail's capacity, versions and boot time, from the last boot report.
     ...(caps?.cpus === undefined || caps.memoryMb === undefined || caps.diskMb === undefined
       ? {}
@@ -53,6 +55,9 @@ export const vmFields = (vm: VmRecord) => ({
   ...(vm.replicaBlock === undefined ? {} : { replicaBlock: vm.replicaBlock }),
   // A put without a WireGuard address keeps the stored one (registration assigns it once).
   ...(vm.wgIp === undefined ? {} : { wgIp: vm.wgIp }),
+  // The mesh facts are written at registration; a put without them keeps the stored ones.
+  ...(vm.wgPublicKey === undefined ? {} : { wgPublicKey: vm.wgPublicKey }),
+  ...(vm.wgEndpoint === undefined ? {} : { wgEndpoint: vm.wgEndpoint }),
   // The boot report's versions and boot time (T047); a put without them keeps the stored ones.
   ...(vm.versions === undefined ? {} : { versions: vm.versions }),
   ...(vm.bootedAt === undefined

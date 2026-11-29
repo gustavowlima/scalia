@@ -380,6 +380,9 @@ export const vm = pgTable("vm", {
   // Nullable: VmRecord carries no capabilities; a VM registration path sets them later.
   capabilities: jsonb("capabilities"),
   wgIp: text("wg_ip"),
+  // The VM's WireGuard public key and the endpoint its peers dial, recorded at registration (spec wireguard-mesh, FR-001).
+  wgPublicKey: text("wg_public_key"),
+  wgEndpoint: text("wg_endpoint"),
   // The VM's /22 block index in the replica plan (network/ipam.ts vmBlock), as decimal text. Written by the placement only
   // when it is recorded; the VM registration does not write it yet (docs/debt.md).
   replicaBlock: text("replica_block"),

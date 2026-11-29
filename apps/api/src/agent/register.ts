@@ -28,6 +28,14 @@ import { firstFreeIndex, nextVmWgIp, VM_BLOCKS } from "@/network/ipam";
 import { PanelStore } from "@/rpc/store";
 import { consumeRegistrationToken, type RegistrationTokenRecord } from "@/vms/registration";
 
+// The mesh endpoint of a VM: the first address of X-Forwarded-For (set by the TLS terminator in front of the panel) on the
+// WireGuard port. Only an IPv4 address is accepted.
+export const MESH_PORT = 51820;
+export const endpointOf = (forwarded: string | undefined): string | undefined => {
+  const first = forwarded?.split(",")[0]?.trim() ?? "";
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(first) ? `${first}:${MESH_PORT}` : undefined;
+};
+
 const refused = (status: number, cause: string, fix: string) =>
   HttpServerResponse.jsonUnsafe({ cause, fix }, { status });
 
@@ -44,6 +52,7 @@ const register = (
     const issuer = yield* CertificateIssuer;
     const expected = yield* ExpectedOsDigest;
     const deliveryKeys = yield* VmDeliveryKey;
+    const request = yield* HttpServerRequest.HttpServerRequest;
     const parsed = yield* HttpServerRequest.schemaBodyJson(AgentRegistrationRequest).pipe(
       Effect.option,
     );
@@ -97,6 +106,7 @@ const register = (
         `all ${VM_BLOCKS} replica blocks are taken`,
         "Remove a VM that is no longer used, then register this one again",
       );
+    const endpoint = endpointOf(request.headers["x-forwarded-for"]);
     // The VM's WireGuard address is its own too: the first free one of 10.200.0.0/16 (spec vm-firewall-ruleset, FR-008).
     const heldAddresses = yield* Effect.promise(() => store.vms.list()).pipe(
       Effect.map((vms) => vms.flatMap((vm) => (vm.wgIp === undefined ? [] : [vm.wgIp]))),
@@ -114,6 +124,10 @@ const register = (
         wgIp: wgAddress.value,
         // The host facts the VM sent (T073): the scheduler can place on it before its first boot report arrives.
         capabilities: body.hardware,
+        // spec wireguard-mesh (FR-001): the key the VM made, and the address it registered from (the TLS terminator's
+        // X-Forwarded-For) on the mesh port. ponytail: a VM behind NAT needs an endpoint it declares itself.
+        wgPublicKey: body.wireguardPublicKey,
+        ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
       }),
     );
     // The digest the VM booted with is the baseline its boot reports are checked against (T073): a later digest that
