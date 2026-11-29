@@ -117,21 +117,19 @@ export function LogsScreen({ scope }: { scope: ServiceScope }) {
         )}
         {history.isError && <LogsError error={history.error} scope={scope} />}
         {history.isSuccess && (
-          <>
-            {history.data.length === 0 && <NoLogLines scope={scope} />}
-            <LiveLines
-              key={`${releaseNumber ?? ""}|${replicaId ?? ""}|${since}`}
-              serviceId={serviceId}
-              releaseNumber={releaseNumber}
-              replicaId={replicaId}
-              history={history.data}
-              // With no line in the history the tail starts at the window's start, which is fixed for this filter. A
-              // fallback made at render time changed on every render and reopened the tail each time.
-              since={history.data.at(-1)?.at ?? since}
-              search={search}
-              onSeen={onSeen}
-            />
-          </>
+          <LiveLines
+            key={`${releaseNumber ?? ""}|${replicaId ?? ""}|${since}`}
+            serviceId={serviceId}
+            releaseNumber={releaseNumber}
+            replicaId={replicaId}
+            history={history.data}
+            // With no line in the history the tail starts at the window's start, which is fixed for this filter. A
+            // fallback made at render time changed on every render and reopened the tail each time.
+            since={history.data.at(-1)?.at ?? since}
+            search={search}
+            onSeen={onSeen}
+            empty={<NoLogLines scope={scope} />}
+          />
         )}
         <p className={cn("text-small text-text-dim")}>
           Live, plus the last hour when the screen opens. Scalia keeps no log history beyond that.

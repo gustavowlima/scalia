@@ -16,6 +16,7 @@ import {
   ANY,
   auditPageFilters,
   groupByDay,
+  hiddenByFilters,
   optionsOf,
   type Period,
 } from "@/features/activity/activity-filters";
@@ -52,7 +53,7 @@ export function ActivityScreen({ orgId }: { orgId: string }) {
   const all = useTrail(orgId, {});
   const groups = useMemo(() => groupByDay(shown.events, now), [shown.events, now]);
   const set = (patch: Partial<ActivityFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  const filtered = Object.keys(request).length > 0;
+  const filtered = hiddenByFilters(request, all.events.length);
 
   return (
     <AppShell current="activity" title="Activity">

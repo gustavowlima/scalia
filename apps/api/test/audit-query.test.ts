@@ -124,3 +124,11 @@ test("export refuses a range that ends before it starts", async () => {
     exportAuditTrail(records, { from: "2026-11-27T12:00:00Z", to: "2026-11-27T10:00:00Z" }),
   ).rejects.toThrow(ValidationError);
 });
+
+// Bug activity-person-filter: audit.page lists the actor as "type:id" (toAuditEvent), and the web sends that value back
+// as the person filter. The filter must match it, as the resource filter matches "type:id".
+test("the person filter matches the actor as audit.page lists it, type:id @002-web @FR-032", async () => {
+  const records = await chain();
+  expect(queryAuditTrail({ records, filters: { actor: "user:usr_2" } }).length).toBe(2);
+  expect(queryAuditTrail({ records, filters: { actor: "service:usr_2" } }).length).toBe(0);
+});

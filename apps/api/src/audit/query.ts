@@ -61,6 +61,8 @@ const resolveLimit = (limit: number | undefined): number => {
 const targetOf = (audit: AuditFields): string | undefined =>
   audit.target === undefined ? undefined : `${audit.target.type}:${audit.target.id}`;
 
+const actorOf = (audit: AuditFields): string => `${audit.actor.type}:${audit.actor.id}`;
+
 // Compiles the filters once so the per-record check does no parsing.
 const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) => {
   const from =
@@ -73,7 +75,10 @@ const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) =
     return (
       (filters.orgId === undefined || tenantOf(record) === filters.orgId) &&
       (filters.action === undefined || audit.action === filters.action) &&
-      (filters.actor === undefined || audit.actor.id === filters.actor) &&
+      // The actor as audit.page lists it (type:id), or the bare id the CLI and the export filters send.
+      (filters.actor === undefined ||
+        audit.actor.id === filters.actor ||
+        actorOf(audit) === filters.actor) &&
       (filters.outcome === undefined || audit.outcome === filters.outcome) &&
       (filters.target === undefined || targetOf(audit) === filters.target) &&
       at >= from &&
@@ -105,7 +110,7 @@ export const toAuditEvent = (record: AuditRecord) => {
   return [
     {
       id: audit.hash ?? "",
-      actor: `${audit.actor.type}:${audit.actor.id}`,
+      actor: actorOf(audit),
       action: audit.action,
       target: targetOf(audit) ?? "",
       result: audit.outcome,

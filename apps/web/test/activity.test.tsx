@@ -5,6 +5,7 @@ import {
   ANY,
   auditPageFilters,
   groupByDay,
+  hiddenByFilters,
 } from "@/features/activity/activity-filters";
 import { ActivityList } from "@/features/activity/activity-list";
 
@@ -89,4 +90,16 @@ test("a denied action is marked denied in the list @002-web @FR-032", () => {
   expect(screen.getByText("Today")).toBeTruthy();
   expect(screen.getByText("secret.reveal")).toBeTruthy();
   expect(screen.getByText("denied")).toBeTruthy();
+});
+
+// Bug activity-empty-says-filtered: the default period is sent as a filter, so an organization with no event at all
+// read "Nothing matches these filters". The empty trail is told apart from a filter that hides every event.
+test("S20 an empty trail is not reported as filtered, even with the default period sent @002-web @SC-002", () => {
+  const request = auditPageFilters(
+    { person: ANY, resource: ANY, result: ANY, action: ANY, period: "7d" },
+    NOW,
+  );
+  expect(hiddenByFilters(request, 0)).toBe(false);
+  expect(hiddenByFilters(request, 3)).toBe(true);
+  expect(hiddenByFilters({}, 3)).toBe(false);
 });

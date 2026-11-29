@@ -43,6 +43,11 @@ export const auditPageFilters = (filters: ActivityFilters, now: number): AuditPa
     : { from: new Date(now - PERIOD_DAYS[filters.period] * DAY).toISOString() }),
 });
 
+// Whether an empty result is the filters' doing: a filter (the default period included) was sent and the unfiltered
+// trail has events. An organization with no event at all has an empty trail, not a filtered one.
+export const hiddenByFilters = (request: AuditPageFilters, trailSize: number) =>
+  Object.keys(request).length > 0 && trailSize > 0;
+
 // The distinct values of one field, sorted, for a filter's options. Taken from the unfiltered trail.
 export const optionsOf = (
   events: ReadonlyArray<ActivityEvent>,

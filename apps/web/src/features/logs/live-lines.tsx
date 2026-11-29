@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Callout } from "@/components/feedback";
 import { ErrorNotice } from "@/components/states";
 import {
@@ -24,6 +24,7 @@ export function LiveLines({
   since,
   search,
   onSeen,
+  empty,
 }: {
   serviceId: string;
   releaseNumber?: number | undefined;
@@ -32,6 +33,8 @@ export function LiveLines({
   since: string;
   search: string;
   onSeen: (entries: ReadonlyArray<LogEntry>) => void;
+  // Shown while no line is on screen, history or live: an empty history is not an empty screen once lines arrive.
+  empty: ReactNode;
 }) {
   const [buf, setBuf] = useState<LogBuffer>(() => admit(emptyBuffer, history, Date.now()));
   const [live, setLive] = useState(true);
@@ -98,7 +101,7 @@ export function LiveLines({
           More than 1,000 lines per second. Older lines will be dropped.
         </Callout>
       )}
-      <LineList lines={shown} />
+      {buf.lines.length === 0 ? empty : <LineList lines={shown} />}
     </div>
   );
 }
