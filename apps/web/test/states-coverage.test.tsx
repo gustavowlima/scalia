@@ -104,7 +104,7 @@ const COVERAGE: ReadonlyArray<Row> = [
   {
     screen: "S13 Banco",
     state: "vazio",
-    open: "no database list procedure (G-03): the page has no empty state to show",
+    test: "an environment with no database says so",
   },
   { screen: "S13 Banco", state: "StorageRequired", test: "S13 database without backup storage" },
   {
@@ -154,15 +154,11 @@ const COVERAGE: ReadonlyArray<Row> = [
   { screen: "Dashboard", state: "sem deploys", test: "Dashboard without deploys" },
   { screen: "Dashboard", state: "falha", test: "Dashboard with a failed deploy" },
   { screen: "Activity", state: "negação marcada", test: "Activity denied event" },
-  {
-    screen: "Activity",
-    state: "vazio",
-    open: "the default period 7d puts the current time into the query key (coverage.md)",
-  },
+  { screen: "Activity", state: "vazio", test: "S20 activity with no event at all" },
   {
     screen: "Activity",
     state: "sem resultado do filtro",
-    open: "same as Activity empty: the period key changes on every render (coverage.md)",
+    test: "S20 activity with no result for the filters",
   },
   {
     screen: "Novo projeto",
@@ -177,7 +173,7 @@ const COVERAGE: ReadonlyArray<Row> = [
   {
     screen: "Novo projeto",
     state: "deploy falho",
-    open: "DeployStep shows only live or deploying, no rollback state (T052)",
+    test: "new project: a first release that failed its health check",
   },
   { screen: "Drawer do serviço", state: "aba com pendência", test: "Deploy in progress" },
   { screen: "Drawer do serviço", state: "campo inválido", test: "S06 port outside" },
@@ -199,6 +195,8 @@ const SOURCES = [
   "./states.test.tsx",
   "./states-screens.test.tsx",
   "./server-detail.test.tsx",
+  "./states-more.test.tsx",
+  "./env-databases.test.tsx",
 ] as const;
 
 afterEach(cleanup);

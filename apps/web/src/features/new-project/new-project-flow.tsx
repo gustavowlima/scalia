@@ -359,14 +359,16 @@ function ConfigureStep({
   );
 }
 
-function DeployStep({ slug, phase }: { slug: string; phase: string | undefined }) {
+export function DeployStep({ slug, phase }: { slug: string; phase: string | undefined }) {
   const live = phase === "done";
   const rolling = phase === "rolling_back";
+  // The first release of a new project failed its health check: there is no earlier release, so nothing serves yet.
+  const failed = phase === "rolled_back";
   return (
     <div className="flex w-[560px] max-w-full flex-col gap-6 px-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-title font-semibold">
-          {live ? `${slug} is live` : `Deploying ${slug}`}
+          {live ? `${slug} is live` : failed ? `${slug} did not start` : `Deploying ${slug}`}
         </h2>
         <p className="text-small text-text-muted">
           You can close this screen. The deploy keeps going and shows up in the project.
@@ -377,7 +379,13 @@ function DeployStep({ slug, phase }: { slug: string; phase: string | undefined }
           The new release failed its health check. Rolling back; the previous release keeps serving.
         </Callout>
       )}
-      <OperationPhases phases={PHASES} current={phase ?? "pending"} failed={rolling} />
+      {failed && (
+        <Callout tone="danger">
+          The first release failed its health check, so nothing serves yet. Read its logs on the
+          service page, fix the image, then deploy again.
+        </Callout>
+      )}
+      <OperationPhases phases={PHASES} current={phase ?? "pending"} failed={rolling || failed} />
     </div>
   );
 }

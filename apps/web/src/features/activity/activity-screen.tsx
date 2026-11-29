@@ -117,21 +117,10 @@ export function ActivityScreen({ orgId }: { orgId: string }) {
         )}
         {shown.error && <ErrorNotice error={shown.error} />}
         {shown.isSuccess && groups.length === 0 && (
-          <EmptyState
-            icon={<IconListSearch size={20} stroke={1.8} />}
-            title="Nothing matches these filters"
-            hint={
-              !filtered
-                ? "The organization has no recorded activity yet. Deploys, domain changes and secret reveals appear here as they happen."
-                : "No event in this period matches the filters. Widen the period or clear a filter."
-            }
-            action={
-              filters.period !== "all" && filtered ? (
-                <Button tone="secondary" size="sm" onClick={() => set({ period: "all" })}>
-                  Show all time
-                </Button>
-              ) : undefined
-            }
+          <ActivityEmpty
+            filtered={filtered}
+            canWiden={filters.period !== "all"}
+            onShowAll={() => set({ period: "all" })}
           />
         )}
         <ActivityList groups={groups} />
@@ -168,5 +157,35 @@ function FilterSelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+// No event to show (S20): the organization has none yet, or none matches the filters, with the way to widen them.
+export function ActivityEmpty({
+  filtered,
+  canWiden,
+  onShowAll,
+}: {
+  filtered: boolean;
+  canWiden: boolean;
+  onShowAll: () => void;
+}) {
+  return (
+    <EmptyState
+      icon={<IconListSearch size={20} stroke={1.8} />}
+      title={filtered ? "Nothing matches these filters" : "No activity yet"}
+      hint={
+        !filtered
+          ? "The organization has no recorded activity yet. Deploys, domain changes and secret reveals appear here as they happen."
+          : "No event in this period matches the filters. Widen the period or clear a filter."
+      }
+      action={
+        canWiden && filtered ? (
+          <Button tone="secondary" size="sm" onClick={onShowAll}>
+            Show all time
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
