@@ -89,6 +89,16 @@ const applyOperation = async (op: Parameters<typeof runOperation>[0]): Promise<v
   if (!reply.ok) throw new Error(`${op.op} refused: ${reply.error.cause}. Fix: ${reply.error.fix}`);
 };
 
+// bridge.apply makes a Podman network, and Podman creates its bridge device when the first container joins it. The replicas
+// here are namespaces, not containers, so the device is made as Podman would make it: a bridge holding the gateway address.
+const ensureBridge = async (name: string, gateway: string) => {
+  if ((await tryRun(["ip", "link", "show", name])).exitCode !== 0) {
+    await run(["ip", "link", "add", name, "type", "bridge"]);
+    await run(["ip", "addr", "add", `${gateway}/24`, "dev", name]);
+  }
+  await run(["ip", "link", "set", name, "up"]);
+};
+
 // A replica namespace on a bridge: a veth whose host end joins the bridge, and a default route to the bridge address.
 const replica = async (ns: string, bridge: string, address: string, gateway: string) => {
   const host = `h${ns.slice(-2)}`;
@@ -199,7 +209,11 @@ describe.skipIf(!enabled)("isolation matrix on a real kernel", () => {
       address: `${GATEWAY_B}/24`,
       mtu: 1380,
     });
-    await applyOperation({ op: "nftables.apply", ruleset: renderNftables(PAIRS) });
+    // The VM on the mesh is the edge of this matrix: a declared port is open to the edges' addresses only (bug
+    // nftables-edge-ingress), so the VM's address is the edge list.
+    await applyOperation({ op: "nftables.apply", ruleset: renderNftables(PAIRS, [ADDR.vm]) });
+    await ensureBridge(BRIDGE_A, GATEWAY_A);
+    await ensureBridge(BRIDGE_B, GATEWAY_B);
 
     await replica(NS.a1, BRIDGE_A, ADDR.a1, GATEWAY_A);
     await replica(NS.a2, BRIDGE_A, ADDR.a2, GATEWAY_A);

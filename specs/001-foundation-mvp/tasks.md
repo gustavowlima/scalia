@@ -46,7 +46,7 @@
 - [~] T006 Spike D1/D2: Quadlet com `runsc`, `UserNS=auto`, SELinux MCS, bridge por projeto MTU 1380 e regras nftables por conjunto numa VM bootc; registrar resultado em `specs/001-foundation-mvp/spike.md` — parcial: gVisor sob Podman OK; UserNS=auto NÃO se aplica sob runsc (ver spike.md); falta Quadlet, bridge e nftables — D1 validado: gVisor sob Podman e unidade Quadlet na VM; falta provar drop de metadados e MTU/MSS sob runsc (ver spike.md)
 - [x] T007 [P] Spike D3: Effect RPC em Bun sobre WebSocket com reconexão, numeração de eventos e retomada; resultado em `specs/001-foundation-mvp/spike.md` — spike D3 feito: 1000 eventos em ordem, retomada por número de sequência sem perda nem duplicata; ADR-009 confirmado com emenda
 - [x] T008 [P] Spike D4: Zot com referrers do cosign e autenticação mTLS; resultado em `specs/001-foundation-mvp/spike.md` — spike D4 feito: Zot v2.1.23 e cosign v3.1.6; assinatura por referrers OK; mTLS recusa por autorização (401), não no handshake; próximo passo: proxy com verificação de certificado de cliente — D4b feito: proxy recusa no handshake (sem certificado e CA desconhecida, zero requisições ao Zot); identidade precisa de mapeamento CN→usuário com negação por padrão
-- [ ] T009 [P] Spike D5/D6: redação de segredos nos logs da plataforma pelo evlog (ADR-034); `systemd-creds` com TPM e fallback LUKS; resultado em `specs/001-foundation-mvp/spike.md`
+- [x] T009 [P] Spike D5/D6: redação de segredos nos logs da plataforma pelo evlog (ADR-034); `systemd-creds` com TPM e fallback LUKS; resultado em `specs/001-foundation-mvp/spike.md` — feito: D1 a D6 em `spike.md`; D5 (redação no agente, 28 testes) e decisão sem TPM registrados em 29/11/2026
 
 ### Contratos e domínio
 
@@ -135,7 +135,7 @@
 - [x] T050 [US2] Aplicação atômica das regras nftables e bridges por projeto+ambiente no agente em `apps/agent/src/exec/nftables.ts`
 - [~] T051 [US2] DNS interno no `agent-net` respondendo `<serviço>.<ambiente>.internal` só para origem do mesmo conjunto em `apps/agent/src/net/dns.ts` — feito: nome `<serviço>.<ambiente>.<projeto>.internal` (inclui o projeto para evitar ambiguidade; a spec deve ser ajustada); NXDOMAIN para outro projeto
 - [~] T052 [P] [US2] Comandos `scalia login|logout`, `scalia org`, `scalia member`, `scalia token` em `apps/cli/src/commands/access.ts` — membros, tokens e login parcial; login por dispositivo (T047) pendente
-- [ ] T053 [US2] Teste de integração em VM efêmera: matriz origem × destino (outro projeto, metadados, VMs, mesmo ambiente) em `tests/integration/isolation.test.ts`
+- [x] T053 [US2] Teste de integração em VM efêmera: matriz origem × destino (outro projeto, metadados, VMs, mesmo ambiente) em `tests/integration/isolation.test.ts` — feito em 29/11/2026: 17 de 17 no kernel real (`scalia-spike`, root, `SCALIA_VM_TESTS=1`), com a VM da malha como borda
 
 ---
 
@@ -150,7 +150,7 @@
 - [~] T056 [US3] Agente decifra, monta em `/run/secrets` via Quadlet e sela cópia local (TPM ou LUKS) em `apps/agent/src/exec/secrets.ts`
 - [x] T057 [US3] Agente redige valores de segredo nos próprios logs (ADR-034; logs de aplicações não são redigidos) — redação feita (apps/agent/src/exec/redact.ts); falta aplicar no Vector em produção
 - [~] T058 [P] [US3] Comando `scalia secret` (set lê valor de stdin ou arquivo, nunca de argumento; reveal pede 2FA recente) em `apps/cli/src/commands/secret.ts` — segredos ligados (set e reveal); falta o fluxo de 2FA recente no painel
-- [ ] T059 [US3] Teste: dump do banco não contém valores; release antiga mantém versão antiga em `apps/api/test/secrets.test.ts`
+- [x] T059 [US3] Teste: dump do banco não contém valores; release antiga mantém versão antiga em `apps/api/test/secrets.test.ts` — feito: dump em `apps/api/test/secrets-dump.test.ts`; release antiga com versão antiga em `apps/api/test/secrets.test.ts` (29/11/2026)
 
 ---
 
@@ -180,7 +180,7 @@
 - [~] T068 [US5] Restore PITR em instância nova com fases `pending → restoring → validating → awaiting_confirmation → switched | discarded`, retomável, em `apps/api/src/databases/restore.ts`
 - [x] T069 [US5] Rotina de alerta: último backup além do RPO, WAL atrasado, storage inacessível em `apps/api/src/databases/monitor.ts` — avaliação de alertas feita (apps/api/src/databases/monitor.ts); falta a rotina agendada
 - [~] T070 [P] [US5] Comandos `scalia storage`, `scalia db`, `scalia restore` (com confirmação explícita da troca) em `apps/cli/src/commands/data.ts` — storage (listar, remover) e restauração (confirmar) ligados; criar banco e restaurar aguardam procedimentos
-- [ ] T071 [US5] Teste de integração: restore para o minuto anterior com perda ≤ 5 min em `tests/integration/pitr.test.ts`
+- [x] T071 [US5] Teste de integração: restore para o minuto anterior com perda ≤ 5 min em `tests/integration/pitr.test.ts` — feito em 29/11/2026: 1 de 1 em `scalia-test` (PostgreSQL 18 + pgBackRest, root, `SCALIA_VM_TESTS=1`), restore ao minuto anterior mantém 100 de 150 linhas e promove a instância
 
 ---
 
@@ -207,8 +207,8 @@
 - [~] T077 [US7] Config do Vector (journald, labels org/projeto/ambiente/serviço/réplica/release, buffer em disco, mTLS) em `apps/agent/src/exec/vector.ts` — gerador da config do Vector feito, com piso de buffer de ~256 MiB (apps/agent/src/exec/vector.ts); falta validar no Vector real — cancelada pelo ADR-034: sem coletor por VM (logs ao vivo pelo agente)
 - [~] T078 [P] [US7] VictoriaLogs e VictoriaMetrics com tenant = projeto+ambiente, só pela malha, em `images/bootc/control/config/victoria/` — cancelada pelo ADR-034: sem coletor por VM; VictoriaLogs/VictoriaMetrics só para a plataforma (OTLP do evlog e do agente)
 - [ ] T079 [US7] `logs.tail` (stream com backpressure e amostragem), `logs.query`, `metrics.query` com tenant derivado do RBAC em `apps/api/src/observability/` — ajustada pelo ADR-034: logs ao vivo lidos do stdout pelo agente, sem armazenamento
-- [ ] T080 [P] [US7] Comandos `scalia logs -f` (stream com filtros por release e réplica) e `scalia metrics` em `apps/cli/src/commands/observe.ts`
-- [ ] T081 [US7] Teste de carga: 1.000 linhas/s, latência ≤ 5 s, sem perda de linhas no stream da CLI em `tests/integration/logs-load.test.ts`
+- [x] T080 [P] [US7] Comandos `scalia logs -f` (stream com filtros por release e réplica) e `scalia metrics` em `apps/cli/src/commands/observe.ts` — feito: `logs` e `metrics` em `apps/cli/src/commands/observe.ts`
+- [x] T081 [US7] Teste de carga: 1.000 linhas/s, latência ≤ 5 s, sem perda de linhas no stream da CLI em `tests/integration/logs-load.test.ts` — feito em 29/11/2026: 60.000 linhas a 1.002/s, 0 perdidas, latência máxima 103 ms (`SCALIA_LOAD_TEST=1`)
 
 ---
 
@@ -229,7 +229,7 @@
 
 - [~] T086 [P] `audit.query/export` em `apps/api/src/audit/rpc.ts` e comando `scalia audit` em `apps/cli/src/commands/audit.ts` — auditoria ligada (query e export); ações de cordon e vm.uncordon dependem de ações de auditoria pendentes
 - [x] T087 [P] Telemetria OpenTelemetry dos componentes da plataforma em `apps/api/src/otel.ts` e `apps/agent/src/otel.ts` — drain OTLP do evlog para a API, configurado por variáveis de ambiente, token em arquivo (apps/api/src/otel.ts)
-- [ ] T088 [P] Documentação de uso e operação (instalação, `scalia init`, runbooks de restore e de VM) em `docs/`
+- [x] T088 [P] Documentação de uso e operação (instalação, `scalia init`, runbooks de restore e de VM) em `docs/` — feito: `docs/operations/install.md` (inclui `scalia init`), `runbook-restore.md`, `runbook-vm.md`
 - [ ] T089 Executar portão da fase: 3 apps internos, 24 h com painel desligado, reboot sem painel, restore PITR; registrar evidências em `specs/001-foundation-mvp/gate-report.md`
 - [x] T090 Atualizar `.agent/memory/` (project.md, index.md, domínios) conforme AGENTS.md — .agent/memory criada com projeto, índice, 12 domínios e changelogs; seção 'first use' já removida do AGENTS.md
 - [x] T091 [P] Conexões de registry externo por organização (tipos, credenciais como segredo nativo, validação de URL contra SSRF) em `apps/api/src/registries/` (ADR-035; Fase 2) — validação de conexão de registry externo contra SSRF (apps/api/src/registries/connection.ts); falta armazenamento e RPC

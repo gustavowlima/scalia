@@ -320,3 +320,13 @@ Segunda revisão independente. Achados corrigidos no código; nada disto foi rod
 - Testes: `seal-unit.test.ts` roda as linhas ExecStart, ExecStop e ExecStopPost com `sh` e binários falsos no lugar dos caminhos absolutos. Prova ordem, falha de umount, falha de open e de mount, e desanexação. Não substitui a VM.
 
 Pendências, não provadas aqui: a saída real de `has-tpm2` com `partial` e exit 27 não está registrada neste arquivo; o caso segue o contrato acima e precisa de prova em VM. O boot real da unidade e a remoção de `vault.json` pelo `disk.wipe` (ver o relatório da revisão) também faltam.
+
+## Spike D5: redação de segredos nos logs (ADR-034), 29/11/2026
+
+Com o ADR-034 não há coletor por VM nem histórico de logs de aplicações: os logs ao vivo saem do stdout pelo agente. A redação fica no agente, antes de qualquer linha sair da VM.
+
+- Agente: `apps/agent/src/logs/follow.ts` e `podman.ts` passam cada linha pelo redator (`redact` em `apps/agent/src/exec/redact.ts`), que troca os valores de segredo entregues àquela VM (pacote de `@scalia/delivery`, só valores com 6 caracteres ou mais, do mais longo ao mais curto) e padrões conhecidos (chaves AWS, blocos PEM). O canal com o agent-exec (`exec-link.ts`, `exec-socket.ts`) e o relatório de boot também passam pelo redator.
+- Prova: `apps/agent/test/redact.test.ts`, `redact-short-secret.test.ts` e `secrets.test.ts` (28 testes, 0 falhas em 29/11/2026), incluindo segredo curto, bloco PEM e a URL de banco entregue.
+- Painel: o evlog do painel não tem passo de redação. O painel guarda e trafega só valores selados; o texto claro aparece apenas no `secret.reveal` (MFA e papel `secret-reader`). Risco residual: um log futuro que inclua o valor revelado não seria redigido. Registrado aqui; não há caso conhecido no código.
+
+Decisão D6 complementar (28/11/2026, desenvolvedor): sem TPM. O caminho aceito é o volume LUKS com arquivo de chave 0400 (provado acima); o caminho `systemd-creds` com TPM fica sem prova por falta de vTPM e não é requisito.

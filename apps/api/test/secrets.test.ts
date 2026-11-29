@@ -73,6 +73,34 @@ test("a preview resolves only its own scope and never inherits the production ve
   expect(() => resolveReleaseSecrets(PREVIEW, ["DB_URL"], heads)).toThrow(NotFound);
 });
 
+// T059: a release pins the version current at its creation. A new version later moves new releases only; the old release
+// still opens the value it was deployed with.
+test("an old release keeps its pinned version after a new version is written", async () => {
+  const dek = generateKey();
+  const v1 = await createSecretVersion([], dek, bytes("value-at-release-1"), "svc/env/DB_URL");
+  const oldRelease = resolveReleaseSecrets(
+    PROD,
+    ["DB_URL"],
+    [{ scope: PROD, name: "DB_URL", deleted: false, currentVersion: v1.version }],
+  );
+  const v2 = await createSecretVersion([v1], dek, bytes("value-at-release-2"), "svc/env/DB_URL");
+  const newRelease = resolveReleaseSecrets(
+    PROD,
+    ["DB_URL"],
+    [{ scope: PROD, name: "DB_URL", deleted: false, currentVersion: v2.version }],
+  );
+  expect(oldRelease).toEqual({ DB_URL: 1 });
+  expect(newRelease).toEqual({ DB_URL: 2 });
+
+  const secret = record(PROD, "DB_URL", [v1, v2]);
+  expect(text(await readSecretValue(secret, oldRelease.DB_URL ?? 0, dek))).toBe(
+    "value-at-release-1",
+  );
+  expect(text(await readSecretValue(secret, newRelease.DB_URL ?? 0, dek))).toBe(
+    "value-at-release-2",
+  );
+});
+
 test("a deleted secret cannot be pinned", () => {
   expect(() => resolveReleaseSecrets(PROD, ["OLD"], heads)).toThrow(NotFound);
 });
