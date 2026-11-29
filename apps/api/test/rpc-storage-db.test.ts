@@ -115,7 +115,7 @@ test("database.create without a validated storage connection outside preview is 
   try {
     const exit = await callAs(handlers, "database.create", {
       envId: "env_prod",
-      version: "16",
+      version: "18",
       sizeClass: "small",
     });
     expect(failureOf(exit)?._tag).toBe("StorageRequired");
@@ -129,7 +129,7 @@ test("a preview database needs no storage connection", async () => {
   const handlers = buildHandlers(await seed(), { ...defaultPorts, authenticator });
   const exit = await callAs(handlers, "database.create", {
     envId: "env_pr",
-    version: "16",
+    version: "18",
     sizeClass: "nano",
   });
   expect(valueOfExit(exit)).toMatchObject({ envId: "env_pr", status: "creating", storageId: null });
@@ -171,7 +171,7 @@ test("a restore waits in awaiting_confirmation until restore.confirm, and a fail
   const storage = (await store.storage.list("org_acme"))[0];
   const created = await callAs(handlers, "database.create", {
     envId: "env_prod",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId: storage?.id,
   });
@@ -209,7 +209,7 @@ test("database.restore refuses a point in time outside the retention window", as
   const storage = (await store.storage.list("org_acme"))[0];
   const created = await callAs(handlers, "database.create", {
     envId: "env_prod",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId: storage?.id,
   });
@@ -233,7 +233,7 @@ test("storage.remove is refused while a database uses the connection", async () 
   const storage = (await store.storage.list("org_acme"))[0];
   await callAs(handlers, "database.create", {
     envId: "env_prod",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId: storage?.id,
   });

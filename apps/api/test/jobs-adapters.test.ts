@@ -34,7 +34,7 @@ const seededStore = async () => {
   await store.databases.put({
     id: "d-1",
     envId: "e-1",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId: null,
     status: "running",
@@ -44,7 +44,7 @@ const seededStore = async () => {
   await store.databases.put({
     id: "d-2",
     envId: "e-1",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId: null,
     status: "running",

@@ -25,7 +25,7 @@ const preview = { name: "pr-42", kind: "preview" as const };
 test("a non-preview database without a storage connection is refused with a fix", () => {
   const result = createManagedDatabase({
     environment: standard,
-    version: 16,
+    version: 18,
     sizeClass: "small",
     storageConnection: null,
   });
@@ -36,7 +36,7 @@ test("a non-preview database without a storage connection is refused with a fix"
 test("a non-preview database with a connection that failed validation is refused", () => {
   const result = createManagedDatabase({
     environment: standard,
-    version: 16,
+    version: 18,
     sizeClass: "small",
     storageConnection: { ...validated, status: "failed" },
   });
@@ -46,7 +46,7 @@ test("a non-preview database with a connection that failed validation is refused
 test("a preview database without a storage connection is accepted with no backup", () => {
   const result = createManagedDatabase({
     environment: preview,
-    version: 17,
+    version: 18,
     sizeClass: "nano",
     storageConnection: null,
   });
@@ -54,7 +54,7 @@ test("a preview database without a storage connection is accepted with no backup
     ok: true,
     value: {
       environment: "pr-42",
-      version: 17,
+      version: 18,
       sizeClass: "nano",
       storageConnection: null,
       connectionSecret: "DATABASE_URL",
@@ -67,7 +67,7 @@ test("a preview database without a storage connection is accepted with no backup
 test("a database returns the connection as a secret name, never a value", () => {
   const result = createManagedDatabase({
     environment: standard,
-    version: 16,
+    version: 18,
     sizeClass: "medium",
     storageConnection: validated,
   });
@@ -91,7 +91,7 @@ test("versions outside the proposed list and the custom class are refused", () =
   expect(
     createManagedDatabase({
       environment: preview,
-      version: 16,
+      version: 18,
       sizeClass: "custom",
       storageConnection: null,
     }).ok,
@@ -273,4 +273,19 @@ test("the raw error of a failed restore step is logged through Effect, and the o
   // The log names the error class only (telemetry-safe); the raw text stays in the outcome detail.
   expect(lines.some((line) => line.includes("pgBackRest exit 9"))).toBe(false);
   expect(lines.some((line) => line.includes("stopped with an error (Error)"))).toBe(true);
+});
+
+// Bug postgres-version-default: the CLI's default version, 18, was refused, while 18 is the one Postgres the image, the unit and
+// the restore plan run. Versions 16 and 17 have no image, so they are refused.
+test("Postgres 18, the image's version and the CLI default, is accepted; 16 and 17 are refused", () => {
+  const create = (version: number) =>
+    createManagedDatabase({
+      environment: preview,
+      version,
+      sizeClass: "nano",
+      storageConnection: null,
+    }).ok;
+  expect(create(18)).toBe(true);
+  expect(create(16)).toBe(false);
+  expect(create(17)).toBe(false);
 });

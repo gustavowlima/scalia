@@ -82,7 +82,7 @@ test("database.list carries lastBackupAt and walLagS @002-web @FR-051", async ()
   try {
     await callAs(url, "tok-owner", "database.create", {
       envId: "env_preview",
-      version: "17",
+      version: "18",
       sizeClass: "medium",
       idempotencyKey: KEY,
     });

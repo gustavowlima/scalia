@@ -43,7 +43,7 @@ describe.skipIf(!hasDb)("postgres store, 002-web fields", () => {
     const base = {
       id,
       envId,
-      version: "16",
+      version: "18",
       sizeClass: "small",
       storageId: null,
       status: "ready",

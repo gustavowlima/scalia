@@ -3,8 +3,9 @@ import type { ResourceClassName } from "@scalia/domain";
 import type { Result } from "@/domains/custom";
 import type { StorageConnection } from "@/storage/connection";
 
-// PROPOSAL: the supported major versions. Change this list only; the rest follows from it.
-export const POSTGRES_VERSIONS = [16, 17] as const;
+// The supported major versions: the ones the Scalia Postgres image runs (images/postgres), which the database unit and the
+// restore plan also assume (bug postgres-version-default). Change this list only with a new image.
+export const POSTGRES_VERSIONS = [18] as const;
 export type PostgresVersion = (typeof POSTGRES_VERSIONS)[number];
 
 // Named classes from the domain, without "custom": a database takes a fixed tier.

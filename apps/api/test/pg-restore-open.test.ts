@@ -52,7 +52,7 @@ describe.skipIf(!hasDb)("postgres: open restores", () => {
     await store.databases.put({
       id: databaseId,
       envId,
-      version: "16",
+      version: "18",
       sizeClass: "small",
       storageId: null,
       status: "ready",

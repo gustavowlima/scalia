@@ -8,7 +8,7 @@ const withDatabase = async () => {
   const srv = await serve(await seededStore());
   const created = await callAs(srv.url, "tok-owner", "database.create", {
     envId: "env_preview",
-    version: "17",
+    version: "18",
     sizeClass: "medium",
     idempotencyKey: KEY,
   });

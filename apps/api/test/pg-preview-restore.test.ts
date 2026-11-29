@@ -52,7 +52,7 @@ describe.skipIf(!hasDb)("postgres: preview databases and restore jobs", () => {
     await store.databases.put({
       id,
       envId,
-      version: "16",
+      version: "18",
       sizeClass: "small",
       storageId: null,
       status: "ready",
@@ -68,7 +68,7 @@ describe.skipIf(!hasDb)("postgres: preview databases and restore jobs", () => {
     await store.databases.put({
       id: databaseId,
       envId,
-      version: "16",
+      version: "18",
       sizeClass: "small",
       storageId: null,
       status: "ready",

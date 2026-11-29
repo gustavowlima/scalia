@@ -236,7 +236,7 @@ test("storage.list reports Object Lock, the last test and the databases that dep
 
   await callAs(handlers, "tok-owner", "database.create", {
     envId: "env_prod",
-    version: "16",
+    version: "18",
     sizeClass: "small",
     storageId,
   });
@@ -253,7 +253,7 @@ test("database.update stores consumers from the same project and refuses another
   const created = successValue(
     await callAs(handlers, "tok-owner", "database.create", {
       envId: "env_preview",
-      version: "16",
+      version: "18",
       sizeClass: "small",
     }),
   );
