@@ -96,3 +96,11 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   exercitada. Deletado também, w2 ficou limpo do mesmo jeito.
 - Sobra de teste: as pastas de segredos dos dois bancos limpos à mão antes desta funcionalidade continuam no índice selado
   de w1 e voltam a cada boot. Não há linha no painel para elas.
+
+## Novo registro de VM (spec vm-reenroll, 29/11/2026)
+
+- `scalia vm token --vm vm-098fd351` emitiu um token preso à VM de w2. Com o certificado de w2 trocado por um ilegível
+  (o mesmo caminho de um certificado vencido; o relógio do OrbStack não pode ser adiantado) e o token no ambiente, o
+  agent-net se registrou de novo com o **mesmo id**. A VM manteve nome, bloco 1 e endereço de malha 10.200.0.2.
+- O link voltou 10 s depois do novo registro, sem reiniciar o agent-net, depois do fix link-stale-identity. Antes, o
+  link, os logs e as métricas seguiam com o certificado lido no início do processo, e o mesmo valia para a renovação comum.

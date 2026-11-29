@@ -39,7 +39,7 @@ import {
 } from "@/net/dns";
 import { type ExecLinkService, makeExecLink, retryingLink } from "@/net/exec-link";
 import { type LogLevel, makeSyncHandlers } from "@/net/handlers";
-import { type LinkTls, loadLinkTls } from "@/net/identity";
+import { identityChanged, type LinkTls, loadLinkTls } from "@/net/identity";
 import { runLogPush } from "@/net/logs-push";
 import { runMetricsPush } from "@/net/metrics-push";
 import { registerVm, registrationNeed } from "@/net/registration";
@@ -224,6 +224,9 @@ export const liveDeps = (config: AgentConfig, link: ExecLinkService): AgentDeps 
   sealed: sealedSecretsOver(link),
   link,
 });
+
+// How often the connection loops check identity.json for a renewed or re-enrolled certificate (bug link-stale-identity).
+const IDENTITY_POLL = "10 seconds";
 
 const RESTART = Schedule.min([
   Schedule.exponential("500 millis", 2),
@@ -453,25 +456,35 @@ export const runAgent = (
       );
     const tlsOf = (identity: LinkTls, ca: string | undefined): LinkTls =>
       ca === undefined ? identity : { ...identity, ca };
+    // A connection loop runs with the identity as it is now, and starts again whenever identity.json changes (bug
+    // link-stale-identity): a renewed certificate, or a re-enrollment (spec vm-reenroll), reaches every connection.
+    const withIdentity = <E, R>(use: (identity: LinkTls) => Effect.Effect<never, E, R>) =>
+      Effect.forever(
+        Effect.gen(function* () {
+          const identity = yield* certificate;
+          yield* Effect.raceFirst(use(identity), identityChanged(files.identity, IDENTITY_POLL));
+        }),
+      );
     const link = supervise(
       "panel link",
       say,
-      Effect.gen(function* () {
-        const identity = yield* certificate;
-        const tls = tlsOf(identity, yield* panelCa);
-        return yield* runSync({
-          url: syncUrl(config),
-          cursorPath: files.cursor,
-          tls,
-          boot: Effect.void,
-          report: (error: SessionError) =>
-            say(
-              "warn",
-              `panel link ${syncUrl(config)} is down: ${error.cause}. Fix: ${error.fix}. Retrying with backoff.`,
-            ),
-          onSession: bootReport(tls),
-        }).pipe(Effect.provideService(SyncHandlers, handlers));
-      }),
+      withIdentity((identity) =>
+        Effect.gen(function* () {
+          const tls = tlsOf(identity, yield* panelCa);
+          return yield* runSync({
+            url: syncUrl(config),
+            cursorPath: files.cursor,
+            tls,
+            boot: Effect.void,
+            report: (error: SessionError) =>
+              say(
+                "warn",
+                `panel link ${syncUrl(config)} is down: ${error.cause}. Fix: ${error.fix}. Retrying with backoff.`,
+              ),
+            onSession: bootReport(tls),
+          }).pipe(Effect.provideService(SyncHandlers, handlers));
+        }),
+      ),
     );
 
     // Internal DNS (T051): a listener on each pair bridge's gateway, which the replica units name with DNS=. Names outside .internal
@@ -517,31 +530,33 @@ export const runAgent = (
     const logPush = supervise(
       "log push",
       say,
-      Effect.gen(function* () {
-        const identity = yield* certificate;
-        return yield* runLogPush({
-          url: syncUrl(config),
-          tls: tlsOf(identity, yield* panelCa),
-          say: (text) => say("warn", text),
-          retry: RECONNECT,
-        });
-      }),
+      withIdentity((identity) =>
+        Effect.gen(function* () {
+          return yield* runLogPush({
+            url: syncUrl(config),
+            tls: tlsOf(identity, yield* panelCa),
+            say: (text) => say("warn", text),
+            retry: RECONNECT,
+          });
+        }),
+      ),
     );
 
     // The metrics (ADR-034, T079): the counters of each replica, read through the exec socket and pushed every round.
     const metricsPush = supervise(
       "metrics push",
       say,
-      Effect.gen(function* () {
-        const identity = yield* certificate;
-        return yield* runMetricsPush({
-          link: deps.link,
-          url: syncUrl(config),
-          tls: tlsOf(identity, yield* panelCa),
-          say: (text) => say("warn", text),
-          retry: RECONNECT,
-        });
-      }),
+      withIdentity((identity) =>
+        Effect.gen(function* () {
+          return yield* runMetricsPush({
+            link: deps.link,
+            url: syncUrl(config),
+            tls: tlsOf(identity, yield* panelCa),
+            say: (text) => say("warn", text),
+            retry: RECONNECT,
+          });
+        }),
+      ),
     );
 
     // The certificate renewal (T028): the identity lives 24 h, so it is renewed over the link once half its life has passed.

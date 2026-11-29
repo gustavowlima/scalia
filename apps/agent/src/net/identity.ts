@@ -3,7 +3,7 @@
 // so agent-net holds it in memory only, for the TLS handshake. The link presents both as its client certificate (mTLS).
 // Without a certificate the link does not start: the refusal says why and how to fix it.
 
-import { Effect, FileSystem, Layer, Schema } from "effect";
+import { type Duration, Effect, FileSystem, Layer, Schema } from "effect";
 import * as Socket from "effect/socket/Socket";
 import type { ExecLinkService } from "@/net/exec-link";
 import type { Refusal } from "@/reconcile/types";
@@ -107,4 +107,19 @@ export const mtlsWebSocket = (tls: LinkTls): Layer.Layer<Socket.WebSocketConstru
       ...(headers === undefined ? {} : { headers }),
       tls: { cert: tls.cert, key: tls.key, ...(tls.ca === undefined ? {} : { ca: tls.ca }) },
     });
+  });
+
+// Ends once the identity file's contents differ from what they were when it started (bug link-stale-identity): a renewal or a
+// re-enrollment (spec vm-reenroll) rewrites the file, and the panel link must reconnect with the new certificate. An unreadable
+// file reads as empty, so a file that disappears also ends the watch.
+// ponytail: polled, not inotify; a renewal reaches the link within one interval, which is far inside the certificate's life.
+export const identityChanged = (
+  identityPath: string,
+  every: Duration.Input,
+): Effect.Effect<void, never, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const read = fs.readFileString(identityPath).pipe(Effect.orElseSucceed(() => ""));
+    const first = yield* read;
+    while ((yield* read) === first) yield* Effect.sleep(every);
   });
