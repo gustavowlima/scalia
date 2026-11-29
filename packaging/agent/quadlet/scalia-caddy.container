@@ -1,0 +1,34 @@
+# Caddy, the edge proxy (ADR-010, ADR-025, ADR-033; spec os-agnostic-hosts), run by Podman (Quadlet) on an edge VM. agent-exec
+# writes its config (/var/lib/scalia-exec/caddy/config.json) and the certificate pairs (/var/lib/scalia-caddy/tls), and reloads it
+# through the admin socket (/run/caddy/admin.sock) with `podman exec scalia-caddy caddy reload`. The paths are mounted at the same
+# place inside, so the config names files as the host sees them. The unit waits for the first config: the first caddy.reload
+# writes it and starts this unit (bug edge-caddy-first-config). install.sh fills the image.
+[Unit]
+Description=Caddy edge proxy (Scalia)
+After=network-online.target scalia-nftables.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/scalia-exec/caddy/config.json
+
+[Container]
+Image=__CADDY_IMAGE__
+ContainerName=scalia-caddy
+Network=host
+Exec=run --config /var/lib/scalia-exec/caddy/config.json
+# The directory, not the file: agent-exec replaces config.json atomically (a rename), which a file mount would not follow.
+Volume=/var/lib/scalia-exec/caddy:/var/lib/scalia-exec/caddy:ro
+Volume=/var/lib/scalia-caddy:/var/lib/scalia-caddy:ro
+Volume=/var/lib/caddy:/var/lib/caddy
+Volume=/run/caddy:/run/caddy
+# Ports 80 and 443 are the only privileged thing it does.
+DropCapability=ALL
+AddCapability=NET_BIND_SERVICE
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+ExecStartPre=/usr/bin/install -d -m 0750 /run/caddy
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

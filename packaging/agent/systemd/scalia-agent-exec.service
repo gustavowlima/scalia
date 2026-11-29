@@ -25,6 +25,9 @@ ExecStart=/usr/libexec/scalia/agent-exec
 # The socket directory. Root owns it and it is traversable (0755), so agent-net can reach the socket file.
 RuntimeDirectory=scalia
 RuntimeDirectoryMode=0755
+# Kept across restarts: the agent-net container mounts /run/scalia, and a directory made anew would leave its mount on the old
+# one, without the exec socket (spec os-agnostic-hosts).
+RuntimeDirectoryPreserve=yes
 # The sealed copies (keys, secrets, restore roots). Root only: agent-net never reads this directory.
 StateDirectory=scalia-exec
 StateDirectoryMode=0700

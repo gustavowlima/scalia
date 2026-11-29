@@ -1,36 +1,42 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { EDGE_CERT_DIR } from "@scalia/contracts";
+import { CADDY_ADMIN_SOCKET, CADDY_CONFIG_PATH, CADDY_CONTAINER } from "@/exec/caddy";
 
-// The edge unit (images/bootc/app/config/systemd/scalia-caddy.service) and the directories it depends on.
+// The edge's Caddy runs as a Podman service (packaging/agent/quadlet/scalia-caddy.container; spec os-agnostic-hosts), and the
+// directories it depends on. agent-exec writes the config and the certificate pairs on the host and drives Caddy's CLI inside the
+// container, so the container must see them at the host's paths.
 //
-// Two defects, both found on a VM with the pinned Caddy (2.11.9) and the real caddy user:
-// - ExecStart named ${CREDENTIALS_DIRECTORY}, which systemd does not expand in ExecStart: Caddy read /config.json and
-//   restarted forever. The credential directory is the specifier %d.
-// - StateDirectory=scalia-caddy runs a recursive chown on every start, so the certificate pair the agent wrote as
-//   root:caddy became caddy:caddy. The directories are created by tmpfiles.d instead, which does not recurse.
+// Found on a VM with the pinned Caddy (2.11.9) and the real caddy user: a StateDirectory for scalia-caddy chowned the pair the agent
+// wrote as root:caddy on every start. The directories are created by tmpfiles.d instead, which does not recurse.
 
-const ROOT = `${import.meta.dir}/../../../images/bootc`;
-const UNIT = readFileSync(`${ROOT}/app/config/systemd/scalia-caddy.service`, "utf8");
+const ROOT = `${import.meta.dir}/../../../packaging/agent`;
+const QUADLET = readFileSync(`${ROOT}/quadlet/scalia-caddy.container`, "utf8");
 // Read as empty when the file is missing, so the rule test fails on its own assertion, not on an unhandled read.
-const TMPFILES_PATH = `${ROOT}/app/config/tmpfiles.d/scalia-caddy.conf`;
+const TMPFILES_PATH = `${ROOT}/tmpfiles.d/scalia-caddy.conf`;
 const TMPFILES = existsSync(TMPFILES_PATH) ? readFileSync(TMPFILES_PATH, "utf8") : "";
-const CONTAINERFILE = readFileSync(`${ROOT}/app/Containerfile`, "utf8");
+const INSTALL = readFileSync(`${ROOT}/install.sh`, "utf8");
 
-const directive = (name: string): string | undefined =>
-  UNIT.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1];
+const values = (name: string): ReadonlyArray<string> =>
+  [...QUADLET.matchAll(new RegExp(`^${name}=(.*)$`, "gm"))].map((match) => match[1] ?? "");
+const dirname = (path: string) => path.slice(0, path.lastIndexOf("/"));
 
-test("ExecStart reads the Caddy config from the credential directory through the %d specifier", () => {
-  const execStart = directive("ExecStart");
-  expect(execStart).toBe("/usr/bin/caddy run --config %d/config.json --environ");
-  expect(UNIT).not.toContain(`$` + `{CREDENTIALS_DIRECTORY}`);
+test("Caddy runs from the config agent-exec writes, as the container agent-exec drives", () => {
+  expect(values("ContainerName")).toEqual([CADDY_CONTAINER]);
+  expect(values("Exec")).toEqual([`run --config ${CADDY_CONFIG_PATH}`]);
 });
 
-test("the edge unit has no StateDirectory for scalia-caddy, so systemd never chowns the certificate pair", () => {
-  const stateDirectories = [...UNIT.matchAll(/^StateDirectory=(.*)$/gm)].map((match) => match[1]);
-  expect(stateDirectories).not.toContain("scalia-caddy");
-  expect(directive("User")).toBe("caddy");
-  expect(directive("Group")).toBe("caddy");
+test("the config's directory is mounted, not the file, so an atomic replace of the config is seen", () => {
+  const configDir = dirname(CADDY_CONFIG_PATH);
+  expect(values("Volume")).toContain(`${configDir}:${configDir}:ro`);
+  expect(values("Volume").some((volume) => volume.startsWith(`${CADDY_CONFIG_PATH}:`))).toBe(false);
+});
+
+test("the certificate pairs and the admin socket are at the host's paths inside the container", () => {
+  const certificates = dirname(EDGE_CERT_DIR);
+  expect(values("Volume")).toContain(`${certificates}:${certificates}:ro`);
+  const socketDir = dirname(CADDY_ADMIN_SOCKET);
+  expect(values("Volume")).toContain(`${socketDir}:${socketDir}`);
 });
 
 test("tmpfiles.d creates the parent of EDGE_CERT_DIR and the pair's directory as root:caddy 0750", () => {
@@ -55,6 +61,6 @@ test("tmpfiles.d creates the parent of EDGE_CERT_DIR and the pair's directory as
   ]);
 });
 
-test("the app image ships the edge tmpfiles.d rule", () => {
-  expect(CONTAINERFILE).toContain("COPY images/bootc/app/config/tmpfiles.d/ /usr/lib/tmpfiles.d/");
+test("the installer ships the agent's tmpfiles.d rules", () => {
+  expect(INSTALL).toContain("tmpfiles.d");
 });

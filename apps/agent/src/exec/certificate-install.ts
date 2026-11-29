@@ -24,7 +24,7 @@ export type CertificateRefusal = Refusal<
 // scalia-agent-exec's state stays 0700 (ADR-025, FR-064).
 // The caddy user (scalia-caddy.service) reads the pair when Caddy loads it, so the directory and the files belong to the caddy
 // group and to root, and no one else reads them. The key is never world-readable. The group is declared in sysusers.d
-// (images/bootc/common/sysusers.d/scalia.conf) and looked up by name here.
+// (packaging/agent/sysusers.d/scalia-agent.conf) and looked up by name here.
 export const CADDY_GROUP = "caddy";
 const CERT_DIR_MODE = 0o750;
 const CERT_FILE_MODE = 0o440;
@@ -198,7 +198,7 @@ const caddyGroupId = Effect.gen(function* () {
       refuse(
         "files",
         `the ${CADDY_GROUP} group does not exist on this VM, so the caddy user cannot read the certificate files`,
-        "the image declares it in sysusers.d (images/bootc/common/sysusers.d/scalia.conf): run systemd-sysusers as root or reboot the image, then install the certificate again",
+        "the image declares it in sysusers.d (packaging/agent/sysusers.d/scalia-agent.conf): run systemd-sysusers as root or reboot the image, then install the certificate again",
       ),
     );
   return gid;

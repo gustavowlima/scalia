@@ -9,6 +9,10 @@ import { DELIVERY_KEY_NAME, provisionKeyPair } from "@/exec/keys";
 import { type CommandAnswer, fakeHost } from "./support/fake-host";
 import { fakeVault } from "./support/fake-seal";
 
+// The Caddy CLI runs inside its Podman service (spec os-agnostic-hosts): a reload is `podman exec scalia-caddy caddy ...`.
+const isCaddyCli = (argv: ReadonlyArray<string>) =>
+  argv.slice(0, 3).join(" ") === "podman exec scalia-caddy";
+
 const HOST = "*.apps.example.com";
 // The Caddy file base of the wildcard host (certificateFileBase): wildcard_ for the *.
 const BASE = `${EDGE_CERT_DIR}/wildcard_.apps.example.com`;
@@ -105,7 +109,7 @@ test("a certificate sealed for a host opens, is checked, and is written as 0400 
   expect(host.writtenModes).toContainEqual([`${STAGE_DIR}/key.pem`, 0o600]);
   expect(host.removed).toContain(STAGE_DIR);
   // Caddy is reloaded once, with the same argv caddy.ts gives for the config file.
-  const caddy = host.calls.filter((argv) => argv[0] === "caddy");
+  const caddy = host.calls.filter((argv) => isCaddyCli(argv));
   expect(caddy).toEqual([[...caddyReloadArgv(CADDY_CONFIG_PATH)]]);
   // The key and the certificate reach files only: no argv carries either body.
   expect(JSON.stringify(host.calls)).not.toContain("MARKER");
@@ -128,7 +132,7 @@ test("a certificate that does not parse is refused with a fix, and nothing is wr
   expect(refusal.fix.length).toBeGreaterThan(0);
   expect(host.files.some(([path]) => path.startsWith(EDGE_CERT_DIR))).toBe(false);
   expect(host.renamed).toEqual([]);
-  expect(host.calls.some((argv) => argv[0] === "caddy")).toBe(false);
+  expect(host.calls.some((argv) => isCaddyCli(argv))).toBe(false);
   expect(JSON.stringify(refusal)).not.toContain("MARKER");
 });
 
@@ -147,7 +151,7 @@ test("a key that does not belong to the certificate is refused, and nothing is w
   expect(refusal.kind).toBe("executor");
   expect(refusal.cause).toContain("is not a private key of its certificate");
   expect(host.renamed).toEqual([]);
-  expect(host.calls.some((argv) => argv[0] === "caddy")).toBe(false);
+  expect(host.calls.some((argv) => isCaddyCli(argv))).toBe(false);
   expect(JSON.stringify(refusal)).not.toContain("MARKER");
 });
 
@@ -164,7 +168,7 @@ test("a VM without the caddy group refuses with its cause and fix, and writes no
   expect(refusal.fix).toContain("sysusers.d");
   expect(host.files.some(([path]) => path.startsWith(EDGE_CERT_DIR))).toBe(false);
   expect(host.renamed).toEqual([]);
-  expect(host.calls.some((argv) => argv[0] === "caddy")).toBe(false);
+  expect(host.calls.some((argv) => isCaddyCli(argv))).toBe(false);
   expect(JSON.stringify(refusal)).not.toContain("MARKER");
 });
 
@@ -196,7 +200,7 @@ test("a bundle sealed to another edge's key is refused as a decrypt failure, wit
 test("a Caddy refusal puts the previous pair back, so the running edge and the next boot read the same files", async () => {
   const edge = await edgeKeys();
   const host = fakeHost(
-    (argv) => (argv[0] === "caddy" ? { exitCode: 1, output: "bad certificate" } : allOk(argv)),
+    (argv) => (isCaddyCli(argv) ? { exitCode: 1, output: "bad certificate" } : allOk(argv)),
     { [CERT_PATH]: "OLD-CERT", [KEY_PATH]: "OLD-KEY" },
     edge.sealed,
   );

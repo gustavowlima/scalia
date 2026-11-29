@@ -1,0 +1,35 @@
+# Scalia agent-net (ADR-007; spec os-agnostic-hosts): the agent's network process, run by Podman (Quadlet) on any Linux host. It
+# registers the VM, keeps the panel link (mTLS), pushes logs and metrics, and serves the internal DNS on the pair bridges'
+# gateways. It has no privilege: every operation goes to agent-exec (a binary on the host) over the exec socket in /run/scalia.
+# install.sh fills the image and the scalia-agent user's numeric uid and gid; host ids are kept (no user namespace), so the files it
+# writes under /var/lib/scalia and the exec socket's group (scalia-agent) match the host's.
+[Unit]
+Description=Scalia agent-net (panel link, registration, DNS; unprivileged)
+After=network-online.target scalia-agent-exec.service
+Wants=network-online.target scalia-agent-exec.service
+ConditionPathExists=/etc/scalia/agent.env
+
+[Container]
+Image=__AGENT_NET_IMAGE__
+ContainerName=scalia-agent-net
+# Host network: the panel link, and DNS listeners on the bridges' gateway addresses.
+Network=host
+User=__AGENT_UID__
+Group=__AGENT_GID__
+EnvironmentFile=/etc/scalia/agent.env
+Volume=/var/lib/scalia:/var/lib/scalia
+Volume=/run/scalia:/run/scalia
+Volume=/etc/scalia:/etc/scalia:ro
+# DNS on port 53 is the only privileged thing it does.
+DropCapability=ALL
+AddCapability=NET_BIND_SERVICE
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

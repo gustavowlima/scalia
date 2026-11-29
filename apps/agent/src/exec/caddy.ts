@@ -24,10 +24,17 @@ const CADDY_UNIT = "scalia-caddy.service";
 
 export type CaddyRefusal = Refusal<"caddy-io" | "caddy-reload">;
 
+// The Podman service Caddy runs as (packaging/agent/quadlet/scalia-caddy.container): the host has no caddy binary, so its CLI
+// runs inside the container, where the config and certificate paths are mounted at the host's paths (spec os-agnostic-hosts).
+export const CADDY_CONTAINER = "scalia-caddy";
+
 // The reload command for a config file that is already in place. Pure: the plan the runner executes. No --adapter: JSON
 // is Caddy's native format, and `--adapter json` is refused as an unrecognized adapter (checked on Caddy 2.6.2 and 2.11.4).
 // --force: Caddy skips a reload whose JSON is unchanged, so new certificate files behind load_files would never be read.
 export const caddyReloadArgv = (configPath: string): ReadonlyArray<string> => [
+  "podman",
+  "exec",
+  CADDY_CONTAINER,
   "caddy",
   "reload",
   "--config",
@@ -58,14 +65,11 @@ export const applyCaddyConfig = (
     if (!written.ok) return fail("caddy-io", written.error.cause, written.error.fix);
     const reload = yield* runner.run(caddyReloadArgv(configPath));
     if (reload.exitCode === 0) return { ok: true, value: undefined };
-    // No running Caddy (a fresh edge: the unit waits for a config file, bug edge-caddy-first-config): the config is validated,
-    // then the unit starts from it. A config Caddy refuses is put back as below.
+    // No running Caddy (a fresh edge: the unit waits for a config file, bug edge-caddy-first-config): the unit starts from the
+    // config. Caddy refuses a config it cannot load by not starting, and the config is put back as below.
     if (!(yield* fs.exists(CADDY_ADMIN_SOCKET).pipe(Effect.orElseSucceed(() => false)))) {
-      const valid = yield* runner.run(["caddy", "validate", "--config", configPath]);
-      if (valid.exitCode === 0) {
-        const started = yield* runner.run(["systemctl", "start", CADDY_UNIT]);
-        if (started.exitCode === 0) return { ok: true, value: undefined };
-      }
+      const started = yield* runner.run(["systemctl", "start", CADDY_UNIT]);
+      if (started.exitCode === 0) return { ok: true, value: undefined };
     }
     // Put the previous file back, so the next boot starts from the config that is still running.
     if (previous === undefined) yield* fs.remove(configPath, { force: true }).pipe(Effect.ignore);

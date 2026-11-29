@@ -1,6 +1,6 @@
 // The agent-exec entrypoint (ADR-007): the one root process of the agent. It serves the exec socket, and it runs what
 // agent-net asks for over that socket, nothing else. It refuses to start, with the cause and the fix, when it is not root
-// or when the agent-net group does not exist. The unit is images/bootc/app/config/systemd/scalia-agent-exec.service.
+// or when the agent-net group does not exist. The unit is packaging/agent/systemd/scalia-agent-exec.service.
 // Settings are environment variables only; a flag would not be read, so an argument is refused.
 
 import { EXEC_SOCKET_PATH } from "@scalia/contracts";
@@ -96,7 +96,7 @@ export const main = async (
   if (gid === undefined) {
     await refusal({
       cause: `the group ${config.value.group} does not exist`,
-      fix: "create the agent user and its group with systemd-sysusers (images/bootc/common/sysusers.d/scalia.conf), or set SCALIA_EXEC_GROUP",
+      fix: "create the agent user and its group with systemd-sysusers (packaging/agent/sysusers.d/scalia-agent.conf), or set SCALIA_EXEC_GROUP",
     });
     await hostRuntime.dispose();
     return 2;

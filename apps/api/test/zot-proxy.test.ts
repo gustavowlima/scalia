@@ -3,7 +3,7 @@ import { createIntermediateCa, createRootCa, issueAgentCert } from "@/pki/ca";
 
 // T026: the Zot proxy maps a client certificate's subject to a Zot user. The agent pattern must match the subject the panel's
 // CA issues to a VM, or every agent pull is refused with 403 (the pattern said CN=agent-*, the CA issues CN=vm-<id>).
-const CADDYFILE = `${import.meta.dir}/../../../images/bootc/control/config/zot/zot-proxy.Caddyfile`;
+const CADDYFILE = `${import.meta.dir}/../../../packaging/control/zot/zot-proxy.Caddyfile`;
 
 test("the agent pattern of the Zot proxy matches the subject the panel issues to a VM, and nothing broader", async () => {
   const text = await Bun.file(CADDYFILE).text();

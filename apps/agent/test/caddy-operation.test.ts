@@ -48,15 +48,16 @@ test("caddy.reload refuses with a fix when the config cannot be written, and run
 
 // Bug edge-caddy-first-config: on a fresh edge Caddy is not running (its unit needs a config file that does not exist yet), so
 // the first caddy.reload had no admin socket to reach, the file was put back, and Caddy never started: no domain could be served
-// or certified. With no running Caddy, the config is validated and the unit is started from it.
-test("the first config of an edge, with no running Caddy, is validated and starts the Caddy unit", async () => {
+// or certified. With no running Caddy, the unit is started from the config (spec os-agnostic-hosts: Caddy runs in its Podman
+// service, so there is no caddy binary on the host to validate with; Caddy refuses a config it cannot load by not starting).
+test("the first config of an edge, with no running Caddy, starts the Caddy unit", async () => {
   const { fakeCommandRunner: runnerOf } = await import("./support/fake-host");
   const { BunServices } = await import("@effect/platform-bun");
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const configPath = `${mkdtempSync(`${tmpdir()}/caddy-`)}/config.json`;
   const runner = runnerOf((args) =>
-    args[0] === "caddy" && args[1] === "reload"
+    args.includes("caddy") && args.includes("reload")
       ? {
           exitCode: 1,
           output: "dial unix /run/caddy/admin.sock: connect: no such file or directory",
@@ -69,6 +70,5 @@ test("the first config of an edge, with no running Caddy, is validated and start
     ),
   );
   expect(result).toEqual({ ok: true, value: undefined });
-  expect(runner.calls).toContainEqual(["caddy", "validate", "--config", configPath]);
   expect(runner.calls).toContainEqual(["systemctl", "start", "scalia-caddy.service"]);
 });

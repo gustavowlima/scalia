@@ -92,7 +92,18 @@ test("the config is written to the state file and reloaded through the admin soc
   expect(result).toEqual({ ok: true, value: undefined });
   expect(JSON.parse(await readFile(configPath, "utf8"))).toEqual(config);
   expect(calls).toEqual([
-    ["caddy", "reload", "--config", configPath, "--address", CADDY_ADMIN_ADDRESS, "--force"],
+    [
+      "podman",
+      "exec",
+      "scalia-caddy",
+      "caddy",
+      "reload",
+      "--config",
+      configPath,
+      "--address",
+      CADDY_ADMIN_ADDRESS,
+      "--force",
+    ],
   ]);
 });
 

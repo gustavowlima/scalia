@@ -1,7 +1,7 @@
 // The LUKS state volume and the vault record (T056, ADR-019, spike D6). The 0400 files of the sealed vault can sit inside a
 // LUKS2 volume file, so a copy of the disk without the key shows only ciphertext. vault.provision (provisionVault) makes
 // the choice once and writes it to VAULT_RECORD_FILE: the record is the authority for the backend, and seal.ts reads it on
-// every operation. The boot unit (images/bootc/app/config/systemd/scalia-state-luks.service) opens and mounts the volume
+// every operation. The boot unit (packaging/agent/systemd/scalia-state-luks.service) opens and mounts the volume
 // before agent-exec starts; seal.ts refuses to write while it is not mounted from the volume.
 //
 // Why the key is sealed this way: where a TPM is usable, systemd-creds seals the volume key to it (the key file is a

@@ -3,11 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The state volume's unit (images/bootc/app/config/systemd/scalia-state-luks.service) runs its shell lines as root with the
+// The state volume's unit (packaging/agent/systemd/scalia-state-luks.service) runs its shell lines as root with the
 // absolute paths of the image. This test runs the same lines through sh, with the absolute /usr/bin and /usr/sbin paths
 // pointed at recording fakes, and checks the order of the steps and that a failed step leaves no loop device attached.
 
-const UNIT = `${import.meta.dir}/../../../images/bootc/app/config/systemd/scalia-state-luks.service`;
+const UNIT = `${import.meta.dir}/../../../packaging/agent/systemd/scalia-state-luks.service`;
 const LOOP = "/dev/loop7";
 const LOOP_LINE = /^\/dev\/loop\d+$/;
 const MACHINE_ID = "0123456789abcdef0123456789abcdef";

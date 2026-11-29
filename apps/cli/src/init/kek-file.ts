@@ -12,7 +12,7 @@ export type KekOwner = { readonly uid: number; readonly gid: number };
 const refuse = (cause: string, fix: string) =>
   new PlatError({ message: "scalia init stopped", cause, fix });
 
-// The mode of the directory that holds the KEK file, the one images/bootc/control/config/tmpfiles.d/scalia.conf gives it.
+// The mode of the directory that holds the KEK file, the one packaging/control/tmpfiles.d/scalia.conf gives it.
 const KEK_DIR_MODE = 0o755;
 
 // The uid and gid of the panel's user, read with `id` (an argv array, never a shell string). Refused before anything is

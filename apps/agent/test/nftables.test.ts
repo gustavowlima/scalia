@@ -16,7 +16,7 @@ test("the ruleset is one file loaded by one nft -f, so it applies as one transac
 
 // Bug nftables-lost-on-reboot: the ruleset lived under /run, a tmpfs, so a reboot without the panel left the VM with no
 // firewall. It lives in agent-exec's state directory, and the boot unit loads that same file before the network comes up.
-const NFT_UNIT = `${import.meta.dir}/../../../images/bootc/app/config/systemd/scalia-nftables.service`;
+const NFT_UNIT = `${import.meta.dir}/../../../packaging/agent/systemd/scalia-nftables.service`;
 
 test("the ruleset file survives a reboot, and the boot unit loads the file the plan writes", async () => {
   const path = planNftables(table).files[0]?.path ?? "";

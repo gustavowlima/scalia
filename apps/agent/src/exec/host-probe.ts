@@ -194,7 +194,8 @@ export const probeFacts = Effect.all(
       return parseBootedAt(text, new Date());
     }),
     podman: versionOf(["podman", "--version"]),
-    caddy: versionOf(["caddy", "version"]),
+    // Caddy runs as a Podman service on an edge (spec os-agnostic-hosts); a worker has none, and reports null.
+    caddy: versionOf(["podman", "exec", "scalia-caddy", "caddy", "version"]),
   },
   { concurrency: "unbounded" },
 );

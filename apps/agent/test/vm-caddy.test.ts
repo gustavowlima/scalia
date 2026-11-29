@@ -41,7 +41,7 @@ beforeAll(async () => {
       "systemd-run",
       `--unit=${unit}`,
       "--collect",
-      // The edge unit (images/bootc/app/config/systemd/scalia-caddy.service) creates /run/caddy through its
+      // The edge unit (packaging/agent/quadlet/scalia-caddy.container) creates /run/caddy through its
       // RuntimeDirectory; systemd-run must do the same, or the admin socket has no directory to bind in.
       "--property=RuntimeDirectory=caddy",
       "caddy",

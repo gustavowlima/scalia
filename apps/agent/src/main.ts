@@ -3,7 +3,7 @@
 // (net/exec-link.ts). Order matters: boot recovery runs first, from the saved state and the sealed secrets, so the replicas
 // come back while the panel is unreachable. Then the VM registers once (if it has no identity yet), and the panel link
 // (mTLS, wss only), the DNS server (if configured) run until SIGTERM or SIGINT stops them.
-// Every line the agent writes is redacted first. The unit is images/bootc/app/config/systemd/scalia-agent-net.service.
+// Every line the agent writes is redacted first. It runs as the Podman service packaging/agent/quadlet/scalia-agent-net.container.
 
 import { BunHttpClient, BunServices } from "@effect/platform-bun";
 import {
