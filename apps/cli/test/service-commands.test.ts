@@ -190,11 +190,13 @@ test("deploy sends the digest and repository apart, with an idempotency key, and
     release: 2,
     phases: [{ name: "deploy", status: "done" }],
   });
-  const sent = asked.find((call) => call.tag === "deploy.start")?.payload as Record<string, string>;
+  const sent = Schema.decodeUnknownSync(DeployStartRequest)(
+    asked.find((call) => call.tag === "deploy.start")?.payload,
+  );
   expect(sent.serviceId).toBe("svc-1");
   expect(sent.imageDigest).toBe(DIGEST);
   expect(sent.repository).toBe("reg/app");
-  expect(sent.idempotencyKey.length).toBeGreaterThan(0);
+  expect(sent.idempotencyKey?.length ?? 0).toBeGreaterThan(0);
 });
 
 test("deploy refuses an image named by tag, before anything is sent to deploy", async () => {

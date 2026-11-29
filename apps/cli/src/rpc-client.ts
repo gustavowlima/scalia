@@ -628,7 +628,11 @@ export const panelClient: PanelClient = {
           }),
         ).pipe(
           Effect.map((points) => {
-            const latest = points.reduce((at, point) => (point.at > at ? point.at : at), "");
+            const latest =
+              points
+                .map((point) => point.at)
+                .sort()
+                .at(-1) ?? "";
             const value = points
               .filter((point) => point.at === latest)
               .reduce((sum, point) => sum + point.value, 0);
