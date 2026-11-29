@@ -328,3 +328,21 @@ test("an edge VM registration calls the edge hook once, and a worker registratio
       }),
   );
 });
+
+// T073 (audit, 2026-11-29): the host facts sent at registration were dropped until the first boot report; they are stored.
+test("a registration stores the host facts the VM sent", async () => {
+  const store = createInMemoryStore();
+  const token = await seedToken(store);
+  await withPanel(store, async (base) => {
+    const reply = (await (await post(base, await registrationBody(token))).json()) as {
+      vmId: string;
+    };
+    expect((await store.vms.get(reply.vmId))?.capabilities).toEqual({
+      kvm: true,
+      vtpm: false,
+      cpus: 4,
+      memoryMb: 8192,
+      diskMb: 100_000,
+    });
+  });
+});

@@ -112,6 +112,8 @@ const register = (
         state: "registering",
         replicaBlock: String(block),
         wgIp: wgAddress.value,
+        // The host facts the VM sent (T073): the scheduler can place on it before its first boot report arrives.
+        capabilities: body.hardware,
       }),
     );
     // The digest the VM booted with is the baseline its boot reports are checked against (T073): a later digest that
