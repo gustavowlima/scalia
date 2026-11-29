@@ -116,3 +116,31 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   domínio próprio); versão em milissegundos numa coluna `integer`; e token ilegível derrubando o painel na partida.
 - Não exercitado: a API real do Cloudflare. A credencial do `cloudflared` na máquina foi recusada pelo classificador de
   segurança. O teste `tests/integration/cloudflare-dns.test.ts` roda com um token em arquivo e uma zona.
+
+## Hosts agnósticos ao sistema operacional (spec os-agnostic-hosts, 29/11/2026)
+
+`packaging/agent/install.sh` instalou o agente em duas máquinas novas e migrou a borda:
+
+| Máquina | Sistema | Podman | Resultado |
+|---|---|---|---|
+| scalia-w3 | Ubuntu 24.04 | 4.9.3 | registro, cofre `file`, `ready`, malha; réplica recusada pelo Podman 4.9 (abaixo) |
+| scalia-w4 | Debian 13 | 5.4.2 | registro na primeira tentativa, `ready`, réplica do release 22 servindo pela borda |
+| scalia-edge | Ubuntu 26.04 | 5.7.0 | migrada das unidades antigas para `install.sh --edge`: Caddy como serviço Quadlet |
+
+- `agent-net` roda como contêiner Quadlet: uid 989, só `CAP_NET_BIND_SERVICE`, raiz somente leitura. `agent-exec` segue como
+  binário no host. `scalia vm list` mostra `ubuntu 24.04, kernel ...` e `debian 13, kernel ...`.
+- Atualização com `install.sh` de novo: a identidade da VM ficou (mesmo `vmId`), a escolha do cofre ficou, o token usado saiu do
+  `agent.env`, e `agent-exec` reiniciou no binário novo.
+- Deploy de `web/production/api` com a réplica no w4 e o Caddy em Quadlet na borda: `Done`, 1 timeout de 3 s no primeiro pedido
+  da sonda, antes do passo de tráfego, e 0 falhas no resto (~160 pedidos); sonda parada depois: 56/56.
+- Achado e corrigido (cada um com teste que falhava antes): `vault-failed-provision-leftover`,
+  `vault-volume-closed-after-provision`, `contact-overwrites-ready`, `agent-units-listed-as-replicas`,
+  `refused-start-leaves-unit` (`.specify/bugs/`). Também no instalador: escolha do cofre (`--vault`), cosign e as faixas
+  `containers` do `/etc/subuid` na verificação e na instalação, reinício do `agent-exec` na atualização, o diretório do Caddy
+  dono root, e a mensagem `[object Object]` do envio de métricas.
+- Podman 4.9 (Ubuntu 24.04): uma réplica iniciada pelo systemd é recusada com `the container needs a user namespace with size
+  67278 that is bigger than the maximum value allowed with userns=auto 65536`; o mesmo comando num shell sobe. Com
+  `UserNS=auto:size=65536` sobe também sob o systemd. O instalador agora exige Podman 5; trocar a unidade da réplica para o
+  tamanho explícito muda o texto esperado nos testes de contrato e fica para decisão do desenvolvedor.
+- Ambiente (não é produto): o gVisor copiado precisa dos auxiliares de `/usr/bin/gvisor-bin`, e o gerador `lxc` do OrbStack põe
+  um drop-in em todo serviço, que o agente recusa com razão. Os dois foram resolvidos à mão nas máquinas novas.

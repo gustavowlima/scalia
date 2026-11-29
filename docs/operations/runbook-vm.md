@@ -9,9 +9,9 @@ Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. 
    - the expiry must be later than now and at most 24 hours away;
    - the token is shown once; the panel stores only its SHA-256 hash;
    - the token is single use: once used, it no longer works; an expired token is refused.
-3. On the VM, the agent sends the token, the CSR public key, the capabilities (`kvm`, `vtpm`, `cpus`, `memoryMb`, `diskMb`), and the OS image digest, in the form `sha256:` followed by 64 lowercase hex characters. The panel answers with the certificate, the `vmId`, and the panel version (`apps/agent/src/net/registration.ts`, `apps/agent/src/net/report.ts`).
+3. On the VM, the agent sends the token, the CSR public key, the capabilities (`kvm`, `vtpm`, `cpus`, `memoryMb`, `diskMb`), and the host's operating system (`{ id, version, kernel }`, from `/etc/os-release` and `uname -r`; spec `os-agnostic-hosts`). The panel answers with the certificate, the `vmId`, and the panel version (`apps/agent/src/net/registration.ts`, `apps/agent/src/net/report.ts`).
 4. The panel takes the registration at `POST /agent/register` (`apps/api/src/agent/register.ts`) and claims the token only after the certificate is signed. The claim is one row in the `registration_claim` table, keyed by the token hash, so a restart does not make a used token usable again (`apps/api/src/agent/registration-claims.ts`). On the VM, the agent takes the token from `SCALIA_REGISTRATION_TOKEN` and the panel URL from `SCALIA_PANEL_URL`, both in `/etc/scalia/agent.env` (see [processes.md](processes.md#2-agent)). Remove the token line from that file after the VM has registered, then restart `scalia-agent-net.service`. The panel link starts after registration, with the VM's certificate. The end-to-end run on a control VM is still pending (T028).
-5. Enrollment needs the exec group. `agent-net` reaches the root `agent-exec` only through its socket, `/run/scalia/agent-exec.sock`, which is `root:scalia-agent` with mode `0660`. The group comes from `images/bootc/common/sysusers.d/scalia.conf`; `agent-exec` refuses to start when `SCALIA_EXEC_GROUP` (default `scalia-agent`) does not exist. Check with `getent group scalia-agent` and `ls -l /run/scalia/agent-exec.sock` before the first registration, and see [processes.md](processes.md#settings-agent-exec).
+5. Enrollment needs the exec group. `agent-net` reaches the root `agent-exec` only through its socket, `/run/scalia/agent-exec.sock`, which is `root:scalia-agent` with mode `0660`. The group comes from `packaging/agent/sysusers.d/scalia-agent.conf`; `agent-exec` refuses to start when `SCALIA_EXEC_GROUP` (default `scalia-agent`) does not exist. Check with `getent group scalia-agent` and `ls -l /run/scalia/agent-exec.sock` before the first registration, and see [processes.md](processes.md#settings-agent-exec).
 
 ## 2. States
 
@@ -19,7 +19,7 @@ Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. 
 |---|---|---|
 | `registering` | Enrolling; no verified state yet | `ready` |
 | `ready` | Accepts replicas | `cordoned`, `unreachable`, `drift` |
-| `drift` | Digest differs from the expected one | `ready`, `cordoned` |
+| `drift` | Reserved; nothing sets it (an OS or kernel change is not drift) | `ready`, `cordoned` |
 | `cordoned` | No new work | `ready`, `draining`, `maintenance` |
 | `draining` | Replicas leaving | `cordoned`, `maintenance`, `decommissioned` |
 | `maintenance` | Under maintenance | `ready`, `decommissioned` |
@@ -28,13 +28,11 @@ Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. 
 
 Any change outside this table is refused (`packages/domain/src/states.ts`).
 
-## 3. Drift
+## 3. Operating system
 
-- Reported digest differs from the expected one: the VM moves from `ready` to `drift`.
-- Digest matches again: the VM moves from `drift` back to `ready`.
-- Unknown digest (no report, or no expected value): the state does not change.
-- Rule: a VM in `drift` receives no replicas (RF-53).
-- Pending: the scheduler does not receive the VM state (`apps/api/src/scheduler/schedule.ts`), and digest comparison is not connected to the API (T073). Today the rule is not applied at scheduling.
+- The operator chooses and upgrades the operating system; Scalia ships only its agent (spec `os-agnostic-hosts`).
+- Each registration and boot report records the distribution, version and kernel on the VM (`scalia vm list` shows them). An upgrade keeps the VM `ready`.
+- The `drift` state stays in the state machine for a later integrity signal; nothing sets it today. A VM in `drift` would receive no replicas (RF-53).
 
 ## 4. Cordon, drain, maintenance and decommission
 

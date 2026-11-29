@@ -31,7 +31,22 @@ const FakeGroup = RpcGroup.make(
 const asked: Array<{ readonly tag: string; readonly payload: unknown }> = [];
 const vm = (state: string) => ({ id: "vm-1", orgId: "org-1", name: "a", roles: ["worker"], state });
 const handlers = FakeGroup.toLayer({
-  "vm.list": () => Effect.succeed([vm("cordoned")]),
+  "vm.list": () =>
+    Effect.succeed([
+      vm("cordoned"),
+      {
+        ...vm("ready"),
+        id: "vm-2",
+        name: "b",
+        os: { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" },
+      },
+      {
+        ...vm("ready"),
+        id: "vm-3",
+        name: "c",
+        os: { id: "arch", version: "", kernel: "6.12.1-arch1-1" },
+      },
+    ]),
   "vm.get": () => Effect.succeed(vm("ready")),
   "vm.createRegistrationToken": (payload) =>
     Effect.sync(() => {
@@ -107,4 +122,14 @@ test("vm token --vm binds the token to the named VM, with its roles", async () =
   const sent = Schema.decodeUnknownSync(VmCreateRegistrationTokenRequest)(asked[0]?.payload);
   expect(sent.vmId).toBe("vm-1");
   expect(sent.roles).toEqual(["worker"]);
+});
+
+// spec os-agnostic-hosts (FR-002): vm list shows the operating system each VM reported, and nothing for one that has not.
+test("vm list shows each VM's reported operating system", async () => {
+  const vms = await run(panelClient.listVms());
+  expect(vms.map((item) => item.os)).toEqual([
+    undefined,
+    "ubuntu 24.04, kernel 6.8.0-48-generic",
+    "arch, kernel 6.12.1-arch1-1",
+  ]);
 });

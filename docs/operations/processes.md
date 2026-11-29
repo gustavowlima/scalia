@@ -7,7 +7,7 @@ Status: **partial**. This page is the reference for the processes an operator ru
 ### Start
 
 - From a checkout: `bun run start` in `apps/api` (`bun src/index.ts`). The schema step is `bun run db:migrate` (`bun src/db/migrate.ts`).
-- In the control VM image: `/usr/libexec/scalia/scalia-api`, built from `apps/api/src/index.ts` (`PANEL_ENTRY`), and `/usr/libexec/scalia/scalia-migrate`, built from `apps/api/src/db/migrate.ts` (`MIGRATE_ENTRY`). The panel unit sets `SCALIA_WEB_DIST=/usr/share/scalia/web` and `SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations`.
+- On a control VM: `/usr/libexec/scalia/scalia-api`, built from `apps/api/src/index.ts` (`PANEL_ENTRY`), and `/usr/libexec/scalia/scalia-migrate`, built from `apps/api/src/db/migrate.ts` (`MIGRATE_ENTRY`). The panel unit sets `SCALIA_WEB_DIST=/usr/share/scalia/web` and `SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations`.
 
 ### Settings
 
@@ -60,7 +60,7 @@ A failure in the server or the jobs ends the process. `SIGTERM` and `SIGINT` clo
 
 `apps/api/src/db/migrate.ts` applies the pending migrations in one transaction and exits 0 (`schema is up to date` or `applied N migration(s)`). It exits 1 with the cause and the fix when it cannot. It reads only `SCALIA_DB_URL` and `SCALIA_MIGRATIONS_DIR`.
 
-In the control image this is `scalia-panel-migrate.service`, a oneshot that runs before the panel on every start. It has its own env file, `/etc/scalia/migrate.env`, with only `SCALIA_DB_URL` (the template is `images/bootc/control/config/env/migrate.env.tmpl`). The panel's env file holds the Better Auth secret and the agent CA paths, and the migrate step does not read it.
+On a control VM this is `scalia-panel-migrate.service`, a oneshot that runs before the panel on every start. It has its own env file, `/etc/scalia/migrate.env`, with only `SCALIA_DB_URL` (the template is `packaging/control/env/migrate.env.tmpl`). The panel's env file holds the Better Auth secret and the agent CA paths, and the migrate step does not read it.
 
 ### Known gaps
 
@@ -70,7 +70,7 @@ In the control image this is `scalia-panel-migrate.service`, a oneshot that runs
 
 ## 2. Agent
 
-The agent is two processes (ADR-007). Both are built from `apps/agent` in the app image (`images/bootc/app/Containerfile`):
+The agent is two processes (ADR-007). Both are built from `apps/agent`. Any systemd Linux host runs them; the operating system is not ours (spec `os-agnostic-hosts`). `packaging/agent/install.sh` installs them:
 
 | Process | Entry | User | What it does |
 |---|---|---|---|
@@ -80,7 +80,7 @@ The agent is two processes (ADR-007). Both are built from `apps/agent` in the ap
 ### Start
 
 - From a checkout: `bun run start` in `apps/agent` (`bun run src/main.ts`) for `agent-net`. `agent-exec` runs as root from `src/exec-main.ts`; it refuses to start as anyone else.
-- In the app VM image: `scalia-agent-exec.service` runs `/usr/libexec/scalia/agent-exec`, and `scalia-agent-net.service` runs `/usr/libexec/scalia/agent-net`.
+- On a host installed with `install.sh`: `scalia-agent-exec.service` runs the binary `/usr/libexec/scalia/agent-exec` on the host (it administers the host as root). `scalia-agent-net.service` is a Podman Quadlet service (`/etc/containers/systemd/scalia-agent-net.container`) that runs the `agent-net` image (`images/agent-net/Containerfile`) with host network, as the `scalia-agent` uid and gid, with only `NET_BIND_SERVICE`. On an edge, Caddy is a Quadlet service too (`scalia-caddy.container`, image `images/caddy/Containerfile`).
 
 ### Settings: agent-net
 
@@ -96,7 +96,7 @@ Each setting is a flag or an environment variable. A flag wins over the variable
 
 Notes:
 
-- The default panel URL points at loopback, so a bare start never reaches a remote panel. The template for `/etc/scalia/agent.env` (`images/bootc/app/config/env/agent.env.tmpl`) sets `SCALIA_PANEL_URL=https://<PANEL_HOST>:8443`. `PANEL_HOST` is the panel's name, not its IP (see [panel-proxy.md](panel-proxy.md)).
+- The default panel URL points at loopback, so a bare start never reaches a remote panel. The template for `/etc/scalia/agent.env` (`packaging/agent/env/agent.env.tmpl`) sets `SCALIA_PANEL_URL=https://<PANEL_HOST>:8443`. `PANEL_HOST` is the panel's name, not its IP (see [panel-proxy.md](panel-proxy.md)).
 - The link itself is `wss:` on the same host, derived from the `https:` URL.
 - A refusal exits with code 2 and prints `configuration refused: <cause>. Fix: <how>`. A failure while running exits with code 1. A stop on `SIGTERM` or `SIGINT` exits with code 0.
 
@@ -107,7 +107,7 @@ Notes:
 | Variable | Default | Meaning |
 |---|---|---|
 | `SCALIA_EXEC_SOCKET` | `/run/scalia/agent-exec.sock` | Socket it serves. Must be absolute |
-| `SCALIA_EXEC_GROUP` | `scalia-agent` | Group allowed to open the socket. Must exist (created by `images/bootc/common/sysusers.d/scalia.conf`) |
+| `SCALIA_EXEC_GROUP` | `scalia-agent` | Group allowed to open the socket. Must exist (created by `packaging/agent/sysusers.d/scalia-agent.conf`) |
 
 Socket and directory: the socket directory `/run/scalia` is root-owned, mode `0755`; the socket is owned by `root:scalia-agent` with mode `0660` (`apps/agent/src/exec/exec-socket.ts`). Only root and the `scalia-agent` group, which is the `agent-net` user alone, can connect. `agent-exec` refuses to start when it is not root (`agent-exec must run as root`) or when the group does not exist (`the group ... does not exist`), each with a fix line, and exits with code 2.
 
@@ -133,43 +133,43 @@ The agent logs `agent-net started: panel <url>, exec socket <path>` when the par
 ### Known gaps
 
 - **The link needs a registered VM.** Until `identity.json` exists and `agent-exec` has the identity key, the link does not start, and the VM runs its last saved state (ADR-002).
-- **The edge Caddy unit does not match the agent's paths.** See [caddy-version.md](caddy-version.md), finding 3.
 
 ## 3. Systemd units
 
-Units are in `images/bootc/<image>/config/systemd/`. "Enabled" means the image's `Containerfile` runs `systemctl enable`.
+### Control VM (`packaging/control/`)
 
-### Control image (`images/bootc/control/`)
+The units and configs are in `packaging/control/`; the operator installs them on the control VMs (there is no control installer yet). Users come from `packaging/control/sysusers.d/scalia-control.conf`.
 
-| Unit | Source | Enabled | Settings file | Runs as | Notes |
-|---|---|---|---|---|---|
-| `etcd.service` | `images/bootc/common/systemd/` | yes | `/etc/etcd/etcd.yaml` | `etcd` | etcd member (T023) |
-| `scalia-patroni.service` | `control/config/systemd/` | yes | `/etc/scalia/patroni.env` | `postgres` | Patroni for the panel PostgreSQL (T025) |
-| `scalia-panel-migrate.service` | `control/config/systemd/` | no; pulled in by the panel's `Requires=` | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, before the panel |
-| `scalia-panel.service` | `control/config/systemd/` | yes | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`. Requires the migrate unit |
-| `scalia-panel-proxy.service` | `control/config/systemd/` | yes | `/etc/scalia/panel-proxy.env` | `panel-proxy` | Caddy with `/etc/panel-proxy/Caddyfile`, on the WireGuard address, port 8443 |
-| `scalia-zot.service` | `control/config/systemd/` | yes | `/etc/scalia/zot.env` | `zot` | Zot registry on loopback (T026) |
-| `scalia-zot-proxy.service` | `control/config/systemd/` | yes | `/etc/scalia/zot-proxy.env` | `zot-proxy` | Caddy with `/etc/zot-proxy/Caddyfile`, mTLS to Zot |
-| `victoria-logs.service` | `control/config/systemd/` | yes | `/etc/scalia/control.env` | `victoria` | Platform logs, on the WireGuard address (ADR-034) |
-| `victoria-metrics.service` | `control/config/systemd/` | yes | `/etc/scalia/control.env` | `victoria` | Replica metrics, on the WireGuard address (ADR-034) |
-| `wg-quick@wg0.service` | distribution | yes | `/etc/wireguard/wg0.conf` | root | WireGuard mesh (ADR-012) |
-
-The witness image enables only `etcd.service` and `wg-quick@wg0.service` (`images/bootc/witness/`).
-
-### App image (`images/bootc/app/`)
-
-| Unit | Enabled | Settings | Runs as | Notes |
+| Unit | Source | Settings file | Runs as | Notes |
 |---|---|---|---|---|
-| `scalia-agent-exec.service` | yes | none (defaults) | `root` | `/usr/libexec/scalia/agent-exec`. Creates `/run/scalia` (0755) and `/var/lib/scalia-exec` (0700). At start it re-applies the sealed mesh config, so `wg0` comes back after a reboot with the panel off (ADR-012) |
-| `scalia-agent-net.service` | yes | `/etc/scalia/agent.env` | `scalia-agent` | `/usr/libexec/scalia/agent-net`. Only `CAP_NET_BIND_SERVICE` |
-| `scalia-nftables.service` | yes | none | root | Applies `/var/lib/scalia-exec/nftables.nft` (ADR-023) |
-| `scalia-caddy.service` | yes | none | `caddy` | Edge proxy. Its paths do not match the agent's (see [caddy-version.md](caddy-version.md)) |
+| `etcd.service` | `systemd/` | `/etc/etcd/etcd.yaml` (`etcd/`, witness: `etcd-witness/`) | `etcd` | etcd member (T023) |
+| `scalia-patroni.service` | `systemd/` | `/etc/scalia/patroni.env` | `postgres` | Patroni for the panel PostgreSQL (T025) |
+| `scalia-panel-migrate.service` | `systemd/` | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, pulled in by the panel's `Requires=` |
+| `scalia-panel.service` | `systemd/` | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`. Requires the migrate unit |
+| `scalia-panel-proxy.service` | `systemd/` | `/etc/scalia/panel-proxy.env` | `panel-proxy` | Caddy with `/etc/panel-proxy/Caddyfile`, on the WireGuard address, port 8443 |
+| `scalia-zot.service` | `systemd/` | `/etc/scalia/zot.env` | `zot` | Zot registry on loopback (T026) |
+| `scalia-zot-proxy.service` | `systemd/` | `/etc/scalia/zot-proxy.env` | `zot-proxy` | Caddy with `/etc/zot-proxy/Caddyfile`, mTLS to Zot |
+| `victoria-logs.service` | `systemd/` | `/etc/scalia/control.env` | `victoria` | Platform logs, on the WireGuard address (ADR-034) |
+| `victoria-metrics.service` | `systemd/` | `/etc/scalia/control.env` | `victoria` | Replica metrics, on the WireGuard address (ADR-034) |
+| `wg-quick@wg0.service` | distribution | `/etc/wireguard/wg0.conf` | root | WireGuard mesh (ADR-012) |
+
+The witness VM runs only `etcd.service` and `wg-quick@wg0.service`.
+
+### App and edge VMs (`packaging/agent/`, installed by `install.sh`)
+
+| Unit | Kind | Settings | Runs as | Notes |
+|---|---|---|---|---|
+| `scalia-agent-exec.service` | host unit | none (defaults) | `root` | `/usr/libexec/scalia/agent-exec`. Creates `/run/scalia` (0755) and `/var/lib/scalia-exec` (0700). At start it re-applies the sealed mesh config, so `wg0` comes back after a reboot with the panel off (ADR-012) |
+| `scalia-agent-net.service` | Quadlet | `/etc/scalia/agent.env` | `scalia-agent` uid/gid | The `agent-net` image, host network, read-only root, only `NET_BIND_SERVICE` |
+| `scalia-nftables.service` | host unit | none | root | Applies `/var/lib/scalia-exec/nftables.nft` (ADR-023) |
+| `scalia-state-luks.service` | host unit | none | root | Opens the LUKS state vault |
+| `scalia-caddy.service` | Quadlet, edge only | `/var/lib/scalia-exec/caddy/config.json` | `NET_BIND_SERVICE` only | Edge proxy. agent-exec writes its config and starts it on the first `caddy.reload`, then reloads it with `podman exec scalia-caddy caddy reload` |
 
 ## 4. First boot order
 
 ### Control VM (two of them, plus the witness)
 
-1. Provisioning writes the files that are not in the image: `/etc/wireguard/wg0.conf`, `/etc/scalia/{control,migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env`, the TLS files, the agent CA files. Nothing secret is in the image.
+1. Provisioning writes the host-specific files: `/etc/wireguard/wg0.conf`, `/etc/scalia/{control,migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env`, the TLS files, the agent CA files. Nothing secret is in `packaging/`.
 2. `wg-quick@wg0` joins the mesh and gives the VM its WireGuard address.
 3. The etcd member and `scalia-patroni.service` start (T025). The witness VM runs only etcd (T024).
 4. `scalia-panel-migrate.service` runs the schema step against the database. It exits 0 when nothing is pending, so it is safe on every start. It retries on failure, because Postgres can still be electing its primary.
@@ -180,7 +180,7 @@ The witness image enables only `etcd.service` and `wg-quick@wg0.service` (`image
 
 ### App VM
 
-1. The image boots. `agent-exec` starts first (`Before=scalia-agent-net.service`) and creates `/run/scalia`. There is no saved state yet.
-2. An operator issues a registration token (`vm.createRegistrationToken`, with the role and an expiry of at most 24 hours; see the [VM runbook](runbook-vm.md)) and writes it into `/etc/scalia/agent.env` as `SCALIA_REGISTRATION_TOKEN`. The unit reads that file.
+1. `install.sh` installs and starts the units. `agent-exec` starts first (`Before=scalia-agent-net.service`) and creates `/run/scalia`. There is no saved state yet.
+2. An operator issues a registration token (`vm.createRegistrationToken`, with the role and an expiry of at most 24 hours; see the [VM runbook](runbook-vm.md)) and passes it to `install.sh --token-file`, which writes it into `/etc/scalia/agent.env` as `SCALIA_REGISTRATION_TOKEN`. The unit reads that file.
 3. `agent-net` starts, registers and writes `identity.json`. The token is single use. Remove the line from `/etc/scalia/agent.env` after registration, then restart `scalia-agent-net.service`.
 4. The panel link connects once the agent presents its certificate. Until then the VM runs its last saved state, and a panel outage does not stop the apps (ADR-002).

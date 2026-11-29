@@ -4,7 +4,7 @@ Status: **checked on 2.11.9 for config validity; the runtime checks are local, n
 
 ## Why this page exists
 
-The images pin Caddy 2.11.9 (`images/bootc/control/Containerfile`, `CADDY_VERSION`; `images/bootc/app/Containerfile`, `xcaddy build v2.11.9`). The earlier checks ran on other builds: the VM test notes Caddy 2.11.4 (the Ubuntu archive build, `apps/agent/test/vm-caddy.test.ts`), and the apt candidate on that VM is 2.6.2, which "does not run the same reload path" (`apps/agent/src/exec/caddy.ts`). Each config the repo generates is checked here with the version the image ships.
+The edge Caddy image pins Caddy 2.11.9 (`images/caddy/Containerfile`, `xcaddy build v2.11.9` with `caddy-ratelimit`). The control VM's proxies use the distribution's `caddy` binary (`packaging/control/systemd/scalia-panel-proxy.service`); install 2.11.9 there. The earlier checks ran on other builds: the VM test notes Caddy 2.11.4 (the Ubuntu archive build, `apps/agent/test/vm-caddy.test.ts`), and the apt candidate on that VM is 2.6.2, which "does not run the same reload path" (`apps/agent/src/exec/caddy.ts`). Each config the repo generates is checked here with the version the image ships.
 
 ## Version used
 
@@ -19,8 +19,8 @@ The control image installs the upstream release binary, checked against its publ
 
 | Config | Where it comes from | Form |
 |---|---|---|
-| Panel TLS proxy | `images/bootc/control/config/panel-proxy.Caddyfile` | Caddyfile |
-| Zot TLS proxy | `images/bootc/control/config/zot/zot-proxy.Caddyfile` | Caddyfile |
+| Panel TLS proxy | `packaging/control/panel-proxy.Caddyfile` | Caddyfile |
+| Zot TLS proxy | `packaging/control/zot/zot-proxy.Caddyfile` | Caddyfile |
 | Edge config | `buildCaddyConfig` in `apps/api/src/network/caddy.ts`, written by the agent (`apps/agent/src/exec/caddy.ts`) | JSON |
 | VM test config | `config()` in `apps/agent/test/vm-caddy.test.ts` | JSON |
 
@@ -62,10 +62,10 @@ The Zot proxy first returned `403` even for the valid CI certificate. That was n
 
 1. **The server certificate file must hold the full chain.** The leaf alone fails verification in a client that trusts only the root. `server.crt` for `PANEL_HOST` and `ZOT_HOST` must be leaf plus intermediate. Provisioning must write it that way (see `panel-proxy.md`, section 4).
 2. **The Zot proxy does not strip `X-Client-Cert-Subject`.** The panel proxy removes the client's copy and sets its own. The Zot proxy passes the client's header through. Zot does not read it, so there is no effect today. Recorded in `docs/debt.md`.
-3. **The edge Caddy unit does not match the agent's file paths.** `scalia-caddy.service` reads `/run/scalia/caddy.json` and the comment names `/run/caddy/admin.sock`. The agent writes `/var/lib/scalia-exec/caddy/config.json` (`CADDY_CONFIG_PATH`) and uses `unix//run/scalia/caddy-admin.sock`. The unit's `ConditionPathExists` would stop it from starting. Not fixed here: the file is in `images/bootc/app/**`, which this change does not own. Recorded in `docs/debt.md`.
+3. **The edge Caddy unit did not match the agent's file paths.** Fixed by the Quadlet service (`packaging/agent/quadlet/scalia-caddy.container`): it runs with the config agent-exec writes (`/var/lib/scalia-exec/caddy/config.json`), mounted at the same path, and agent-exec reloads it with `podman exec scalia-caddy caddy reload`. Checked on the OrbStack edge.
 
 ## Decision
 
-- Keep **Caddy 2.11.9** in both images. Every generated config validates on it.
+- Keep **Caddy 2.11.9** on the edge image and on the control VMs. Every generated config validates on it.
 - Do not use the VM's 2.11.4 or the apt 2.6.2 build for any check of the image.
 - Re-run this page's checks when the pin changes.

@@ -1,6 +1,6 @@
 # Panel TLS proxy and agent registration
 
-Status: **in the control image; the agent link is wired end to end in code; not yet run on a control VM.** The proxy config is `images/bootc/control/config/panel-proxy.Caddyfile`, and its unit is `images/bootc/control/config/systemd/scalia-panel-proxy.service`. The Containerfile copies both and enables the unit. The `panel-proxy` user is in `images/bootc/common/sysusers.d/scalia.conf`. Related: [processes.md](processes.md) (variables and start order), [install.md](install.md) (where this fits), [runbook-vm.md](runbook-vm.md) (enrollment), [caddy-version.md](caddy-version.md) (the Caddy 2.11.9 checks).
+Status: **run on the OrbStack control VM (`scalia-ctl`); the agent link works end to end through it.** The proxy config is `packaging/control/panel-proxy.Caddyfile`, and its unit is `packaging/control/systemd/scalia-panel-proxy.service`. The `panel-proxy` user is in `packaging/control/sysusers.d/scalia-control.conf`. Related: [processes.md](processes.md) (variables and start order), [install.md](install.md) (where this fits), [runbook-vm.md](runbook-vm.md) (enrollment), [caddy-version.md](caddy-version.md) (the Caddy 2.11.9 checks).
 
 ## 1. Problem
 
@@ -77,6 +77,6 @@ Done on the developer's Mac with Caddy v2.11.9 (`caddy version`), the version pi
 | Site addressed by IP | Handshake fails for every client tried; the name works (section 2) |
 | Start without `auto_https disable_redirects` | Fails: cannot bind port 80 as a non-root user (earlier run) |
 
-The Zot proxy (`images/bootc/control/config/zot/zot-proxy.Caddyfile`, port 5443) was run the same way: the CI certificate gets its `Authorization` replaced with the mapped credentials, a certificate outside the allow-list gets `403`, and the handshake refuses a client with no certificate. Details, and the `403` that a local service on port 5000 caused in the first try, are in [caddy-version.md](caddy-version.md).
+The Zot proxy (`packaging/control/zot/zot-proxy.Caddyfile`, port 5443) was run the same way: the CI certificate gets its `Authorization` replaced with the mapped credentials, a certificate outside the allow-list gets `403`, and the handshake refuses a client with no certificate. Details, and the `403` that a local service on port 5000 caused in the first try, are in [caddy-version.md](caddy-version.md).
 
 These checks are the reason for the settings in section 2. They do not replace an end-to-end test on a control VM with the real panel and an agent.

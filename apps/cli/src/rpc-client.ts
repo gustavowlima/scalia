@@ -76,11 +76,20 @@ const toStorage = (storage: {
   bucket: storage.bucket,
 });
 // The panel reports one state string; cordoned and maintenance are read from it. Assumed vocabulary, verify against the panel.
-const toVm = (vm: { readonly id: string; readonly state: string }) => ({
+const toVm = (vm: {
+  readonly id: string;
+  readonly state: string;
+  readonly os?: { readonly id: string; readonly version: string; readonly kernel: string };
+}) => ({
   id: vm.id,
   status: vm.state,
   cordoned: vm.state === "cordoned",
   maintenance: vm.state === "maintenance",
+  ...(vm.os === undefined
+    ? {}
+    : {
+        os: `${[vm.os.id, vm.os.version].filter((part) => part !== "").join(" ")}, kernel ${vm.os.kernel}`,
+      }),
 });
 const toAudit = (event: {
   readonly at: string;

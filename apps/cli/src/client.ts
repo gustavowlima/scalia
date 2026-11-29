@@ -104,6 +104,8 @@ export interface Vm {
   readonly status: string;
   readonly cordoned: boolean;
   readonly maintenance: boolean;
+  // The host's operating system as one line ("ubuntu 24.04, kernel 6.8.0"); absent until the VM has reported one.
+  readonly os?: string;
 }
 
 export interface VmToken {
