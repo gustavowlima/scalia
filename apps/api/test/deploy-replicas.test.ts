@@ -31,7 +31,7 @@ import { createPostgresStore } from "@/rpc/pg-store";
 import { PanelStore } from "@/rpc/store";
 import { drain, type ReplicaMove, VmFleet } from "@/vms/actions";
 import { recordingAgentHub } from "./support/agent-hub-fake";
-import { fakeEdgeStore } from "./support/edge-fakes";
+import { type EdgeWorld, fakeEdgeStore } from "./support/edge-fakes";
 
 const url = process.env.SCALIA_DB_URL ?? "";
 const hasDb = url !== "";
@@ -131,6 +131,7 @@ const driverFor = async (
   answer: Parameters<typeof recordingAgentHub>[0],
   units: Layer.Layer<ReplicaUnits> = renderer,
   secrets: Layer.Layer<ReplicaSecrets> = noReplicaSecrets,
+  edges: EdgeWorld = { orgOf: {}, vms: {}, targets: {} },
 ) => {
   const hub = recordingAgentHub(answer);
   const context = Layer.mergeAll(
@@ -140,7 +141,7 @@ const driverFor = async (
     replicaRowsPostgres.pipe(Layer.provide(PanelDbLive)),
     firewallRowsPostgres.pipe(Layer.provide(PanelDbLive)),
     units,
-    Layer.succeed(EdgeStore, fakeEdgeStore({ orgOf: {}, vms: {}, targets: {} })),
+    Layer.succeed(EdgeStore, fakeEdgeStore(edges)),
     secrets,
   );
   const runtime = ManagedRuntime.make(context);
@@ -473,6 +474,53 @@ test.skipIf(!hasDb)(
         { op: "replica.stop", replicaId: replicaIdOf(seeded.releaseId) },
       ]);
       expect((await rowOf(sql, replicaIdOf(seeded.releaseId)))?.status).toBe("stopped");
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
+// Bug rollback-keeps-new-route: when one edge accepted the new routes and another refused, the rollback stopped the new replicas
+// and left the first edge pointing at them. The rollback of an exposed service reloads its edges after the stop.
+test.skipIf(!hasDb)(
+  "the rollback of an exposed service reloads its edges after stopping the new replicas",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      const edge = {
+        id: "edge-rollback",
+        name: "edge-rollback",
+        roles: ["edge"],
+        state: "ready",
+        lastSeenAt: Date.now(),
+        deliveryPublicKey: null,
+      };
+      const { published, driver } = await driverFor(
+        () => ({ ok: true }),
+        renderer,
+        noReplicaSecrets,
+        {
+          orgOf: { [seeded.host]: seeded.orgId },
+          vms: { [seeded.orgId]: [edge] },
+          targets: {
+            [seeded.orgId]: [
+              {
+                host: seeded.host,
+                serviceId: seeded.serviceId,
+                port: 8080,
+                health: { path: "/healthz", intervalSeconds: 5, timeoutSeconds: 2, threshold: 3 },
+                ips: ["10.96.16.9"],
+              },
+            ],
+          },
+        },
+      );
+      const actions = plan([], [{ releaseNumber: 1, replicaId: replicaIdOf(seeded.releaseId) }]);
+      expect(await driver.scaleNew(seeded.serviceId, DIGEST, actions)).toEqual({ ok: true });
+      expect(await driver.rollback(seeded.serviceId)).toEqual({ ok: true });
+      const ops = sentOperations(published).map((op) => op.op);
+      expect(ops.lastIndexOf("caddy.reload")).toBeGreaterThan(ops.indexOf("replica.stop"));
     } finally {
       await sql.close();
     }

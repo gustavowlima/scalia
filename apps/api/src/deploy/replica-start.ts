@@ -655,6 +655,19 @@ const rollbackProgram = Effect.fnUntraced(function* (serviceId: string) {
   // The rolled-back replicas leave their VMs' rulesets (FR-004); a refused apply fails the rollback with its cause.
   yield* applyVmFirewalls([...stoppedOn]);
   yield* publishAddressSets([...stoppedOn]);
+  // An edge may have taken the new routes before another refused them (bug rollback-keeps-new-route): the edges get the routes
+  // again, now of the live release (the rolled-back replicas are stopped). An edge that refuses still serves the live release,
+  // so its refusal is logged and the rollback stands.
+  const store = yield* PanelStore;
+  const service = yield* Effect.promise(() => store.services.get(serviceId));
+  if (service?.exposed === true)
+    yield* routeServiceTraffic(serviceId).pipe(
+      Effect.catch((conflict) =>
+        Effect.logWarning(
+          `rollback of ${serviceId}: the edges were not reloaded: ${conflict.cause}`,
+        ),
+      ),
+    );
 });
 
 export const replicaDriverWith = (context: Context.Context<ReplicaServices>): ReplicaDriver => {
