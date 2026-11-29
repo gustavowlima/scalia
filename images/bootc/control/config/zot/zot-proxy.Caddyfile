@@ -5,7 +5,7 @@
 #
 # Two allow-lists must agree and change together: the CN map below, and the users in zot.json accessControl.
 #   CN=ci-push            -> zot user ci-push      (read, create, update)  push from CI only
-#   CN=agent-<vm id>      -> zot user agent-pull   (read)                  pull by agents only
+#   CN=vm-<vm id>         -> zot user agent-pull   (read)                  pull by agents only (the panel issues CN=vm-<id>)
 #   any other CN          -> 403 here, and Zot is never called (default deny)
 # A certificate not issued by the Scalia CA fails in the TLS handshake; Zot receives nothing.
 #
@@ -35,7 +35,7 @@ https://{$ZOT_HOST}:5443 {
 
 	map {http.request.tls.client.subject} {zot_auth} {
 		~^CN=ci-push$ "{$ZOT_AUTH_CI}"
-		~^CN=agent-[a-z0-9-]+$ "{$ZOT_AUTH_AGENT}"
+		~^CN=vm-[a-z0-9-]+$ "{$ZOT_AUTH_AGENT}"
 		default ""
 	}
 

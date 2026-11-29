@@ -78,7 +78,7 @@
 - [~] T023 [P] Criar Containerfile bootc das VMs de controle (painel, Postgres + Patroni, etcd, Zot, VictoriaLogs, VictoriaMetrics) em `images/bootc/control/Containerfile`
 - [~] T024 [P] Criar Containerfile bootc da VM testemunha (só etcd) em `images/bootc/witness/Containerfile`
 - [~] T025 Configurar etcd de 3 nós (mTLS) e Postgres do painel com Patroni nas VMs de controle em `images/bootc/control/config/`
-- [~] T026 [P] Configurar Zot com backend S3, push só por CI e pull por mTLS em `images/bootc/control/config/zot.json` — depende do D4b: proxy com verificação de certificado de cliente e mapeamento CN→usuário do Zot
+- [~] T026 [P] Configurar Zot com backend S3, push só por CI e pull por mTLS em `images/bootc/control/config/zot.json` — depende do D4b: proxy com verificação de certificado de cliente e mapeamento CN→usuário do Zot — atualizado em 29/11/2026: corrigido o mapeamento de CN do proxy (`CN=vm-<id>`, bug `zot-proxy-agent-cn`, teste `apps/api/test/zot-proxy.test.ts`); pendentes: pull por mTLS no agente (`/etc/containers/certs.d`), certificado de CI para push, provisionamento e validação num VM de controle com S3
 
 ### Agente mínimo
 
