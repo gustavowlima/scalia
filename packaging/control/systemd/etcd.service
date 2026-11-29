@@ -2,7 +2,7 @@
 # The member configuration is /etc/etcd/etcd.yaml, rendered by provisioning from the template in config/etcd/.
 [Unit]
 Description=etcd member (Scalia control-plane DCS)
-Documentation=ADR-029
+# See ADR-029.
 After=network-online.target wg-quick@wg0.service
 Wants=network-online.target
 ConditionPathExists=/etc/etcd/etcd.yaml

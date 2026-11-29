@@ -7,14 +7,14 @@ import { AgentCaResult } from "@scalia/contracts";
 import { Effect, FileSystem, Path } from "effect";
 import { PlatError } from "@/client";
 import type { KekOwner } from "@/init/kek-file";
-import { panelStepPath, runPanelStep } from "@/init/panel-step";
+import { panelStepCommand, runPanelStep } from "@/init/panel-step";
 
 export const INTERMEDIATE_COMMON_NAME = "Scalia agent CA";
 export const ROOT_CERT_FILE = "root-ca.pem";
 export const ROOT_KEY_FILE = "root-ca.key";
 
 const CA_STEP = {
-  script: panelStepPath("agent-ca"),
+  command: panelStepCommand("agent-ca"),
   what: "agent CA",
   unreported: "Run scalia init again: no CA file was written",
 };

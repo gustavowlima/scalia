@@ -1,7 +1,7 @@
 # etcd member, control plane (ADR-029): 3 members, two control VMs and one witness VM, all over WireGuard.
 # TEMPLATE. Provisioning renders the __UPPER_CASE__ placeholders on the host and never stores them in the image:
 #   __ETCD_NAME__              member name, unique in the cluster (control-1, control-2, witness-1)
-#   __WG_IP__                  this VM's WireGuard address (10.200.x.y)
+#   __BIND_IP__                  this VM's WireGuard address (10.200.x.y)
 #   __ETCD_INITIAL_CLUSTER__   name=https://ip:2380 for the 3 members; only read on the first bootstrap
 # TLS files are placed by provisioning in /etc/etcd/tls (mode 0640, group etcd). Use a dedicated etcd CA, not the
 # agent CA (ADR-022), so an agent certificate can never authenticate to etcd.
@@ -9,10 +9,10 @@
 # first bootstrap, not here.
 name: __ETCD_NAME__
 data-dir: /var/lib/etcd
-listen-client-urls: https://__WG_IP__:2379,https://127.0.0.1:2379
-advertise-client-urls: https://__WG_IP__:2379
-listen-peer-urls: https://__WG_IP__:2380
-initial-advertise-peer-urls: https://__WG_IP__:2380
+listen-client-urls: https://__BIND_IP__:2379,https://127.0.0.1:2379
+advertise-client-urls: https://__BIND_IP__:2379
+listen-peer-urls: https://__BIND_IP__:2380
+initial-advertise-peer-urls: https://__BIND_IP__:2380
 initial-cluster: __ETCD_INITIAL_CLUSTER__
 initial-cluster-token: scalia-control
 # "new" only for the first bootstrap. A member that joins an existing cluster is started with "existing".

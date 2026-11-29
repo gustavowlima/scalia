@@ -24,7 +24,7 @@
 }
 
 https://{$ZOT_HOST}:5443 {
-	bind {$WG_IP}
+	bind {$BIND_IP}
 
 	tls /etc/zot-proxy/tls/server.crt /etc/zot-proxy/tls/server.key {
 		client_auth {

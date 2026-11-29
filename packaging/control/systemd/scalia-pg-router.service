@@ -1,0 +1,19 @@
+# The panel's router to the Postgres primary (spec control-install): HAProxy from the distribution with its own config, so the
+# distribution's haproxy.service and /etc/haproxy stay untouched.
+[Unit]
+Description=Router from the panel to the Postgres primary (Scalia)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/scalia/pg-router.cfg
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/haproxy -Ws -f /etc/scalia/pg-router.cfg
+ExecReload=/bin/kill -USR2 $MAINPID
+DynamicUser=yes
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

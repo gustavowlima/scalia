@@ -1,0 +1,24 @@
+# VictoriaLogs, the platform logs (ADR-034; spec control-install), run by Podman on BIND_IP:9428. install.sh fills the image
+# (packaging/control/images.env) and the address.
+[Unit]
+Description=VictoriaLogs (Scalia platform logs)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=__VICTORIA_LOGS_IMAGE__
+ContainerName=victoria-logs
+Network=host
+Exec=-storageDataPath=/storage -retentionPeriod=30d -httpListenAddr=__BIND_IP__:9428
+Volume=/var/lib/victoria/logs:/storage
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+MemoryMax=2G
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

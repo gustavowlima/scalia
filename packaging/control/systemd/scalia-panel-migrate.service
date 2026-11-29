@@ -5,7 +5,7 @@
 # the Better Auth secret and the agent CA are not in this process. No privilege beyond the scalia-panel user.
 [Unit]
 Description=Scalia panel database migrations
-Documentation=ADR-032
+# See ADR-032.
 After=network-online.target scalia-patroni.service
 Wants=network-online.target
 Requires=scalia-patroni.service

@@ -28,7 +28,7 @@
 }
 
 https://{$PANEL_HOST}:8443 {
-	bind {$WG_IP}
+	bind {$BIND_IP}
 
 	tls /etc/panel-proxy/tls/server.crt /etc/panel-proxy/tls/server.key {
 		client_auth {

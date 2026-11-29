@@ -3,7 +3,7 @@
 # /run is tmpfs: after a reboot the ruleset is written again by agent-net from its local state, so this unit only applies it.
 [Unit]
 Description=Scalia network isolation (nftables ruleset from the agent)
-Documentation=ADR-023
+# See ADR-023.
 Before=network-pre.target
 Wants=network-pre.target
 ConditionPathExists=/var/lib/scalia-exec/nftables.nft

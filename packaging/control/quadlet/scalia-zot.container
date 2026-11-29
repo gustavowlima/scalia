@@ -1,0 +1,25 @@
+# Zot, the OCI registry (ADR-026; spec control-install), run by Podman on 127.0.0.1:5000 behind scalia-zot-proxy. Its blobs are
+# in the operator's S3 bucket (credentials in /etc/scalia/zot.env); /var/cache/zot holds the local metadata. install.sh fills
+# the image (packaging/control/images.env).
+[Unit]
+Description=Zot OCI registry (Scalia images)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=__ZOT_IMAGE__
+ContainerName=scalia-zot
+Network=host
+EnvironmentFile=/etc/scalia/zot.env
+Exec=serve /etc/zot/config.json
+Volume=/etc/zot:/etc/zot:ro
+Volume=/var/cache/zot:/var/cache/zot
+DropCapability=ALL
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

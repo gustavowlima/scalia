@@ -1,0 +1,24 @@
+# VictoriaMetrics, the replica metrics (ADR-034; spec control-install), run by Podman on 127.0.0.1:8428. install.sh fills the
+# image (packaging/control/images.env).
+[Unit]
+Description=VictoriaMetrics (Scalia replica metrics)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=__VICTORIA_METRICS_IMAGE__
+ContainerName=victoria-metrics
+Network=host
+Exec=-storageDataPath=/storage -retentionPeriod=30d -httpListenAddr=127.0.0.1:8428
+Volume=/var/lib/victoria/metrics:/storage
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+MemoryMax=2G
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

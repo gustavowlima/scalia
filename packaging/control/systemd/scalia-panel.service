@@ -2,10 +2,12 @@
 # The binary is compiled in the image build from PANEL_ENTRY; the built web app is in /usr/share/scalia/web.
 [Unit]
 Description=Scalia panel
-Documentation=ADR-024
+# See ADR-024.
 After=network-online.target scalia-patroni.service scalia-panel-migrate.service
 Wants=network-online.target
-Requires=scalia-panel-migrate.service
+# Wants, not Requires: the migrate step can fail while Patroni elects a primary (it retries on its own), and a Requires would
+# cancel this start for good. The panel refuses to start while a migration is pending, and Restart=always retries it.
+Wants=scalia-panel-migrate.service
 ConditionPathExists=/etc/scalia/panel.env
 
 [Service]

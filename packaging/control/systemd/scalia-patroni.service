@@ -1,7 +1,7 @@
 # Patroni supervising the panel PostgreSQL 18 (ADR-029). Runs as postgres, created by the PGDG RPM.
 [Unit]
 Description=Patroni (panel PostgreSQL HA)
-Documentation=ADR-029
+# See ADR-029.
 After=network-online.target wg-quick@wg0.service
 Wants=network-online.target
 ConditionPathExists=/etc/patroni/tls/rest.crt
@@ -21,7 +21,7 @@ Restart=on-failure
 RestartSec=5
 RuntimeDirectory=patroni
 RuntimeDirectoryMode=0750
-StateDirectory=scalia-panel/pg
+StateDirectory=scalia-pg
 StateDirectoryMode=0700
 
 [Install]

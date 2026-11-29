@@ -1,0 +1,30 @@
+# The panel's TLS proxy (ADR-007, ADR-022; spec control-install): our Caddy image (images/caddy, 2.11.9), run by Podman. It
+# terminates TLS for PANEL_HOST on BIND_IP:8443, asks agents for their certificate (the agent CA from scalia init) and passes the
+# subject to the panel on 127.0.0.1:8080. It starts once scalia init has written the agent CA. install.sh fills the image.
+[Unit]
+Description=TLS proxy in front of the Scalia panel
+After=network-online.target scalia-panel.service
+Wants=network-online.target
+ConditionPathExists=/etc/panel-proxy/tls/scalia-agent-ca.crt
+
+[Container]
+Image=__CADDY_IMAGE__
+ContainerName=scalia-panel-proxy
+Network=host
+EnvironmentFile=/etc/scalia/panel-proxy.env
+Exec=run --config /etc/panel-proxy/Caddyfile --adapter caddyfile
+Volume=/etc/panel-proxy:/etc/panel-proxy:ro
+Volume=/var/lib/panel-proxy:/var/lib/caddy
+DropCapability=ALL
+# The image's caddy binary carries cap_net_bind_service as a file capability; the kernel refuses to exec it unless the
+# capability is in the bounding set, so it stays (the ports here are not privileged).
+AddCapability=NET_BIND_SERVICE
+NoNewPrivileges=true
+ReadOnly=true
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

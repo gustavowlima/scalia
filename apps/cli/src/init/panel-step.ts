@@ -13,12 +13,23 @@ const encoder = new TextEncoder();
 const refuse = (cause: string, fix: string) =>
   new PlatError({ message: "scalia init stopped", cause, fix });
 
-// This file is apps/cli/src/init/panel-step.ts; the steps are apps/api/src/cli/<name>.ts in the same repository.
-export const panelStepPath = (name: string): string =>
-  fileURLToPath(new URL(`../../../api/src/cli/${name}.ts`, import.meta.url));
+// The argv of one step (spec control-install). On an installed control node the steps are binaries built beside the panel
+// (packaging/control/build-panel.sh) in the directory SCALIA_INIT_STEPS_DIR names: <dir>/scalia-init-<name>. In a checkout,
+// bun runs the source, apps/api/src/cli/<name>.ts next to this file's apps/cli.
+export const panelStepCommand = (
+  name: string,
+  stepsDir: string | undefined = process.env.SCALIA_INIT_STEPS_DIR,
+): ReadonlyArray<string> =>
+  stepsDir === undefined || stepsDir === ""
+    ? [process.execPath, fileURLToPath(new URL(`../../../api/src/cli/${name}.ts`, import.meta.url))]
+    : [`${stepsDir}/scalia-init-${name}`];
 
 export const runPanelStep = Effect.fnUntraced(function* <A, I>(
-  step: { readonly script: string; readonly what: string; readonly unreported: string },
+  step: {
+    readonly command: ReadonlyArray<string>;
+    readonly what: string;
+    readonly unreported: string;
+  },
   request: unknown,
   result: Schema.Codec<A, I>,
 ): Effect.fn.Return<A, PlatError, ChildProcessSpawner.ChildProcessSpawner> {
@@ -26,7 +37,7 @@ export const runPanelStep = Effect.fnUntraced(function* <A, I>(
   const output = yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        ChildProcess.make(process.execPath, [step.script], {
+        ChildProcess.make(step.command[0] ?? process.execPath, step.command.slice(1), {
           stdin: Stream.make(encoder.encode(JSON.stringify(request))),
         }),
       );
@@ -45,7 +56,7 @@ export const runPanelStep = Effect.fnUntraced(function* <A, I>(
       Effect.fail(
         refuse(
           `the ${step.what} step cannot run: ${String(error)}`,
-          "Check that scalia init runs with bun and that apps/api is in place next to apps/cli",
+          "Check that scalia init runs with bun next to apps/api, or that SCALIA_INIT_STEPS_DIR names the installed steps",
         ),
       ),
     ),

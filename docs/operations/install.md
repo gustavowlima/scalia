@@ -28,10 +28,10 @@ Rules:
 ## 2. Order of steps
 
 1. Create the S3 bucket with Object Lock and its credential. Under ADR-030 the panel will generate a minimal policy scoped to the bucket and prefix, without `DeleteBucket`. Without Object Lock, the panel will warn that the backup can be deleted by anyone holding the credential. Pending (T064).
-2. Bring up the etcd members (three, mTLS) and the panel Postgres with Patroni on the control VMs, with the witness VM for etcd (T023, T024, T025). Configure Zot with S3 (T026). All pending.
-3. Run `scalia init` as root on the first control VM, with removable media mounted for `--root-ca-dir`. It creates the root CA, the intermediate agent CA, the KEK and the first admin (section 3).
-4. Render the environment files on each control VM: `/etc/scalia/migrate.env` (only `SCALIA_DB_URL`), `/etc/scalia/panel.env` (the panel's settings, with the Better Auth secret), `/etc/scalia/panel-proxy.env` and the others listed in [processes.md](processes.md#4-first-boot-order). Each one is owned by root and rendered from a template in `packaging/control/env/`: mode `0600` for every file that holds a secret, and `0644` for `control.env`, which holds only the WireGuard address.
-5. Start the control VM. The migrate unit applies the database migrations on its own before the panel starts (`scalia-panel-migrate.service`, [processes.md](processes.md#schema-step-migrate)). The panel then refuses to start while any migration is pending, so the order is enforced, not left to the operator. Then the panel, then its TLS proxy. The panel refuses with a message for each missing variable. Pending (T028 for the proxy on a VM). Start order: [processes.md, section 4](processes.md#4-first-boot-order).
+2. Install the control plane: make the cluster bundle, install the witness and the two control nodes, run `scalia init` on the first, copy its files to the second (section 6).
+3. The migrate unit applies the database migrations on its own before the panel starts (`scalia-panel-migrate.service`, [processes.md](processes.md#schema-step-migrate)); the panel refuses to start while any migration is pending.
+4. Agents trust the cluster's control CA (`<bundle>/ca/ca.crt`, `install.sh --panel-ca` on the VMs) and reach the panel through either proxy on port 8443.
+5. Optional panel settings (`SCALIA_POSTGRES_IMAGE`, telemetry, ACME, Cloudflare) go in a file passed with `--panel-env`.
 6. Log in to the CLI with the device flow (pending, T047 and T052). The CLI does not connect to a panel yet.
 7. Create the app VMs on any systemd Linux distribution (section 5). Issue an enrollment token as described in the [VM runbook](runbook-vm.md), save it to a file, and run `install.sh` with it. Registration writes the VM's identity. The link to the panel starts after registration, once the agent presents its certificate.
 8. Remove `SCALIA_REGISTRATION_TOKEN` from `/etc/scalia/agent.env` after the VM has registered, and restart `scalia-agent-net.service`. Running `install.sh` again without `--token-file` does the same: it rewrites `agent.env` and keeps the VM's identity.
@@ -77,6 +77,33 @@ The operating system is the operator's choice; Scalia ships only its agent (spec
 3. What it installs: the `scalia-agent` user (`sysusers.d`), the directories (`tmpfiles.d`), the kernel settings, the container runtimes (`crun`, `runsc`), the `containers` id ranges in `/etc/subuid` and `/etc/subgid` that `UserNS=auto` takes each replica's ids from (added only when absent), `agent-exec` as a host unit running as root, and `agent-net` (and Caddy on an edge) as Podman Quadlet services. Their units are listed in [processes.md](processes.md#3-systemd-units).
 4. Upgrade: run `install.sh` again with the new binary and image digests. It restarts `agent-exec` and `agent-net` on the new versions, keeps `/var/lib/scalia` and `/var/lib/scalia-exec` (identity, vault, replicas) and the vault choice in `agent.env`, and drops a registration token once the VM has registered.
 
+## 6. Installing the control plane
+
+Two control nodes and a witness (ADR-029), each any systemd Linux host (spec `control-install`). Postgres, Patroni, etcd and HAProxy come from the distribution; the proxies (our Caddy image), Zot and VictoriaLogs/Metrics run as Podman Quadlet services from images by digest (`packaging/control/images.env`). Nodes talk to each other with TLS (etcd mTLS, Patroni REST, Postgres `hostssl`), so no WireGuard is needed between them.
+
+1. On the operator's machine, once per cluster:
+
+   ```
+   packaging/control/bundle.sh --out ./scalia-control --control c1=10.0.0.11 --control c2=10.0.0.12 \
+     --witness w1=10.0.0.13 --panel-host panel.example.com --zot-host registry.example.com
+   packaging/control/build-panel.sh --out ./panel-dist --target bun-linux-x64
+   ```
+
+   The bundle holds a control CA, each node's certificates and the shared passwords. Keep `scalia-control/ca` offline; copy only `scalia-control/<node>` to each node. `scalia-control/ci` holds CI's client certificate for pushes to Zot.
+2. Install the host tools; `install.sh --node-dir <dir> --check` names what is missing. A control node needs etcd, Patroni (with the `etcd` and `psycopg2` Python modules), the PostgreSQL server, HAProxy and Podman 4.4 or newer; the witness needs etcd.
+3. Install the witness, then both control nodes, as root:
+
+   ```
+   packaging/control/install.sh --node-dir ./w1 --peer-cidr 10.0.0.0/24
+   packaging/control/install.sh --node-dir ./c1 --peer-cidr 10.0.0.0/24 --panel-dist ./panel-dist \
+     --caddy-image <registry>/scalia/caddy@sha256:... --s3-endpoint https://s3.example.com --s3-bucket scalia-zot \
+     --s3-region us-east-1 --s3-credentials-file s3.env [--panel-env panel-extra.env]
+   ```
+
+   etcd forms its three-member cluster, Patroni elects a primary and streams to the other node, and the router (`scalia-pg-router`, HAProxy on 127.0.0.1:6432) sends the panel's connections to whichever node is primary.
+4. On the first control node, run `scalia init` as root (section 3) with `--kek-file /etc/scalia/kek --agent-ca-cert /etc/scalia/agent-ca.pem --agent-ca-key /etc/scalia/agent-ca.key`. Copy those three files to the second node, keeping owner and mode, then run `install.sh` again on both: the panel and its proxy start once the files exist, and the Zot proxy starts trusting the agents' certificates.
+5. Upgrade: run `install.sh` again with a new `--panel-dist` or image digests. The etcd and Postgres data and the panel's files are kept.
+
 ## Pending on this page
 
-T020 and T021 (KEK sealing, `scalia init` command and runner, the CA files for the panel), T023 to T026 (control VM installation), T028 (the agent link and the proxy on a control VM; the proxy is in the image), T047 and T052 (login), T064 (storage), T075 (`scalia vm token`, see the VM runbook).
+T020 and T021 (KEK sealing, `scalia init` command and runner, the CA files for the panel), T026 (agent pulls through the Zot proxy), T028 (the agent link and the proxy on a control VM; the proxy is in the image), T047 and T052 (login), T064 (storage), T075 (`scalia vm token`, see the VM runbook).

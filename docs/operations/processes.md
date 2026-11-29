@@ -136,24 +136,22 @@ The agent logs `agent-net started: panel <url>, exec socket <path>` when the par
 
 ## 3. Systemd units
 
-### Control VM (`packaging/control/`)
+### Control VM (`packaging/control/`, installed by `install.sh`)
 
-The units and configs are in `packaging/control/`; the operator installs them on the control VMs (there is no control installer yet). Users come from `packaging/control/sysusers.d/scalia-control.conf`.
+`packaging/control/install.sh` installs these on each control node (spec `control-install`); the witness runs only etcd. Users: `scalia-panel` (`sysusers.d/scalia-control.conf`); `etcd` and `postgres` come with their packages.
 
-| Unit | Source | Settings file | Runs as | Notes |
+| Unit | Kind | Settings file | Runs as | Notes |
 |---|---|---|---|---|
-| `etcd.service` | `systemd/` | `/etc/etcd/etcd.yaml` (`etcd/`, witness: `etcd-witness/`) | `etcd` | etcd member (T023) |
-| `scalia-patroni.service` | `systemd/` | `/etc/scalia/patroni.env` | `postgres` | Patroni for the panel PostgreSQL (T025) |
-| `scalia-panel-migrate.service` | `systemd/` | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, pulled in by the panel's `Requires=` |
-| `scalia-panel.service` | `systemd/` | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`. Requires the migrate unit |
-| `scalia-panel-proxy.service` | `systemd/` | `/etc/scalia/panel-proxy.env` | `panel-proxy` | Caddy with `/etc/panel-proxy/Caddyfile`, on the WireGuard address, port 8443 |
-| `scalia-zot.service` | `systemd/` | `/etc/scalia/zot.env` | `zot` | Zot registry on loopback (T026) |
-| `scalia-zot-proxy.service` | `systemd/` | `/etc/scalia/zot-proxy.env` | `zot-proxy` | Caddy with `/etc/zot-proxy/Caddyfile`, mTLS to Zot |
-| `victoria-logs.service` | `systemd/` | `/etc/scalia/control.env` | `victoria` | Platform logs, on the WireGuard address (ADR-034) |
-| `victoria-metrics.service` | `systemd/` | `/etc/scalia/control.env` | `victoria` | Replica metrics, on the WireGuard address (ADR-034) |
-| `wg-quick@wg0.service` | distribution | `/etc/wireguard/wg0.conf` | root | WireGuard mesh (ADR-012) |
-
-The witness VM runs only `etcd.service` and `wg-quick@wg0.service`.
+| `etcd.service` | host unit | `/etc/etcd/etcd.yaml` | `etcd` | Member of the three-member cluster, mTLS (T023) |
+| `scalia-patroni.service` | host unit | `/etc/patroni/patroni.yml`, `/etc/scalia/patroni.env` | `postgres` | Patroni and the panel PostgreSQL; data in `/var/lib/scalia-pg` (T025) |
+| `scalia-pg-router.service` | host unit | `/etc/scalia/pg-router.cfg` | dynamic user | HAProxy on 127.0.0.1:6432 to the Patroni primary (`GET /primary`) |
+| `scalia-panel-migrate.service` | host unit | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, pulled in by the panel's `Wants=`; it retries until Patroni has a primary |
+| `scalia-panel.service` | host unit | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`; starts once `scalia init` wrote the KEK and the agent CA |
+| `scalia-panel-proxy.service` | Quadlet | `/etc/scalia/panel-proxy.env` | root, no capabilities but `NET_BIND_SERVICE` | Our Caddy image, `/etc/panel-proxy/Caddyfile`, on `BIND_IP:8443` |
+| `scalia-zot.service` | Quadlet | `/etc/scalia/zot.env`, `/etc/zot/config.json` | root, no capabilities | Zot on 127.0.0.1:5000, blobs in S3 (T026) |
+| `scalia-zot-proxy.service` | Quadlet | `/etc/scalia/zot-proxy.env` | root, `NET_BIND_SERVICE` only | Our Caddy image, mTLS to Zot on `BIND_IP:5443` |
+| `victoria-logs.service` | Quadlet | none | root, no capabilities | Platform logs on `BIND_IP:9428` (ADR-034) |
+| `victoria-metrics.service` | Quadlet | none | root, no capabilities | Replica metrics on 127.0.0.1:8428 (ADR-034) |
 
 ### App and edge VMs (`packaging/agent/`, installed by `install.sh`)
 
@@ -169,14 +167,14 @@ The witness VM runs only `etcd.service` and `wg-quick@wg0.service`.
 
 ### Control VM (two of them, plus the witness)
 
-1. Provisioning writes the host-specific files: `/etc/wireguard/wg0.conf`, `/etc/scalia/{control,migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env`, the TLS files, the agent CA files. Nothing secret is in `packaging/`.
-2. `wg-quick@wg0` joins the mesh and gives the VM its WireGuard address.
-3. The etcd member and `scalia-patroni.service` start (T025). The witness VM runs only etcd (T024).
-4. `scalia-panel-migrate.service` runs the schema step against the database. It exits 0 when nothing is pending, so it is safe on every start. It retries on failure, because Postgres can still be electing its primary.
-5. `scalia-panel.service` starts. Its preflight checks the telemetry settings and the migrations again and refuses with a clear message if one is missing or wrong.
-6. `scalia-panel-proxy.service` starts on the WireGuard address. It starts after the panel, but it does not wait for it to answer.
-7. Zot, VictoriaLogs and VictoriaMetrics start (T026).
-8. `scalia init` (T021, not built yet) creates the root CA, the KEK and the first admin.
+1. `install.sh` writes the node's files from its bundle directory: `/etc/scalia/{migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env`, the TLS files, the configs. Nothing secret is in `packaging/`.
+2. The etcd member starts; it reports ready once two of the three members are up. The witness runs only etcd (T024).
+3. `scalia-patroni.service` starts (T025): the first node to take the leader key bootstraps Postgres and runs `post-bootstrap.sh` (the panel's role and database); the other one copies it with `pg_basebackup` and streams. `scalia-pg-router.service` follows the primary.
+4. Zot, its proxy, VictoriaLogs and VictoriaMetrics start (T026).
+5. `scalia init` runs once, as root, on the first control node: the root CA, the agent CA, the KEK and the first admin. Its files are copied to the second node, and `install.sh` runs again on both.
+6. `scalia-panel-migrate.service` runs the schema step through the router. It exits 0 when nothing is pending, so it is safe on every start, and retries while Postgres is still electing its primary.
+7. `scalia-panel.service` starts. Its preflight checks the settings and the migrations again and refuses with a clear message if one is missing or wrong.
+8. `scalia-panel-proxy.service` starts on `BIND_IP:8443`. It starts after the panel, but it does not wait for it to answer.
 
 ### App VM
 

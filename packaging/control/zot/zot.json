@@ -1,7 +1,7 @@
 {
   "storage": {
     "rootDirectory": "/var/cache/zot",
-    "dedupe": true,
+    "dedupe": false,
     "redirectBlobURL": false,
     "storageDriver": {
       "name": "s3",

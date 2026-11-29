@@ -1,7 +1,7 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Forbidden, PanelRpc, Unauthenticated } from "@scalia/contracts";
-import { Config, Effect, Layer, Option, Redacted } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Cause, Config, Effect, Layer, Option, Redacted } from "effect";
+import { HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { DrainContext } from "evlog";
 import { agentBootReportRoute } from "@/agent/boot-report";
@@ -256,6 +256,16 @@ const agentDependencies = (
     agent.deliveryKey ?? unrecordedDeliveryKey,
   );
 
+// The request logger stays off (one line per request is noise), so a failed request (a defect or an unhandled error, answered
+// 500) is logged here with its cause; a request that succeeds is not (bug silent-http-500).
+export const logFailedRequests = HttpMiddleware.make((app) =>
+  app.pipe(
+    Effect.tapCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("HTTP request failed", cause),
+    ),
+  ),
+);
+
 // Builds the HTTP server on the given port; port 0 lets the OS pick a free one (used by tests).
 export const makeServerLayer = (port: number, options: ServerOptions = {}) => {
   const agent = options.agent ?? unconfiguredAgent(options.store);
@@ -268,7 +278,7 @@ export const makeServerLayer = (port: number, options: ServerOptions = {}) => {
       options.webDist === undefined ? Layer.empty : staticRoute(options.webDist),
       agentRoutes(agent),
     ),
-    { disableLogger: true },
+    { disableLogger: true, middleware: logFailedRequests },
   ).pipe(
     Layer.provideMerge(
       BunHttpServer.layer({
