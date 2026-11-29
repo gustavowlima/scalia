@@ -106,3 +106,26 @@ test("a service with no release says so and names the next action @002-web @FR-0
   expect(screen.getByText(/Publish an image by digest/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Deploy image" })).toBeTruthy();
 });
+
+// Bug deploy-digest-without-repository: a bare digest (no repository@) was submitted with an empty repository, which the
+// contract refuses in the browser before any request, so the person saw "Something went wrong" (SC-001 e2e). It is refused on
+// the field, with the reference form to use.
+test("a digest with no repository is refused on the image field, with the reference form @002-web @FR-022", () => {
+  let submitted = 0;
+  render(
+    <DeployImageForm
+      canDeploy
+      pending={false}
+      onSubmit={() => {
+        submitted += 1;
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Image"), {
+    target: { value: `sha256:${"a".repeat(64)}` },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Deploy image" }));
+  expect(screen.getByLabelText("Image").getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByText(/repository@sha256/)).toBeTruthy();
+  expect(submitted).toBe(0);
+});

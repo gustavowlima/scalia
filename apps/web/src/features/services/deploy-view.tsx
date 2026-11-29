@@ -58,6 +58,13 @@ export function DeployImageForm({
       setLocal(`Scalia deploys by digest. "${digest}" is a tag, not a digest.`);
       return;
     }
+    // A digest alone names no repository, and a release records the repository its digest belongs to (spec 003, FR-001).
+    if (repository === "") {
+      setLocal(
+        "The image has no repository. Type the full reference, repository@sha256:…, for example registry.example/app@sha256:9f2c41e8….",
+      );
+      return;
+    }
     setLocal(undefined);
     onSubmit(digest, repository);
   };

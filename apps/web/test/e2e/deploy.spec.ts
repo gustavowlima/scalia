@@ -28,7 +28,8 @@ test("sign in, deploy by digest, reach done @002-web @SC-001 @SC-003", async ({ 
   await form.getByRole("button", { name: "Deploy image" }).click();
   await expect(form.getByText(/is a tag, not a digest/)).toBeVisible();
 
-  await form.getByLabel("Image").fill(`sha256:${"a".repeat(64)}`);
+  // Since spec 003 a release records its repository, so the reference is repository@digest (bug deploy-digest-without-repository).
+  await form.getByLabel("Image").fill(`registry.local/web@sha256:${"a".repeat(64)}`);
   await form.getByRole("button", { name: "Deploy image" }).click();
 
   // The operation ends in "done" (phase label "Done"), and the release it made shows as "Live" with the release number.
