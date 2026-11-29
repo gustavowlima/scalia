@@ -3,6 +3,7 @@ import {
   AgentLogLine,
   Capabilities,
   DeliveryPublicKey,
+  HostOs,
   ReplicaWire,
   WireguardPublicKey,
 } from "./agent";
@@ -114,7 +115,7 @@ export const ExecReply = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
     op: Schema.Literal("host.probe"),
-    osDigest: Schema.String,
+    os: HostOs,
     hardware: Capabilities,
     // Best effort (T047): when the host booted, and the podman and Caddy versions. A fact that cannot be read is null; an older
     // agent-exec sends none.

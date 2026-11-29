@@ -23,7 +23,7 @@ const PUBLIC_KEY =
   "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAabc123==\n-----END PUBLIC KEY-----\n";
 const CERTIFICATE =
   "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUabc123==\n-----END CERTIFICATE-----\n";
-const DIGEST = `sha256:${"a".repeat(64)}`;
+const OS = { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" };
 // Well-formed key shapes: 65-byte P-256 point and 32-byte WireGuard key, base64.
 const DELIVERY_KEY = `${"A".repeat(87)}=`;
 const WIREGUARD_KEY = `${"B".repeat(43)}=`;
@@ -32,21 +32,16 @@ const requestInput = {
   registrationToken: TOKEN,
   csrPublicKeyPem: PUBLIC_KEY,
   hardware: { kvm: true, vtpm: false, cpus: 4, memoryMb: 8192, diskMb: 51200 },
-  osDigest: DIGEST,
+  os: OS,
   deliveryPublicKey: DELIVERY_KEY,
   wireguardPublicKey: WIREGUARD_KEY,
 };
 
-test("registration refuses an empty token and a missing osDigest", () => {
+test("registration refuses an empty token and a missing operating system", () => {
   expect(kindOf(buildRegistrationRequest({ ...requestInput, registrationToken: "" }))).toBe(
     "empty-token",
   );
-  expect(kindOf(buildRegistrationRequest({ ...requestInput, osDigest: undefined }))).toBe(
-    "missing-os-digest",
-  );
-  expect(kindOf(buildRegistrationRequest({ ...requestInput, osDigest: "  " }))).toBe(
-    "missing-os-digest",
-  );
+  expect(kindOf(buildRegistrationRequest({ ...requestInput, os: undefined }))).toBe("missing-os");
 });
 
 test("registration refuses a token longer than 256 characters and accepts exactly 256", () => {
@@ -72,7 +67,7 @@ test("the token appears only in the request body, never in a refusal", () => {
   const refused = buildRegistrationRequest({
     ...requestInput,
     registrationToken: `${TOKEN}${"x".repeat(MAX_TOKEN_CHARS)}`,
-    osDigest: undefined,
+    os: undefined,
   });
   expect(JSON.stringify(refused)).not.toContain(TOKEN);
 });

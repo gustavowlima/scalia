@@ -1,8 +1,8 @@
-// Host probe for the registration and boot report (T073). Reads the hardware and the booted OS image digest from
-// standard Linux sources. It runs in agent-exec: the probe reads /proc and runs df and bootc, which agent-net does not
-// run (ADR-007). agent-net asks for the result over the exec socket. Nothing here writes.
+// Host probe for the registration and boot report (T073). Reads the hardware and the host's operating system from standard
+// Linux sources (/proc, df, /etc/os-release, uname), on any distribution (spec os-agnostic-hosts). It runs in agent-exec;
+// agent-net asks for the result over the exec socket (ADR-007). Nothing here writes.
 
-import { type Capabilities, OS_DIGEST } from "@scalia/contracts";
+import type { Capabilities, HostOs } from "@scalia/contracts";
 import { Data, Effect, FileSystem } from "effect";
 import { CommandRunner } from "@/exec/command";
 
@@ -40,16 +40,29 @@ export const parseDiskMb = (dfOutput: string): number | undefined => {
     : Math.floor(Number(available) / 1024);
 };
 
-// bootc status --json names the digest of the image the host booted from.
-export const parseOsDigest = (bootcStatus: string): string | undefined => {
-  try {
-    const raw: unknown = JSON.parse(bootcStatus);
-    const digest = (raw as { status?: { booted?: { image?: { imageDigest?: unknown } } } }).status
-      ?.booted?.image?.imageDigest;
-    return typeof digest === "string" && OS_DIGEST.test(digest) ? digest : undefined;
-  } catch {
-    return undefined;
-  }
+// /etc/os-release (os-release(5)): ID and VERSION_ID, unquoted. ID is required; VERSION_ID is absent on a rolling distribution.
+// A value outside the contract's characters is not reported: the field is display only.
+const OS_ID = /^[a-z0-9._-]{1,64}$/;
+const OS_VERSION = /^[A-Za-z0-9._~+-]{0,64}$/;
+export const parseOsRelease = (
+  text: string,
+): { readonly id: string; readonly version: string } | undefined => {
+  const field = (name: string) =>
+    text
+      .match(new RegExp(`^${name}=(.*)$`, "m"))?.[1]
+      ?.trim()
+      .replace(/^["']|["']$/g, "");
+  const id = field("ID");
+  const version = field("VERSION_ID") ?? "";
+  return id !== undefined && OS_ID.test(id) && OS_VERSION.test(version)
+    ? { id, version }
+    : undefined;
+};
+
+const KERNEL = /^[A-Za-z0-9._~+-]{1,128}$/;
+export const parseKernel = (uname: string): string | undefined => {
+  const kernel = uname.trim();
+  return KERNEL.test(kernel) ? kernel : undefined;
 };
 
 const readFile = (path: string, field: string) =>
@@ -100,7 +113,7 @@ const presence = (path: string) =>
 
 // The probe is a fixed set of independent reads, so they run together.
 export const probeHardware: Effect.Effect<
-  { readonly osDigest: string; readonly hardware: typeof Capabilities.Type },
+  { readonly os: HostOs; readonly hardware: typeof Capabilities.Type },
   ProbeRefused,
   FileSystem.FileSystem | CommandRunner
 > = Effect.all(
@@ -130,20 +143,25 @@ export const probeHardware: Effect.Effect<
         ),
       ),
     ),
-    osDigest: run(["bootc", "status", "--json"], "osDigest").pipe(
-      Effect.flatMap((out) =>
+    release: readFile("/etc/os-release", "os").pipe(
+      Effect.flatMap((text) =>
         required(
-          parseOsDigest(out),
-          "osDigest",
-          "bootc status must name the booted image digest as sha256:<64 hex>",
+          parseOsRelease(text),
+          "os",
+          "the host must name its distribution with ID= in /etc/os-release",
         ),
+      ),
+    ),
+    kernel: run(["uname", "-r"], "kernel").pipe(
+      Effect.flatMap((out) =>
+        required(parseKernel(out), "kernel", "uname -r must print the kernel release"),
       ),
     ),
   },
   { concurrency: "unbounded" },
 ).pipe(
-  Effect.map(({ kvm, vtpm, cpus, memoryMb, diskMb, osDigest }) => ({
-    osDigest,
+  Effect.map(({ kvm, vtpm, cpus, memoryMb, diskMb, release, kernel }) => ({
+    os: { ...release, kernel },
     hardware: { kvm, vtpm, cpus, memoryMb, diskMb },
   })),
 );

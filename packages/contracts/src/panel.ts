@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { HostOs } from "./agent";
 import {
   Conflict,
   DuplicateRequest,
@@ -229,6 +230,8 @@ export const Vm = Schema.Struct({
   ),
   address: Schema.optionalKey(Schema.NullOr(Schema.String)),
   bootedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // The host's operating system from its last report, for display (spec os-agnostic-hosts); absent until a report has one.
+  os: Schema.optionalKey(HostOs),
 });
 // One service that runs replicas on a VM (vm.services, spec 002-web FR-033). The fields after `status` are added for
 // the Services tab (T047); each is optional, so a panel that does not send them stays valid.

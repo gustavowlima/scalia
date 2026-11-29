@@ -62,7 +62,7 @@ export const sendBootReport = (input: {
           (error): BootReportRefusal => ({ kind: "probe", cause: error.cause, fix: error.fix }),
         ),
       );
-    const report = buildBootReport({ osDigest: host.osDigest, capabilities: host.hardware });
+    const report = buildBootReport({ os: host.os, capabilities: host.hardware });
     if (!report.ok)
       return yield* Effect.fail<BootReportRefusal>({
         kind: "invalid-report",
@@ -73,7 +73,7 @@ export const sendBootReport = (input: {
       `${input.panelUrl}${AGENT_BOOT_REPORT_PATH}`,
     ).pipe(
       HttpClientRequest.bodyJson({
-        osDigest: report.value.osDigest,
+        os: report.value.os,
         ...report.value.capabilities,
         // T047: the versions and the boot time the server detail shows. Docker is podman on Scalia VMs.
         versions: {

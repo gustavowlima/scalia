@@ -3,11 +3,9 @@
 // CA through CertificateIssuer. The token is never echoed in a refusal.
 //
 // Single use is the claim port (agent/registration-claims.ts): the claim is stored in the database, so a restart of the
-// panel does not make a used token usable again. The delivery key, the WireGuard key, the host facts and the OS digest
-// are validated but not stored: VmRecord has no field for them. The OS digest is recorded as the VM's expected digest
-// (ExpectedOsDigest), the baseline the boot reports are checked against. The delivery key is recorded on the VM row
-// (VmDeliveryKey): the edge source needs it to seal a certificate to the edge. The WireGuard key and the host facts stay
-// unstored.
+// panel does not make a used token usable again. The host facts, the WireGuard key and endpoint, and the host's operating
+// system (for display, spec os-agnostic-hosts) are recorded on the VM row. The delivery key is recorded next to it
+// (VmDeliveryKey): the edge source needs it to seal a certificate to the edge.
 import {
   AGENT_REGISTER_PATH,
   type AgentRefusal,
@@ -16,7 +14,6 @@ import {
 } from "@scalia/contracts";
 import { Clock, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { ExpectedOsDigest } from "@/agent/boot-report";
 import { VmDeliveryKey } from "@/agent/delivery-key";
 import {
   type RegistrationClaimShape,
@@ -50,7 +47,6 @@ const register = (
   Effect.gen(function* () {
     const store = yield* PanelStore;
     const issuer = yield* CertificateIssuer;
-    const expected = yield* ExpectedOsDigest;
     const deliveryKeys = yield* VmDeliveryKey;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const parsed = yield* HttpServerRequest.schemaBodyJson(AgentRegistrationRequest).pipe(
@@ -60,7 +56,7 @@ const register = (
       return refused(
         400,
         "the registration body does not match the registration contract",
-        "Send token, csrPublicKeyPem, osDigest, hardware, deliveryPublicKey and wireguardPublicKey as JSON",
+        "Send token, csrPublicKeyPem, os, hardware, deliveryPublicKey and wireguardPublicKey as JSON",
       );
     const body = parsed.value;
     const now = yield* Clock.currentTimeMillis;
@@ -123,6 +119,7 @@ const register = (
         store.vms.put({
           ...bound,
           capabilities: body.hardware,
+          os: body.os,
           wgPublicKey: body.wireguardPublicKey,
           ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
         }),
@@ -158,16 +155,14 @@ const register = (
         wgIp: wgAddress.value,
         // The host facts the VM sent (T073): the scheduler can place on it before its first boot report arrives.
         capabilities: body.hardware,
+        os: body.os,
         // spec wireguard-mesh (FR-001): the key the VM made, and the address it registered from (the TLS terminator's
         // X-Forwarded-For) on the mesh port. ponytail: a VM behind NAT needs an endpoint it declares itself.
         wgPublicKey: body.wireguardPublicKey,
         ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
       }),
     );
-    // The digest the VM booted with is the baseline its boot reports are checked against (T073): a later digest that
-    // differs is drift. It is written after the row exists, because the record is an update of that row.
-    yield* expected.record(vmId, body.osDigest);
-    // Second write, after the row exists, as the digest is. ponytail: one write with the insert once VmRecord carries
+    // Second write, after the row exists. ponytail: one write with the insert once VmRecord carries
     // the key (rpc/store.ts is outside this change); until then a failure here leaves the row without a key.
     yield* deliveryKeys.record(vmId, body.deliveryPublicKey);
     // An edge is in every ruleset that names the edges (spec vm-firewall-ruleset, FR-004): the rulesets are re-sent now.

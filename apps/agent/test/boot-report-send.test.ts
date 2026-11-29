@@ -5,7 +5,7 @@ import { mtlsHttpClient, panelTrustHttpClient, sendBootReport } from "@/net/boot
 import type { LinkTls } from "@/net/identity";
 import { fakeLink } from "./support/fake-link";
 
-const osDigest = `sha256:${"d".repeat(64)}`;
+const os = { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" };
 const hardware = { kvm: true, vtpm: false, cpus: 4, memoryMb: 8192, diskMb: 40000 };
 const tls: LinkTls = {
   cert: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
@@ -37,7 +37,7 @@ afterEach(() => {
 
 test("the boot report posts the OS digest and the host facts to the panel, over the link's certificate", async () => {
   const seen = answerWith(200);
-  const { link } = fakeLink({ host: { osDigest, hardware } });
+  const { link } = fakeLink({ host: { os, hardware } });
   const reply = await Effect.runPromise(
     sendBootReport({ panelUrl: "https://panel.test:8443", link }).pipe(
       Effect.provide(mtlsHttpClient(tls)),
@@ -50,7 +50,7 @@ test("the boot report posts the OS digest and the host facts to the panel, over 
   expect(call?.init.method).toBe("POST");
   // T047 adds the versions and the boot time; a probe without facts sends null for each.
   expect(JSON.parse(String(call?.init.body))).toEqual({
-    osDigest,
+    os,
     ...hardware,
     versions: { agent: "0.0.0", edge: null, docker: null },
     bootedAt: null,
@@ -58,9 +58,9 @@ test("the boot report posts the OS digest and the host facts to the panel, over 
   expect(call?.init.tls).toEqual({ cert: tls.cert, key: tls.key });
 });
 
-test("a host that reports a digest the contract refuses sends nothing", async () => {
+test("a host that reports an operating system the contract refuses sends nothing", async () => {
   const seen = answerWith(200);
-  const { link } = fakeLink({ host: { osDigest: "sha256:XYZ", hardware } });
+  const { link } = fakeLink({ host: { os: { ...os, id: "Not An Id" }, hardware } });
   const refused = await Effect.runPromise(
     sendBootReport({ panelUrl: "https://panel.test:8443", link }).pipe(
       Effect.provide(mtlsHttpClient(tls)),
@@ -74,7 +74,7 @@ test("a host that reports a digest the contract refuses sends nothing", async ()
 
 test("a panel that refuses the report gives a transport refusal with a fix", async () => {
   answerWith(409, { cause: "unknown VM", fix: "register the VM" });
-  const { link } = fakeLink({ host: { osDigest, hardware } });
+  const { link } = fakeLink({ host: { os, hardware } });
   const refused = await Effect.runPromise(
     sendBootReport({ panelUrl: "https://panel.test:8443", link }).pipe(
       Effect.provide(mtlsHttpClient(tls)),
@@ -90,7 +90,7 @@ test("a panel that refuses the report gives a transport refusal with a fix", asy
 // present the link's certificate for the request, so the outer client's default fetch cannot take the request over.
 test("under an outer fetch client, the boot report still presents the link's certificate", async () => {
   const seen = answerWith(200);
-  const { link } = fakeLink({ host: { osDigest, hardware } });
+  const { link } = fakeLink({ host: { os, hardware } });
   await Effect.runPromise(
     sendBootReport({ panelUrl: "https://panel.test:8443", link }).pipe(
       Effect.provide(mtlsHttpClient(tls)),

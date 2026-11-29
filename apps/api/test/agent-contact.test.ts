@@ -9,8 +9,6 @@ import { createIntermediateCa, createRootCa } from "@/pki/ca";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
 import { makeServerLayer } from "@/server";
 
-const DIGEST = `sha256:${"a".repeat(64)}`;
-
 const seedVm = async () => {
   const store = createInMemoryStore();
   await store.vms.put({
@@ -40,7 +38,7 @@ test("an open sync link records contact at once @002-web @FR-033", async () => {
   expect((await store.vms.get("vm1"))?.lastSeenAt).toEqual(expect.any(String));
 });
 
-// The boot report is contact too: one write records the digest outcome and the time together.
+// The boot report is contact too: one write records the state and the time together.
 test("a boot report records contact with the VM's state @002-web @FR-033", async () => {
   const store = await seedVm();
   const root = await createRootCa("test root");
@@ -68,7 +66,7 @@ test("a boot report records contact with the VM's state @002-web @FR-033", async
         method: "POST",
         headers: { "content-type": "application/json", "x-client-cert-subject": "CN=vm-vm1" },
         body: JSON.stringify({
-          osDigest: DIGEST,
+          os: { id: "ubuntu", version: "24.04", kernel: "6.8.0" },
           kvm: true,
           vtpm: true,
           cpus: 4,

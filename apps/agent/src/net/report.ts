@@ -1,5 +1,5 @@
-import type { Capabilities as CapabilitiesSchema } from "@scalia/contracts";
-import { OS_DIGEST } from "@scalia/contracts";
+import { type Capabilities as CapabilitiesSchema, HostOs } from "@scalia/contracts";
+import { Schema } from "effect";
 
 // Boot report body the agent sends at boot and after each patch wave (T073, FR-061, FR-064).
 // Pure: only the listed fields are copied, so no secret or host path can leak into the report.
@@ -12,26 +12,25 @@ export type Result<T> =
 export type Capabilities = typeof CapabilitiesSchema.Type;
 
 export type BootReport = {
-  readonly osDigest: string;
+  readonly os: HostOs;
   readonly capabilities: Capabilities;
 };
-
-export { OS_DIGEST };
 
 const isCount = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 
 export const buildBootReport = ({
-  osDigest,
+  os,
   capabilities,
 }: {
-  readonly osDigest: string;
+  readonly os: HostOs;
   readonly capabilities: Capabilities;
 }): Result<BootReport> => {
-  if (!OS_DIGEST.test(osDigest))
+  // The host's operating system, for display (spec os-agnostic-hosts): checked against the contract, never compared.
+  if (!Schema.is(HostOs)(os))
     return {
       ok: false,
-      cause: "osDigest is not 'sha256:' followed by 64 lowercase hex characters",
-      fix: "Read the digest of the booted OS image and pass it as sha256:<64 lowercase hex>",
+      cause: "the host's operating system (id, version, kernel) is not in the contract's form",
+      fix: "Read ID and VERSION_ID from /etc/os-release and the kernel from uname -r",
     };
   const { kvm, vtpm, cpus, memoryMb, diskMb } = capabilities;
   if (typeof kvm !== "boolean" || typeof vtpm !== "boolean")
@@ -47,5 +46,5 @@ export const buildBootReport = ({
         cause: `${name} is ${value}, not a non-negative integer`,
         fix: `Read ${name} from the host as a non-negative integer`,
       };
-  return { ok: true, value: { osDigest, capabilities: { kvm, vtpm, cpus, memoryMb, diskMb } } };
+  return { ok: true, value: { os, capabilities: { kvm, vtpm, cpus, memoryMb, diskMb } } };
 };

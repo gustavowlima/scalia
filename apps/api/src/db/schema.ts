@@ -389,8 +389,8 @@ export const vm = pgTable("vm", {
   replicaBlock: text("replica_block"),
   // The P-256 delivery key the VM registered (agent.register): certificates and secrets are sealed to it (domains/auto.ts).
   deliveryPublicKey: text("delivery_public_key"),
-  osDigest: text("os_digest"),
-  expectedOsDigest: text("expected_os_digest"),
+  // The host's operating system from its last report: id, version and kernel, for display (spec os-agnostic-hosts).
+  os: jsonb("os"),
   state: text("state", {
     enum: [
       "registering",

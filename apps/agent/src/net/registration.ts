@@ -8,6 +8,7 @@ import {
   type AgentRegistrationRequest,
   type AgentRegistrationResponse,
   DeliveryPublicKey,
+  type HostOs,
   WireguardPublicKey,
 } from "@scalia/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -15,7 +16,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecLinkError, ExecLinkService } from "@/net/exec-link";
 import { certificateWindow } from "@/net/renew-loop";
 import type { CertificateWindow } from "@/net/renewal";
-import { buildBootReport, type Capabilities, OS_DIGEST } from "@/net/report";
+import { buildBootReport, type Capabilities } from "@/net/report";
 import type { Refusal, Result } from "@/reconcile/types";
 import { fail, message } from "@/reconcile/types";
 
@@ -29,7 +30,7 @@ export type RegistrationRefusal = Refusal<
   | "token-too-long"
   | "invalid-csr"
   | "invalid-keys"
-  | "missing-os-digest"
+  | "missing-os"
   | "invalid-report"
   | "keys"
   | "transport"
@@ -43,11 +44,11 @@ export const buildRegistrationRequest = (input: {
   readonly registrationToken: string;
   readonly csrPublicKeyPem: string;
   readonly hardware: Capabilities;
-  readonly osDigest: string | undefined;
+  readonly os: HostOs | undefined;
   readonly deliveryPublicKey: string;
   readonly wireguardPublicKey: string;
 }): Result<RegistrationRequest, RegistrationRefusal> => {
-  const { registrationToken: token, csrPublicKeyPem, osDigest } = input;
+  const { registrationToken: token, csrPublicKeyPem, os } = input;
   if (token.trim() === "")
     return fail(
       "empty-token",
@@ -78,27 +79,21 @@ export const buildRegistrationRequest = (input: {
       "the WireGuard public key is not a base64 32-byte key",
       "run wg pubkey on the VM key and send its output",
     );
-  if (typeof osDigest !== "string" || osDigest.trim() === "")
+  if (os === undefined)
     return fail(
-      "missing-os-digest",
-      "the OS image digest is missing",
-      "send the digest of the booted OS image with the registration",
-    );
-  if (!OS_DIGEST.test(osDigest))
-    return fail(
-      "invalid-report",
-      "osDigest is not 'sha256:' followed by 64 lowercase hex characters",
-      "send the digest of the booted OS image as sha256:<64 lowercase hex>",
+      "missing-os",
+      "the host's operating system is missing",
+      "send the host's operating system (id, version, kernel) with the registration",
     );
   // The boot report checks the hardware values and copies only its own fields.
-  const report = buildBootReport({ osDigest, capabilities: input.hardware });
+  const report = buildBootReport({ os, capabilities: input.hardware });
   if (!report.ok) return fail("invalid-report", report.cause, report.fix);
   return {
     ok: true,
     value: {
       token,
       csrPublicKeyPem,
-      osDigest,
+      os: report.value.os,
       hardware: report.value.capabilities,
       deliveryPublicKey: input.deliveryPublicKey,
       wireguardPublicKey: input.wireguardPublicKey,
@@ -175,7 +170,7 @@ export const registerVm = (input: {
       registrationToken: input.token,
       csrPublicKeyPem: keys.identityPublicPem,
       hardware: host.hardware,
-      osDigest: host.osDigest,
+      os: host.os,
       deliveryPublicKey: keys.deliveryPublicKey,
       wireguardPublicKey: keys.wireguardPublicKey,
     });

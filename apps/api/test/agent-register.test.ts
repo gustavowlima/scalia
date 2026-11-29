@@ -5,7 +5,6 @@ import * as x509 from "@peculiar/x509";
 import { AGENT_REGISTER_PATH } from "@scalia/contracts";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { HttpServer } from "effect/http";
-import { ExpectedOsDigest } from "@/agent/boot-report";
 import { VmDeliveryKey } from "@/agent/delivery-key";
 import { AgentHub } from "@/agent/hub";
 import { certificateIssuerLayer } from "@/agent/issuer";
@@ -33,7 +32,7 @@ const now = Date.now();
 const registrationBody = async (token: string, csrPublicKeyPem?: string) => ({
   token,
   csrPublicKeyPem: csrPublicKeyPem ?? (await publicKeyPem()),
-  osDigest: `sha256:${"a".repeat(64)}`,
+  os: { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" },
   hardware: { kvm: true, vtpm: false, cpus: 4, memoryMb: 8192, diskMb: 100_000 },
   deliveryPublicKey: `${"A".repeat(87)}=`,
   wireguardPublicKey: `${"B".repeat(43)}=`,
@@ -43,7 +42,6 @@ const registrationBody = async (token: string, csrPublicKeyPem?: string) => ({
 const withPanel = async (
   store: ReturnType<typeof createInMemoryStore>,
   run: (base: string, ca: Awaited<ReturnType<typeof createIntermediateCa>>) => Promise<void>,
-  expectedOsDigest?: Layer.Layer<ExpectedOsDigest>,
   deliveryKey?: Layer.Layer<VmDeliveryKey>,
   onEdgeRegistered?: () => Effect.Effect<void>,
 ) => {
@@ -60,7 +58,6 @@ const withPanel = async (
         ),
         store,
         panelVersion: "9.9.9",
-        expectedOsDigest,
         deliveryKey,
         onEdgeRegistered,
       },
@@ -173,27 +170,20 @@ test("a CSR key that is not P-256 is refused and the token stays usable", async 
   });
 });
 
-test("a registration records the digest the VM booted with as its expected digest", async () => {
+// spec os-agnostic-hosts (FR-001): the host's operating system is recorded on the VM, for display; nothing is compared.
+test("a registration records the host's operating system on its VM record", async () => {
   const store = createInMemoryStore();
   const token = await seedToken(store);
-  const recorded: Array<readonly [string, string]> = [];
-  const recorder = Layer.succeed(ExpectedOsDigest, {
-    digestOf: () => Effect.succeed(null),
-    record: (vmId, digest) =>
-      Effect.sync(() => {
-        recorded.push([vmId, digest]);
-      }),
+  await withPanel(store, async (base) => {
+    const response = await post(base, await registrationBody(token));
+    expect(response.status).toBe(200);
+    const reply = (await response.json()) as { vmId: string };
+    expect((await store.vms.get(reply.vmId))?.os).toEqual({
+      id: "ubuntu",
+      version: "24.04",
+      kernel: "6.8.0-48-generic",
+    });
   });
-  await withPanel(
-    store,
-    async (base) => {
-      const response = await post(base, await registrationBody(token));
-      expect(response.status).toBe(200);
-      const reply = (await response.json()) as { vmId: string };
-      expect(recorded).toEqual([[reply.vmId, `sha256:${"a".repeat(64)}`]]);
-    },
-    recorder,
-  );
 });
 
 test("a registration records the delivery key the VM sent on its VM record", async () => {
@@ -215,7 +205,6 @@ test("a registration records the delivery key the VM sent on its VM record", asy
       const reply = (await response.json()) as { vmId: string };
       expect(recorded).toEqual([[reply.vmId, body.deliveryPublicKey]]);
     },
-    undefined,
     recorder,
   );
 });
@@ -242,7 +231,6 @@ test("a registration without a delivery key is refused before anything is record
       expect(await store.vms.list()).toEqual([]);
       expect((await post(base, await registrationBody(token))).status).toBe(200);
     },
-    undefined,
     recorder,
   );
 });
@@ -320,7 +308,6 @@ test("an edge VM registration calls the edge hook once, and a worker registratio
       expect((await post(base, await registrationBody(edgeToken.value.token))).status).toBe(200);
       expect(calls).toBe(1);
     },
-    undefined,
     undefined,
     () =>
       Effect.sync(() => {

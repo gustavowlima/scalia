@@ -36,6 +36,8 @@ export const toVm = (row: VmRow): VmRecord => {
           },
         }),
     ...(row.bootedAt === null ? {} : { bootedAt: row.bootedAt.toISOString() }),
+    // Invariant: os is written from the report's os object, decoded by its contract (HostOs).
+    ...(row.os === null ? {} : { os: row.os as { id: string; version: string; kernel: string } }),
   };
 };
 
@@ -60,6 +62,7 @@ export const vmFields = (vm: VmRecord) => ({
   ...(vm.wgEndpoint === undefined ? {} : { wgEndpoint: vm.wgEndpoint }),
   // The boot report's versions and boot time (T047); a put without them keeps the stored ones.
   ...(vm.versions === undefined ? {} : { versions: vm.versions }),
+  ...(vm.os === undefined ? {} : { os: vm.os }),
   ...(vm.bootedAt === undefined
     ? {}
     : { bootedAt: vm.bootedAt === null ? null : new Date(vm.bootedAt) }),

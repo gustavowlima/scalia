@@ -12,7 +12,7 @@ const WG_PUBLIC = `${"B".repeat(43)}=`;
 const DELIVERY_PUBLIC = `${"A".repeat(87)}=`;
 const IDENTITY_PEM =
   "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAAAA\n-----END PUBLIC KEY-----\n";
-const DIGEST = `sha256:${"a".repeat(64)}`;
+const OS = { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" };
 const CERTIFICATE =
   "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUabc123==\n-----END CERTIFICATE-----\n";
 const HARDWARE = { kvm: true, vtpm: false, cpus: 4, memoryMb: 8192, diskMb: 51200 };
@@ -49,7 +49,7 @@ const link = () =>
       identityPublicPem: IDENTITY_PEM,
       wireguardPublicKey: WG_PUBLIC,
     },
-    host: { osDigest: DIGEST, hardware: HARDWARE },
+    host: { os: OS, hardware: HARDWARE },
   }).link;
 
 const register = (url: string) =>

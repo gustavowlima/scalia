@@ -80,10 +80,10 @@ export const runQuery = (
     case "host.probe":
       return Effect.all([probeHardware, probeFacts], { concurrency: "unbounded" }).pipe(
         Effect.map(
-          ([{ osDigest, hardware }, facts]): ExecSuccess => ({
+          ([{ os, hardware }, facts]): ExecSuccess => ({
             ok: true,
             op: "host.probe",
-            osDigest,
+            os,
             hardware,
             facts,
           }),

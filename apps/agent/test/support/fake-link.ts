@@ -1,6 +1,7 @@
 import type {
   AgentLogLine,
   AgentOperation,
+  HostOs,
   ReplicaLogsQuery,
   ReplicaStats,
   ReplicaWire,
@@ -22,7 +23,7 @@ import {
 export type FakeLinkAnswers = {
   readonly replicas?: ReadonlyArray<ReplicaWire>;
   readonly keys?: VmPublicKeys;
-  readonly host?: { readonly osDigest: string; readonly hardware: HostHardware };
+  readonly host?: { readonly os: HostOs; readonly hardware: HostHardware };
   readonly identityKey?: string;
   readonly refuse?: Readonly<Record<string, { readonly cause: string; readonly fix: string }>>;
   readonly unreachable?: number;

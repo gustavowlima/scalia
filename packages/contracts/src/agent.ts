@@ -53,7 +53,7 @@ export const SyncEvent = Schema.Struct({
 });
 export type SyncEvent = typeof SyncEvent.Type;
 
-// Host facts the agent reports at registration (the osDigest is sent beside them, as sha256:<64 hex>).
+// Host facts the agent reports at registration (the host's operating system is sent beside them, as HostOs).
 export const Capabilities = Schema.Struct({
   kvm: Schema.Boolean,
   vtpm: Schema.Boolean,
@@ -170,14 +170,21 @@ export const DeliveryPublicKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0
 // A WireGuard (Curve25519) public key: 32 bytes, base64 (44 characters).
 export const WireguardPublicKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{43}=$/));
 
-// The OS image digest the VM reports: lowercase only, because the API compares digests as strings.
+// The host's operating system, for display only (spec os-agnostic-hosts): /etc/os-release ID and VERSION_ID, and uname -r. A
+// change of any of them (a routine upgrade) is not drift. version is empty on a rolling distribution without VERSION_ID.
+export const HostOs = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9._-]{1,64}$/)),
+  version: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~+-]{0,64}$/)),
+  kernel: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~+-]{1,128}$/)),
+});
+export type HostOs = typeof HostOs.Type;
 
 export const AgentRegistrationRequest = Schema.Struct({
   token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   csrPublicKeyPem: Schema.String.check(
     Schema.isPattern(/^-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----\s*$/),
   ),
-  osDigest: Schema.String.check(Schema.isPattern(OS_DIGEST)),
+  os: HostOs,
   hardware: Capabilities,
   deliveryPublicKey: DeliveryPublicKey,
   wireguardPublicKey: WireguardPublicKey,

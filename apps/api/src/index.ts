@@ -20,7 +20,6 @@ import { FetchHttpClient } from "effect/http";
 import { initLogger } from "evlog";
 import { composeDrains } from "evlog/toolkit";
 import { vmDeliveryKeyPostgres } from "@/agent/delivery-key";
-import { expectedOsDigestPostgres } from "@/agent/expected-os-digest";
 import { AgentHub } from "@/agent/hub";
 import { certificateIssuerLayer } from "@/agent/issuer";
 import { registrationClaimsPostgres } from "@/agent/registration-claims";
@@ -390,7 +389,6 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           panelVersion: config.panelVersion,
           // A database failure while claiming becomes a defect: the registration fails and nothing is half-claimed.
           claims: registrationClaimsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie),
-          expectedOsDigest: expectedOsDigestPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie),
           deliveryKey: vmDeliveryKeyPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie),
           // An edge VM registered: every ruleset that names the edges is re-sent (spec vm-firewall-ruleset, FR-004). A refusal is
           // logged with its fix; the registration stands, and the next placement or stop sends the ruleset again.

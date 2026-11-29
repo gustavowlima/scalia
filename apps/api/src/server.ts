@@ -4,11 +4,7 @@ import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { DrainContext } from "evlog";
-import {
-  agentBootReportRoute,
-  type ExpectedOsDigest,
-  unrecordedOsDigest,
-} from "@/agent/boot-report";
+import { agentBootReportRoute } from "@/agent/boot-report";
 import { unrecordedDeliveryKey, type VmDeliveryKey } from "@/agent/delivery-key";
 import { storeVmFleet } from "@/agent/fleet";
 import { AgentHub } from "@/agent/hub";
@@ -132,8 +128,6 @@ export type ServerOptions = {
         readonly panelVersion: string;
         // Single-use registration claims. Absent: in memory, which a restart resets (tests only).
         readonly claims?: Layer.Layer<RegistrationClaims> | undefined;
-        // The digest each VM is expected to boot (T073). Absent: no digest is recorded, so reports move no state.
-        readonly expectedOsDigest?: Layer.Layer<ExpectedOsDigest> | undefined;
         // The delivery key each VM registers with (the edge source seals to it). Absent: no key is recorded.
         readonly deliveryKey?: Layer.Layer<VmDeliveryKey> | undefined;
         // Runs after an edge VM registers (its ruleset is re-applied by the wiring). Absent: nothing runs.
@@ -259,7 +253,6 @@ const agentDependencies = (
     agent.hub,
     agent.issuer,
     Layer.succeed(PanelStore, agent.store),
-    agent.expectedOsDigest ?? unrecordedOsDigest,
     agent.deliveryKey ?? unrecordedDeliveryKey,
   );
 
