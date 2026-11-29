@@ -1,7 +1,7 @@
 type Shape = { readonly id: string; readonly phase?: string; readonly status?: string };
 
 import { expect, test } from "bun:test";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { Headers } from "effect/http";
 import type { DrainContext } from "evlog";
 import { createAuditDrain, createInMemoryChainState } from "@/audit/pipeline";
@@ -193,6 +193,46 @@ test("deploy.start with the default driver ends rolled_back with the no VM drive
   expect(stored?.error?.cause).toContain("no VM driver is configured");
   const releases = await store.releases.list("svc_web");
   expect(releases.map((release) => release.status)).toEqual(["failed"]);
+});
+
+// Bug deploy-promotion-interrupted: the CLI waits 30 s for deploy.start, which holds the request for the whole operation. A
+// deploy past 30 s lost its caller, the handler fiber was interrupted after the operation finished, and the release stayed
+// deploying though the operation was done. The operation and its promotion finish whatever the caller does.
+test("a deploy whose caller leaves mid-operation still makes its release live", async () => {
+  const store = await seed();
+  const ok = async () => ({ ok: true as const });
+  let started = () => {};
+  const scaling = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const replicas: ReplicaDriver = {
+    scaleNew: async () => {
+      started();
+      await gate;
+      return { ok: true };
+    },
+    awaitHealth: ok,
+    shiftTraffic: ok,
+    rollback: ok,
+  };
+  const handlers = buildHandlers(store, { ...defaultPorts, authenticator, replicas });
+  const fiber = Effect.runFork(
+    (handlers["deploy.start"] as unknown as AnyHandler)(
+      { serviceId: "svc_web", imageDigest: digest },
+      { headers: Headers.fromInput({ authorization: "Bearer tok-owner" }) },
+    ),
+  );
+  await scaling;
+  const interrupted = Effect.runPromise(Fiber.interrupt(fiber));
+  release();
+  await interrupted;
+  await Bun.sleep(20);
+  const statuses = (await store.releases.list("svc_web")).map((item) => item.status);
+  expect(statuses).toEqual(["live"]);
 });
 
 test("deploy.start with a driver that completes makes the release live", async () => {

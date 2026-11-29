@@ -206,6 +206,8 @@ const deploymentOf = (
   );
 
 // A rollout takes minutes; the watch ends when the operation does, so its limit is only a guard against a hung panel.
+// deploy.start and deploy.rollback answer when their operation ends too, so they wait as long (bug deploy-promotion-interrupted:
+// the 30 s default cut every longer deploy off).
 const WATCH_TIMEOUT = Duration.minutes(30);
 
 // <project>/<environment>, as status and the environment flags name it.
@@ -414,25 +416,31 @@ export const panelClient: PanelClient = {
     withService(ref, ({ service }) =>
       Effect.gen(function* () {
         const { repository, digest } = yield* imageParts(image);
-        const operation = yield* callPanel(PanelRpc, (client) =>
-          client["deploy.start"]({
-            serviceId: service.id,
-            imageDigest: digest,
-            repository,
-            idempotencyKey: crypto.randomUUID(),
-          }),
+        const operation = yield* callPanel(
+          PanelRpc,
+          (client) =>
+            client["deploy.start"]({
+              serviceId: service.id,
+              imageDigest: digest,
+              repository,
+              idempotencyKey: crypto.randomUUID(),
+            }),
+          { timeout: WATCH_TIMEOUT },
         );
         return yield* deploymentOf(ref, service.id, operation);
       }),
     ),
   rollback: ({ service: ref, release }) =>
     withService(ref, ({ service }) =>
-      callPanel(PanelRpc, (client) =>
-        client["deploy.rollback"]({
-          serviceId: service.id,
-          releaseNumber: release,
-          idempotencyKey: crypto.randomUUID(),
-        }),
+      callPanel(
+        PanelRpc,
+        (client) =>
+          client["deploy.rollback"]({
+            serviceId: service.id,
+            releaseNumber: release,
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        { timeout: WATCH_TIMEOUT },
       ).pipe(Effect.flatMap((operation) => deploymentOf(ref, service.id, operation))),
     ),
   listReleases: ({ service: ref }) =>

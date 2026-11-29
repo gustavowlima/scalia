@@ -13,26 +13,36 @@ export const runEngine = (
   store: Store,
   steps: Steps,
   operation: Pick<StoredOperation, "id" | "kind" | "targetId">,
+  // What the caller records once the operation ends (the release's promotion or failure). It runs inside the same
+  // uninterruptible step: deploy.start holds the RPC request, and a caller that leaves must not strand the release.
+  settle: (ok: boolean) => Promise<unknown>,
   // The stored record to continue from; absent for a new operation, which starts in pending.
   from?: OperationRecord,
 ) =>
-  Effect.promise(async () => {
-    let last: OperationRecord = from ?? { id: operation.id, phase: "pending", completedSteps: [] };
-    const persist = async (record: OperationRecord) => {
-      last = record;
-      await store.operations.put({ ...record, ...operation });
-    };
-    await persist(last);
-    const result = await resume(last, { steps, ledger: new Map(), persist });
-    if (!result.ok) {
-      await store.operations.put({
-        ...last,
-        ...operation,
-        error: { cause: result.error.cause, fix: result.error.fix },
-      });
-    }
-    return result;
-  });
+  Effect.uninterruptible(
+    Effect.promise(async () => {
+      let last: OperationRecord = from ?? {
+        id: operation.id,
+        phase: "pending",
+        completedSteps: [],
+      };
+      const persist = async (record: OperationRecord) => {
+        last = record;
+        await store.operations.put({ ...record, ...operation });
+      };
+      await persist(last);
+      const result = await resume(last, { steps, ledger: new Map(), persist });
+      if (!result.ok) {
+        await store.operations.put({
+          ...last,
+          ...operation,
+          error: { cause: result.error.cause, fix: result.error.fix },
+        });
+      }
+      await settle(result.ok);
+      return result;
+    }),
+  );
 
 // Replica actions for one release. ponytail: current replicas are not tracked per release (ReplicaRef has no service or release), so every desired replica is a create.
 export const replicaActions = (
@@ -90,12 +100,11 @@ export const resumeOpenDeploys = (store: Store, driver: ReplicaDriver) =>
         replicaActions(service, release.number, release.id),
       );
       const identity = { id: operation.id, kind: operation.kind, targetId: operation.targetId };
-      const result = yield* runEngine(store, steps, identity, operation);
-      yield* Effect.promise(() =>
-        result.ok
+      const settle = (ok: boolean) =>
+        ok
           ? promote(store, service.id, release)
-          : store.releases.put({ ...release, status: "failed" }),
-      );
+          : store.releases.put({ ...release, status: "failed" });
+      const result = yield* runEngine(store, steps, identity, settle, operation);
       yield* Effect.logInfo("deploy resumed after a panel restart", {
         operationId: operation.id,
         phase: result.phase,

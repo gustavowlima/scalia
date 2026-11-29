@@ -655,12 +655,13 @@ export const buildHandlers = (store: Store, ports: Ports) => {
             replicaActions(service, number, release.id),
           ),
           operation,
+          (ok) =>
+            ok
+              ? promote(store, service.id, release)
+              : store.releases.put({ ...release, status: "failed" }),
         );
-        if (result.ok) {
-          yield* Effect.promise(() => promote(store, service.id, release));
-          recordSuccess(deployStart, subject(principal, target, ancestry.orgId));
-        } else {
-          yield* Effect.promise(() => store.releases.put({ ...release, status: "failed" }));
+        if (result.ok) recordSuccess(deployStart, subject(principal, target, ancestry.orgId));
+        else {
           yield* Effect.logWarning("deploy operation did not complete", {
             operationId: operation.id,
             phase: result.phase,
@@ -766,11 +767,10 @@ export const buildHandlers = (store: Store, ports: Ports) => {
             replicaActions(service, requested.number, requested.id),
           ),
           operation,
+          (ok) => (ok ? promote(store, service.id, requested) : Promise.resolve()),
         );
-        if (result.ok) {
-          yield* Effect.promise(() => promote(store, service.id, requested));
-          recordSuccess(deployRollback, subject(principal, target, ancestry.orgId));
-        } else {
+        if (result.ok) recordSuccess(deployRollback, subject(principal, target, ancestry.orgId));
+        else {
           yield* Effect.logWarning("rollback operation did not complete", {
             operationId: operation.id,
             phase: result.phase,
