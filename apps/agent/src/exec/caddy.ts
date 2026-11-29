@@ -18,7 +18,9 @@ export const CADDY_CONFIG_PATH = `${CADDY_DIR}/config.json`;
 // The admin API listens on this socket; the config the panel sends sets the same address in its admin block. It lives in
 // the edge unit's runtime directory (/run/caddy, owned by the caddy user): the caddy user cannot create files in
 // /run/scalia, which agent-exec owns as root. The unit's RuntimeDirectory is caddy, so it is not nested under /run/scalia.
-export const CADDY_ADMIN_ADDRESS = "unix//run/caddy/admin.sock";
+export const CADDY_ADMIN_SOCKET = "/run/caddy/admin.sock";
+export const CADDY_ADMIN_ADDRESS = `unix/${CADDY_ADMIN_SOCKET}`;
+const CADDY_UNIT = "scalia-caddy.service";
 
 export type CaddyRefusal = Refusal<"caddy-io" | "caddy-reload">;
 
@@ -56,6 +58,15 @@ export const applyCaddyConfig = (
     if (!written.ok) return fail("caddy-io", written.error.cause, written.error.fix);
     const reload = yield* runner.run(caddyReloadArgv(configPath));
     if (reload.exitCode === 0) return { ok: true, value: undefined };
+    // No running Caddy (a fresh edge: the unit waits for a config file, bug edge-caddy-first-config): the config is validated,
+    // then the unit starts from it. A config Caddy refuses is put back as below.
+    if (!(yield* fs.exists(CADDY_ADMIN_SOCKET).pipe(Effect.orElseSucceed(() => false)))) {
+      const valid = yield* runner.run(["caddy", "validate", "--config", configPath]);
+      if (valid.exitCode === 0) {
+        const started = yield* runner.run(["systemctl", "start", CADDY_UNIT]);
+        if (started.exitCode === 0) return { ok: true, value: undefined };
+      }
+    }
     // Put the previous file back, so the next boot starts from the config that is still running.
     if (previous === undefined) yield* fs.remove(configPath, { force: true }).pipe(Effect.ignore);
     else yield* writeTextAtomic(configPath, previous).pipe(Effect.ignore);

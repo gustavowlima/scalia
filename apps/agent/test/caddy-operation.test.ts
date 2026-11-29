@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { Effect, FileSystem, Layer, Path, PlatformError } from "effect";
 import { asResult, runOperation } from "@/exec/agent-exec";
-import { CADDY_CONFIG_PATH } from "@/exec/caddy";
+import { applyCaddyConfig, CADDY_CONFIG_PATH } from "@/exec/caddy";
 import { ExecLock } from "@/exec/exec-lock";
 import { Redactor } from "@/exec/redact";
 import { SecretsRestored } from "@/exec/secrets-restored";
@@ -44,4 +44,31 @@ test("caddy.reload refuses with a fix when the config cannot be written, and run
     expect(result.error.fix.length).toBeGreaterThan(0);
   }
   expect(runner.calls).toEqual([]);
+});
+
+// Bug edge-caddy-first-config: on a fresh edge Caddy is not running (its unit needs a config file that does not exist yet), so
+// the first caddy.reload had no admin socket to reach, the file was put back, and Caddy never started: no domain could be served
+// or certified. With no running Caddy, the config is validated and the unit is started from it.
+test("the first config of an edge, with no running Caddy, is validated and starts the Caddy unit", async () => {
+  const { fakeCommandRunner: runnerOf } = await import("./support/fake-host");
+  const { BunServices } = await import("@effect/platform-bun");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const configPath = `${mkdtempSync(`${tmpdir()}/caddy-`)}/config.json`;
+  const runner = runnerOf((args) =>
+    args[0] === "caddy" && args[1] === "reload"
+      ? {
+          exitCode: 1,
+          output: "dial unix /run/caddy/admin.sock: connect: no such file or directory",
+        }
+      : { exitCode: 0, output: "" },
+  );
+  const result = await Effect.runPromise(
+    applyCaddyConfig({ apps: {} }, configPath).pipe(
+      Effect.provide(Layer.mergeAll(runner.layer, BunServices.layer)),
+    ),
+  );
+  expect(result).toEqual({ ok: true, value: undefined });
+  expect(runner.calls).toContainEqual(["caddy", "validate", "--config", configPath]);
+  expect(runner.calls).toContainEqual(["systemctl", "start", "scalia-caddy.service"]);
 });
