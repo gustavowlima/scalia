@@ -257,6 +257,8 @@ export type Store = {
     readonly put: (record: StoredOperation) => Promise<void>;
     readonly get: (operationId: string) => Promise<StoredOperation | undefined>;
     readonly list: (targetId: string) => Promise<ReadonlyArray<StoredOperation>>;
+    // Operations that are neither done nor rolled back: the ones a panel restart left in the middle.
+    readonly open: () => Promise<ReadonlyArray<StoredOperation>>;
   };
   readonly audit: {
     readonly append: (record: AuditRecord) => Promise<void>;
@@ -445,6 +447,8 @@ export const createInMemoryStore = (): Store => {
       },
       get: async (operationId) => operations.get(operationId),
       list: async (targetId) => [...operations.values()].filter((o) => o.targetId === targetId),
+      open: async () =>
+        [...operations.values()].filter((o) => o.phase !== "done" && o.phase !== "rolled_back"),
     },
     audit: {
       append: async (record) => {

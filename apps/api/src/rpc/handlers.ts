@@ -38,11 +38,9 @@ import type { KeyBytes } from "@/crypto/envelope";
 import { createManagedDatabase } from "@/databases/create";
 import type { RestoreDriver, SwitchConfirmation } from "@/databases/restore";
 import { applyRestoreStep, createRestoreJob } from "@/databases/restore";
+import { promote, replicaActions, runEngine } from "@/deploy/deploy-run";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { stepsFor, unconfiguredReplicaDriver } from "@/deploy/driver";
-import type { OperationRecord, Steps } from "@/deploy/operation";
-import { resume } from "@/deploy/operation";
-import { plan } from "@/deploy/plan";
 import { keepReleases, rollbackTarget } from "@/deploy/release";
 import {
   DomainStore,
@@ -76,6 +74,7 @@ import { apiTokenProcedures } from "@/rpc/api-token-procedures";
 import { guardDefects } from "@/rpc/defects";
 import { domainProcedures } from "@/rpc/domain-procedures";
 import { NotImplemented } from "@/rpc/errors";
+import { operationWatchProcedures } from "@/rpc/operation-watch";
 import {
   auditCreatedPlatform,
   auditRepositorySet,
@@ -95,7 +94,6 @@ import type {
   ServiceRecord,
   StorageRecord,
   Store,
-  StoredOperation,
 } from "@/rpc/store";
 import { PanelStore, secretBinding } from "@/rpc/store";
 import { vmProcedures } from "@/rpc/vm-procedures";
@@ -222,47 +220,6 @@ const toService = (service: ServiceRecord) =>
       ];
 
 // Runs the deploy engine from a fresh record, persists every phase change, and records the error of a run that did not complete.
-const runEngine = (
-  store: Store,
-  steps: Steps,
-  operation: Pick<StoredOperation, "id" | "kind" | "targetId">,
-) =>
-  Effect.promise(async () => {
-    let last: OperationRecord = { id: operation.id, phase: "pending", completedSteps: [] };
-    const persist = async (record: OperationRecord) => {
-      last = record;
-      await store.operations.put({ ...record, ...operation });
-    };
-    await persist(last);
-    const result = await resume(last, { steps, ledger: new Map(), persist });
-    if (!result.ok) {
-      await store.operations.put({
-        ...last,
-        ...operation,
-        error: { cause: result.error.cause, fix: result.error.fix },
-      });
-    }
-    return result;
-  });
-
-// Replica actions for one release. ponytail: current replicas are not tracked per release (ReplicaRef has no service or release), so every desired replica is a create.
-const replicaActions = (service: ServiceRecord, releaseNumber: number, releaseId: string) => {
-  const desired = Array.from({ length: service.replicas ?? 1 }, (_, index) => ({
-    releaseNumber,
-    replicaId: `${releaseId}-${index}`,
-  }));
-  return plan([], desired);
-};
-
-// Makes one release live and supersedes the release that was live before it. The machine allows superseded -> live for rollback.
-const promote = async (store: Store, serviceId: string, release: ReleaseRecord) => {
-  for (const other of await store.releases.list(serviceId)) {
-    if (other.status === "live" && other.id !== release.id)
-      await store.releases.put({ ...other, status: "superseded" });
-  }
-  await store.releases.put({ ...release, status: "live" });
-};
-
 // Ports of the handlers. The default wiring refuses where the module's driver does not exist yet, so nothing fakes a success.
 export type DataKey =
   | { readonly ok: true; readonly key: KeyBytes }
@@ -828,12 +785,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           phase: result.phase,
         };
       }),
-
-    "operation.watch": missing(
-      "operation.watch",
-      "no operation event feed exists yet",
-      "Add the operation event store, then stream it from operation.watch",
-    ),
 
     "secret.list": (payload, { headers }) =>
       Effect.gen(function* () {
@@ -1692,6 +1643,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
     ...apiTokenProcedures(store, authenticator),
     ...webProcedures(store, authenticator, ports.metrics ?? unconfiguredMetricsStore),
     ...webLogProcedures(store, authenticator, ports.logs ?? noLogs),
+    ...operationWatchProcedures(store, authenticator),
     ...webVmProcedures(store, authenticator),
     ...domainProcedures(store, authenticator, { domains, dns, issue: ports.issue }),
     ...vmProcedures(store, authenticator, fleet),

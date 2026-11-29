@@ -32,6 +32,7 @@ import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
 import { vm } from "@/db/schema";
+import { resumeOpenDeploys } from "@/deploy/deploy-run";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { moveReplicaProgram } from "@/deploy/replica-move";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
@@ -297,13 +298,15 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
         );
 
       // The metrics store (ADR-034, T079): VictoriaMetrics when configured, else the store that refuses queries with the fix.
+      // The replica driver of deploys, shared by the RPC handlers and the resume of deploys a restart left open (T044).
+      const replicaDriver = replicaDriverWith(replicaContext);
       const metrics =
         config.metricsUrl === undefined
           ? unconfiguredMetricsStore
           : yield* MetricsStore.pipe(Effect.provide(victoriaMetricsStore(config.metricsUrl)));
 
       const server = makeServerLayer(config.port, {
-        replicas: replicaDriverWith(replicaContext),
+        replicas: replicaDriver,
         issue: issueFirstCertificate,
         metrics,
         keys: secretKeys,
@@ -380,6 +383,8 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
       // interruption of the main fiber (SIGTERM) interrupts all of them before the drain is flushed.
       const serverFiber = yield* Effect.forkScoped(Layer.launch(server));
       const jobsFiber = yield* Effect.forkScoped(jobs);
+      // Deploys the previous run stopped in the middle continue from their stored phase.
+      yield* Effect.forkScoped(resumeOpenDeploys(store, replicaDriver));
       yield* Effect.all([Fiber.join(serverFiber), Fiber.join(jobsFiber)], {
         concurrency: "unbounded",
         discard: true,

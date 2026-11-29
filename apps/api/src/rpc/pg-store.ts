@@ -1052,6 +1052,17 @@ export const createPostgresStore = (): Store => {
         )
           .filter((row) => row.kind === "deploy" || row.kind === "rollback")
           .map(toOperation),
+      open: async () =>
+        (
+          await run((db) =>
+            db
+              .select()
+              .from(schema.operation)
+              .where(notInArray(schema.operation.phase, ["done", "rolled_back"])),
+          )
+        )
+          .filter((row) => row.kind === "deploy" || row.kind === "rollback")
+          .map(toOperation),
       // The operation id is the idempotency key: the engine persists every step under the same id, so a repeat updates the row.
       put: async (record) => {
         const fields = {
