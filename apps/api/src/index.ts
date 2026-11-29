@@ -55,7 +55,7 @@ import { issuedCertificates, PgDomainStoreLive } from "@/domains/pg-domain-store
 import { makeEdgeStore } from "@/domains/pg-edge-store";
 import { platformCertificatesPg, runPlatformCertificate } from "@/domains/platform-certificate";
 import { type CertificateRenewal, renewalJob } from "@/domains/renew";
-import { dnsTxtResolver } from "@/domains/txt-dns";
+import { authoritativeTxtResolver } from "@/domains/txt-dns";
 import { storeBackupHealth } from "@/jobs/backup-health";
 import { certificateRenewalLayer } from "@/jobs/certificate-renewal";
 import { type Job, runJobs } from "@/jobs/runner";
@@ -484,7 +484,7 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
             gateway: (accountKeyPem) =>
               acmeHttpGateway({ directoryUrl: config.acmeDirectory, accountKeyPem }),
             provider,
-            resolver: dnsTxtResolver,
+            resolver: authoritativeTxtResolver,
             store: platformCertificatesPg(panelDb),
             edges: { store: edgeStore, hub },
           }).pipe(Effect.provide(AcmeAccountPgLive.pipe(Layer.orDie))),
