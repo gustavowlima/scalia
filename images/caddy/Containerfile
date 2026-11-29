@@ -1,11 +1,15 @@
 # The edge's Caddy (ADR-010, ADR-033; spec os-agnostic-hosts): run on any Linux host as the Podman service scalia-caddy
 # (packaging/agent/containers/systemd/scalia-caddy.container). Caddy is built with the rate-limit module, pinned, and the module is
 # checked in the build so an image without it never ships. The binary is static, so the image holds only it and the CA bundle.
+# Build for one or both architectures: podman build --platform linux/amd64,linux/arm64 --manifest <registry>/scalia/caddy:<v>
+# images/caddy. Go cross-compiles on the build machine (GOARCH), and the module is read from the binary's build info (go version
+# -m), which works for any architecture; nothing runs under emulation.
 ARG CADDY_BUILDER=docker.io/library/caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707
 
-FROM ${CADDY_BUILDER} AS caddy
-RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0 --output /out/caddy \
- && /out/caddy list-modules | grep -qx 'http.handlers.rate_limit'
+FROM --platform=$BUILDPLATFORM ${CADDY_BUILDER} AS caddy
+ARG TARGETARCH
+RUN GOOS=linux GOARCH="$TARGETARCH" xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0 --output /out/caddy \
+ && go version -m /out/caddy | grep -q 'github.com/mholt/caddy-ratelimit'
 
 FROM scratch
 COPY --from=caddy /out/caddy /usr/bin/caddy

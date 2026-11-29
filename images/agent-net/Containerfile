@@ -1,17 +1,21 @@
 # agent-net (ADR-007; spec os-agnostic-hosts): the agent's unprivileged network process, run on any Linux host as the Podman
 # service scalia-agent-net (packaging/agent/containers/systemd/scalia-agent-net.container). agent-exec stays a binary on the host:
-# it is the root process that administers the host. Build from the repository root:
-#   podman build -f images/agent-net/Containerfile --build-arg BUN_TARGET=bun-linux-arm64 -t <registry>/scalia/agent-net:<v> .
+# it is the root process that administers the host. Build from the repository root, for one or both architectures:
+#   podman build -f images/agent-net/Containerfile --platform linux/amd64,linux/arm64 --manifest <registry>/scalia/agent-net:<v> .
+# The build stage runs on the build machine's architecture and cross-compiles for the target (bun --target), and the runtime
+# stage only copies, so no stage runs under emulation.
 ARG BUN_IMAGE=docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
 
-FROM ${BUN_IMAGE} AS build
-ARG BUN_TARGET=bun-linux-x64
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
 COPY packages ./packages
 COPY apps ./apps
 RUN bun install --frozen-lockfile
-RUN bun build --compile --minify --target="${BUN_TARGET}" apps/agent/src/main.ts --outfile /out/agent-net
+RUN case "$TARGETARCH" in amd64) target=bun-linux-x64 ;; arm64) target=bun-linux-arm64 ;; \
+      *) echo "agent-net: no Bun target for $TARGETARCH" >&2; exit 1 ;; esac \
+ && bun build --compile --minify --target="$target" apps/agent/src/main.ts --outfile /out/agent-net
 
 # ponytail: the runtime is the Bun image (glibc, pinned); a slimmer glibc base when the image size matters.
 FROM ${BUN_IMAGE}
