@@ -1,17 +1,5 @@
 import { domainTxtName, MemberSetRequest, PanelRpc } from "@scalia/contracts";
-import {
-  Duration,
-  Effect,
-  type FileSystem,
-  Layer,
-  type Path,
-  Predicate,
-  Schedule,
-  Schema,
-  Stream,
-} from "effect";
-import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
-import { type Rpc, RpcClient, RpcClientError, type RpcGroup, RpcSerialization } from "effect/rpc";
+import { Duration, Effect, Schedule, Schema, Stream } from "effect";
 import { type PanelClient, type PanelRequirements, PlatError } from "@/client";
 import { callPanel, resolveOrgId } from "@/rpc-call";
 
