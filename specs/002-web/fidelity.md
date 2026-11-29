@@ -1,0 +1,160 @@
+# Fidelidade ao design · 002-web (T054)
+
+Data: 2026-11-29 · Fonte: canvas Doop `tAq7hTzYlC` (frames de spec.md §Interfaces, lidos com `get_frame_screenshot`, só leitura) contra as capturas `specs/002-web/screenshots/e2e-*.png` (1200×800, claro e escuro).
+
+Tudo aqui é **sugestão**. Nenhum código foi alterado. Os frames são escuros. A comparação usa a captura escura, e a clara só quando ela mostra outro estado. Em cada tela, a lista vai da diferença mais visível para a menos visível. Diferenças que dependem de dado ausente no contrato (já registradas em `coverage.md`) aparecem marcadas com "(dado)", para separar o que é ajuste de tela do que precisa de backend.
+
+## Resumo
+
+- **Comparadas (19):** S03, S04, S05 (lista e Project · Overview), S06, S07, S08, S09 logs, S09 métricas, S10, S11, S12, S15, S17, S18, Settings · General, Activity, Novo projeto passo 1, Deploy (S07 sem release e concluído).
+- **Sem captura (há frame):** S01 `fNIw4o2y8E`/`BBxouYU6Yn`, S02 `wO8evkPsg9`/`l8AkXtfuOC`, S14 `DAatSGmFqG`, S16 `_iGzI9Ho-S`/`RNa8cYeYcG`/`9MrOHcyenO`, Dashboard `9xI28jo4cm`, Novo projeto passos 2 e 3 (`Qvn4Z-Aqvh`, `NFmEAAoTrP`, `WCBu52Sjth`), drawer do serviço (`F9fFGuOcQr`…), drawer do banco (`cA89TYJmXY`…), drawer de deploy `46jL4UPz6C` e deploy falho `qeQzqb1auM`.
+- **Sem frame:** S13 (o id `wONGdO0nMi` não existe no canvas, C-16). Também não há captura.
+- **Captura inútil para comparar:** S18 no tema escuro foi tirada em "Loading tokens…". O tema claro mostra o estado vazio, que o frame não tem. S15 só tem o estado vazio, que o frame também não tem.
+
+### As 5 diferenças mais visíveis no conjunto
+
+1. **Falta o menu lateral de Configurações (SettingsNav) em General, Backup destination e Account and security.** Members e Tokens mostram um menu, mas é outro: sem ícones, 180 px em vez de 200, itens "Storage, Members, Tokens, Security" em vez de "General, Members, API tokens, … Backup destination, Account and security". **Sugestão:** um só `SettingsNav` com os itens, a ordem e os ícones do frame, montado no layout de `/settings/*`, para que todas as subpáginas o tenham. Itens sem tela na fase 1 (Approvals, Registries, Integrations) podem ficar ocultos ou marcados "soon", como Monitors.
+2. **A barra de abas do serviço some fora de Overview e Releases.** Logs, Métricas e Domínios não mostram as abas Overview / Releases / Logs and metrics / Domains. Domains nem existe como aba. Os botões "Edit settings" e "Deploy image" do cabeçalho também somem em Releases, Logs, Métricas e Domínios. **Sugestão:** levar as abas e as ações do cabeçalho para o layout da rota do serviço (`/p/$p/e/$e/s/$s/*`) e acrescentar a aba Domains. Edge e Scale ficam de fora na fase 1. Logs/Metrics vira um segmentado dentro da aba "Logs and metrics".
+3. **Logs: o estado vazio "No log lines" aparece junto com as linhas** (captura `e2e-logs-load-flood.png`: o aviso de linhas descartadas e o fluxo de linhas estão visíveis e o vazio continua em cima). No vazio puro, o EmptyState fica fora do painel de log, sobre um painel vazio de 320 px. **Sugestão:** o EmptyState vai dentro do painel e só aparece com zero linhas. Isto parece defeito de estado, e não só visual: vale abrir `speckit.bug.assess`.
+4. **Abas mais baixas e conteúdo colado nelas, em todas as telas com abas** (S05, S07, S08, S09). Na captura a barra tem cerca de 28 px de altura, e o primeiro rótulo de seção começa uns 20 px abaixo dela. No frame são cerca de 33 px de barra e 37 px de folga (a barra vai de y 75 a 108 e o rótulo está em y 145). Os rótulos de seção também perdem o recuo de 4 px (x 372 contra 376). **Sugestão:** ajustar a altura do `Tabs` (padding vertical do item) e o espaçamento entre a barra e a primeira seção no componente de página. É uma correção só, e vale para todas as telas.
+5. **O rótulo de estado não leva a cor do tom.** "Healthy", "Live", "On" e "Deploying" aparecem em cinza, com só o ponto colorido. Nos frames S05, S06, S07, S10, S15 e S03, o texto leva a cor do tom (verde, azul, vermelho, laranja). **Sugestão:** no componente `Status`, o texto usa a cor do tom, como no frame. Atenção ao contraste no tema claro (ver T053).
+
+Outros padrões que se repetem: o **botão primário aparece duplicado** no cabeçalho e no estado vazio (S11, S15). Os **botões de linha** são preenchidos ("Replace", "Sign out", "New codes") onde o frame usa ghost. Há **ícone "+"** nos botões primários do cabeçalho em S15, S17 e S18, e o frame não tem (só S04 tem).
+
+## Por tela
+
+### S03 Conta e segurança · `20G5Q_qH6H` · capturas `e2e-*-account-security.png`
+
+1. Falta o SettingsNav (ver resumo 1). O conteúdo ocupa a coluna central de 712 px, quando deveria ficar à direita do menu. **Sugestão:** o mesmo layout de Settings.
+2. Sessões mostram o user agent cru e truncado ("Mozilla/5.0 (Windows NT 10.0; …"). A primeira linha não tem título. **Sugestão:** um título curto "Navegador em SO" (ex.: "Chrome on Windows"), com local e "active 12 min ago" na segunda linha. Se o servidor não mandar o nome, derivar do user agent no cliente. (dado parcial)
+3. A sessão atual mostra "Sign out" em vez do chip "Current". **Sugestão:** o chip neutro "Current" na sessão atual, sem ação. Verificar também se a marcação de sessão atual chega à tela, porque `coverage.md` diz que está coberta.
+4. A lista de sessões não tem limite (20 linhas, rola para fora da tela). **Sugestão:** mostrar as N mais recentes e um "Show all", ou agrupar as sessões do e2e. O frame mostra 3.
+5. A hierarquia de "You" está invertida. Na captura, o rótulo (Name, Email) é branco em peso médio e o valor é cinza e pequeno. No frame, o rótulo é cinza e o valor é branco, as linhas têm 44 px (56 na captura), e há uma linha "Signs in with". **Sugestão:** usar a linha chave-valor do S07 (rótulo muted, valor em texto normal).
+6. "Replace", "New codes" e "Sign out" são botões preenchidos, e no frame são ghost. "On" aparece em cinza, e no frame é verde.
+7. As datas aparecem como "Signed in 11/29/2026", e o frame usa tempo relativo ("active 2 days ago"). **Sugestão:** tempo relativo, com a data absoluta no tooltip.
+
+### S04 Projetos · `rbThO1EwAd` · `e2e-*-projects.png`
+
+(Já comparada em coverage.md. Confirmado.)
+1. Faltam os quatro StatTiles (Services, Healthy, Deploying, Failing). **Sugestão:** a faixa de 4 tiles acima da lista. (dado: contagens agregadas)
+2. Falta o campo "Filter" com atalho "/", à direita de "Needs attention first". **Sugestão:** um SearchField que filtra pelo nome no cliente.
+3. A linha do projeto tem o mesmo desenho do frame. "Nothing running" está correto.
+4. "Monitors · soon" na navegação não está no frame. Fica como está: é a decisão de FR-034 / C-07.
+
+### S05 Ambientes e Project · Overview · `UBly-SXe-X`, `voQ3RaajeS` · `e2e-*-project.png`
+
+1. A aba Overview mostra só a lista de ambientes. O frame traz 4 StatTiles (Requests, Unique IPs, Response time, Errors), o gráfico Traffic e o bloco "Source and automatic deploys". **Sugestão:** se não houver dados na fase 1, mostrar o card de ambientes e um EmptyState para o tráfego, ou registrar em Conflicts que a visão geral da fase 1 é só a lista. (dado)
+2. As abas do projeto são só "Overview, Environments". O frame tem também Secrets, Members e Settings, e Secrets existe como rota (S11), mas sem aba. **Sugestão:** acrescentar a aba Secrets, e Members se a rota de projeto existir.
+3. O canto superior direito mostra um chip "production", que não é ação. O frame mostra o segmentado de ambientes mais o botão "Deploy" (Overview) ou "New environment" (Environments). **Sugestão:** o segmentado de ambiente e a ação primária da aba.
+4. As linhas de ambiente não têm o avatar de inicial ("P", "S"), e a meta é "1 service · standard". O frame traz serviços, banco, domínio e auto deploy. **Sugestão:** pôr o avatar. A meta segue o que o contrato tiver.
+5. "Manage" é um link azul (no claro também). No frame é texto branco em peso médio. **Sugestão:** usar o tom de botão ghost ou link neutro.
+6. Abas e espaçamento: ver resumo 4.
+
+### S06 Serviços do ambiente · `EPtAtaYZsd` · `e2e-*-environment.png`
+
+1. O layout ocupa a largura toda, com serviços e bancos empilhados. O frame usa a coluna central de 712 px e as abas Services / Databases / Volumes / Settings. **Sugestão:** a coluna central e as abas (Volumes fica de fora na fase 1), com Databases em aba própria.
+2. Cabeçalho: chip "production" em vez do primário "New service". **Sugestão:** "New service" como ação primária, e "New database" na aba Databases.
+3. O status "Healthy" aparece em cinza (ver resumo 5).
+4. As iniciais do avatar ("WE" para "web") seguem a regra de duas letras. Está ok.
+
+### S07 Serviço · `b_fFtJRYne` · `e2e-*-service.png`, `e2e-deploy-01-service.png`, `e2e-deploy-02-done.png`
+
+(Já comparada em coverage.md. Confirmado e detalhado.)
+1. As abas param em "Logs and metrics": faltam Domains (fase 1), Edge e Scale. **Sugestão:** acrescentar Domains (resumo 2).
+2. Faltam as linhas "Address" e "Replicas", que o frame de deploy `46jL4UPz6C` também mostra. **Sugestão:** Address com o subdomínio automático, que o S10 deveria listar, e Replicas a partir de `service.replicas`. (dado parcial)
+3. Espaço entre as abas e o rótulo "Service": cerca de 20 px, contra 37 no frame (resumo 4).
+4. "Live" aparece em cinza. No frame, "Converging" é azul (resumo 5).
+5. A imagem aparece só como `sha256:aaaa…` em mono. O frame mostra `checkout-api@sha256:9f2c…a2b4c`. **Sugestão:** mostrar o repositório antes do digest.
+6. O estado "No release yet" (deploy-01) não tem frame. Está coerente com o EmptyState do sistema.
+
+### S08 Releases · `f66DDNgxkW` · `e2e-*-releases.png`
+
+1. O cabeçalho perde "Edit settings" e "Deploy image" (resumo 2).
+2. "Serving" é texto solto. No frame é um chip neutro. "Roll back" e "Failed" ficam como chips à direita. **Sugestão:** usar o `Chip` em "Serving".
+3. A meta da release é só o digest em mono. O frame mostra `sha256:9f2c41e8 · today 14:02 · Gustavo Lima` em sans. **Sugestão:** digest curto, data relativa e autor, em sans.
+4. O texto de introdução fica colado nas abas (resumo 4).
+5. O número da release no avatar está em peso regular. No frame é semibold, em 11 px.
+
+### S09 Logs · `heq5DawJqO` · `e2e-*-logs.png`, `e2e-logs-load-flood.png`
+
+1. Estado vazio duplicado ou sobreposto às linhas (resumo 3).
+2. Sem as abas do serviço e sem as ações do cabeçalho (resumo 2).
+3. A busca fica numa linha própria, à esquerda, sem ícone e sem o atalho "/". No frame, Logs/Metrics, a busca e os filtros dividem uma linha, com a busca encostada nos filtros. **Sugestão:** uma barra só: segmentado à esquerda, depois SearchField (com ícone e "/") e os dois Selects à direita.
+4. Falta o rodapé "Live only: Scalia keeps no log history. Older lines are dropped above 1,000 lines per second." **Sugestão:** o texto muted abaixo do painel.
+5. As linhas de log têm 20 px de altura, contra cerca de 25 px no frame. No claro, o painel de log é mais escuro que o card (#e5e5ea), e no frame o painel tem o fundo do card. **Sugestão:** line-height de 25 px e o fundo do card no painel.
+6. A réplica aparece como "r1 · -1" no flood. Parece valor de fallback, e o frame usa "r42 · 02". **Sugestão:** conferir o rótulo da réplica (possível defeito de dado no harness).
+
+### S09 Métricas · `ZBI7jhSkUT` · `e2e-*-metrics.png`
+
+1. O erro de cada gráfico é o texto cru do servidor dentro de um Callout danger grande, e causa e correção vêm sem pontuação entre elas ("…to the panel Run VictoriaMetrics…"). **Sugestão:** um único Callout de página quando a causa é a mesma (sem store de métricas), com causa e correção em frases separadas. Os cards ficam com um placeholder do gráfico.
+2. O segmentado de período tem altura diferente do segmentado Logs/Metrics (32 e 26 px). No frame os dois têm a mesma altura. **Sugestão:** um tamanho só para o `Segmented`.
+3. Períodos: a tela tem "1 h, 24 h, 7 days, 30 days" e o frame "24 h, 7 days, 30 days". Fica pendente de C-08.
+4. O frame tem 4 cards (CPU per replica, Memory per replica, RPS, p95) e a legenda de réplicas embaixo. "Kept for 30 days" fica à direita. **Sugestão:** a legenda e a nota à direita, e o p95 conforme C-08.
+5. Sem abas do serviço nem ações do cabeçalho (resumo 2).
+
+### S10 Domínios · `0lD-cnfdC6` · `e2e-*-domains.png`
+
+1. O estado "só subdomínio" não aparece: a tela diz "Domains · 0 / No domains yet". O frame lista sempre o subdomínio automático ("checkout-api.btb.dev · Automatic subdomain · always on · Active"). **Sugestão:** a primeira linha é sempre o subdomínio automático, e o EmptyState vira uma linha de ajuda abaixo dela. (dado: o subdomínio vem do base domain)
+2. "Add domain" fica dentro do conteúdo. No frame fica no cabeçalho da página. **Sugestão:** mover para o cabeçalho.
+3. Sem as abas do serviço (resumo 2). A aba Domains do frame tem um ponto de pendência quando um domínio espera TXT.
+
+### S11 Segredos · `xeCif_oXRw` · `e2e-*-secrets.png`
+
+1. Sem abas do projeto. O frame mostra Secrets selecionada (ver S05, item 2).
+2. "New secret" aparece duas vezes, no cabeçalho e no EmptyState, as duas primárias. **Sugestão:** no vazio, manter só um primário (o do EmptyState) ou passar o do cabeçalho para secundário.
+3. Há uma linha divisória sob "Project · 0", que não existe no frame. O texto de introdução começa em y 84, e no frame em y 145, depois das abas. **Sugestão:** tirar o divisor e alinhar ao espaçamento do frame.
+4. Falta o grupo "Organization · shared with every project". **Sugestão:** o segundo grupo, quando houver segredos da organização. (dado)
+
+### S12 Armazenamento · `pXPNroGiXb` · `e2e-*-settings-storage.png`
+
+1. Falta o SettingsNav (resumo 1).
+2. O estado mostrado é o vazio, e o frame mostra "teste falhou". Não dá para comparar a lista, os passos do teste nem o Callout de Object Lock. **Sugestão:** acrescentar ao e2e uma captura com um bucket.
+3. O texto de introdução e o EmptyState seguem o padrão. Ok.
+
+### S15 Servidores · `t0ENjf1uvs` · `e2e-*-servers.png`
+
+1. Só há captura do vazio, e o frame é a lista (cabeçalho de tabela, CPU com Meter, estados). **Sugestão:** captura com ao menos uma VM para comparar.
+2. "Add server" aparece duas vezes, no cabeçalho e no EmptyState, com ícone "+" que o frame não tem.
+3. Faltam o segmentado Servers / Pools / Patches (Pools e Patches são da fase 2) e o filtro "Filter servers". O resumo "6 servers · 4 online …" só faz sentido com dados.
+
+### S17 Membros · `zvQC87tn6u` · `e2e-*-settings-members.png`
+
+1. O membro aparece como UUID em mono (`539471ff-…`) e "you", sem nome, e-mail nem avatar. **Sugestão:** nome e e-mail na linha, mais o avatar de iniciais. Se o contrato não trouxer nome e e-mail, registrar. (dado)
+2. O SettingsNav é diferente do frame (resumo 1).
+3. "Remove" é texto vermelho em toda linha. O frame não tem Remove na linha. **Sugestão:** ação destrutiva num menu de linha ou no Select de papel, ou em ghost neutro, deixando o vermelho para a confirmação.
+4. Falta a busca "Find by name or email". No lugar dela há um Select "Organization" (escolher organização ou projeto, FR-029), que não está no frame. **Sugestão:** manter o Select (é requisito), com a busca ao lado.
+5. "Add member" tem ícone "+" (o frame não tem).
+
+### S18 Tokens · `GJo0-CUOoh` · `e2e-*-settings-tokens.png`
+
+1. A captura escura foi tirada em carregamento ("Loading tokens…"). **Sugestão:** o e2e espera a lista antes de capturar. O carregamento como texto solto, sem skeleton, também destoa das demais telas.
+2. O estado vazio (claro) é uma linha com ponto ("No API tokens yet…") e depois "Active · 0" e "Inactive · 0" sem lista. **Sugestão:** o EmptyState do sistema (ícone, título, texto e ação), sem os grupos vazios.
+3. SettingsNav diferente do frame (resumo 1). Ícone "+" em "New token".
+4. O estado "exibido uma vez" (bloco mono com o token) e as linhas com Revoke/Revoked/Expired não aparecem em nenhuma captura.
+
+### Settings · General · `Hr8iJ__xT7` · `e2e-*-settings.png`
+
+1. Falta o SettingsNav (resumo 1).
+2. As linhas usam chave-valor ("Name ……… E2E e0b3cdd6"). O frame usa SettingRow: título, descrição de uma linha ("Shown in the menu and in emails.") e o valor como chip à direita. **Sugestão:** usar `SettingRow` com descrição, e o valor em chip.
+3. "Not set" em Base domain, Time zone e E-mail notifications, mais um Callout info. O frame mostra os valores e os toggles de notificação. É decisão registrada (FR-061, fase 1). **Sugestão visual:** mostrar "Not set" em muted, não em texto pleno.
+4. "Check now" fica fora do card, embaixo. No frame fica dentro da linha "Version 0.4.1 · You are on the latest version". **Sugestão:** a ação dentro da linha, com o estado da versão na descrição.
+
+### Activity · `2I_6s9xt-y` · `e2e-*-activity.png`
+
+1. Faltam os 4 StatTiles (Events, Deploys, Denied, Secret reveals). (dado)
+2. "Export" fica junto dos filtros, com uma frase longa ao lado. No frame é um botão secundário no cabeçalho. **Sugestão:** levar o Export para o cabeçalho, com a explicação num tooltip ou no diálogo de exportação.
+3. Cinco filtros (Everyone, All actions, Any resource, Any result, Last 7 days) contra três no frame. Fica pendente de C-02.
+4. Com os filtros padrão, a tela mostra "Nothing matches these filters / Show all time". Com filtros no padrão, o estado esperado é o "vazio" (sem eventos), não o "sem resultado do filtro". O e2e também já gerou eventos (login, deploy) que deveriam aparecer em "Last 7 days". **Sugestão:** conferir a consulta e a escolha do estado. Possível defeito, para `speckit.bug.assess`.
+
+### Novo projeto · passo 1 Source · `2_J8pl16xB` · `e2e-*-new-project.png`
+
+1. A coluna é mais estreita e deslocada (x 464, cerca de 528 px), e no frame é x 368 com cerca de 720 px. **Sugestão:** a mesma largura do frame.
+2. O campo Image fica solto. No frame fica dentro de um card com "Registry" (Select do registro e confiança) e a nota "Only images signed by your CI key…". **Sugestão:** o card com o Select de registro, se houver mais de um registro. Senão, só o card. (dado parcial)
+3. Um só SourceTile, com 258 px. O frame tem 4 tiles de cerca de 172 px (GitHub, Template e Compose ficam fora da fase 1). **Sugestão:** manter o tile com a largura da grade de 4 colunas, para não parecer um card avulso. O ícone Docker no tile selecionado vai em azul sobre fundo tingido, como no frame.
+4. O subtítulo é longo e quebra em 2 linhas ("Phase one deploys a Docker image by digest…"). O frame usa uma linha. **Sugestão:** encurtar e levar o detalhe do digest para o hint do campo.
+5. O hint do campo repete o placeholder. Bastaria um dos dois.
+
+## Fora da comparação
+
+- **S01, S02, S14, S16, Dashboard, Novo projeto 2 e 3, drawers (serviço, banco, deploy, deploy falho):** há frame, mas não há captura. Para fechar o T054 é preciso acrescentar essas rotas ao e2e de capturas (`a11y.spec.ts` ou um spec de capturas). Os drawers precisam de um passo que os abra.
+- **S13:** não tem frame (C-16) nem captura.

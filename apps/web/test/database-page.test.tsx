@@ -23,6 +23,7 @@ const db = {
 const base = (over: Partial<DatabasePageViewProps> = {}): DatabasePageViewProps => ({
   crumbs: "checkout / production",
   db,
+  preview: false,
   canManage: true,
   restore: routes.databaseRestore({ project: "checkout", env: "production", databaseId: "db-1" }),
   drawer: null,

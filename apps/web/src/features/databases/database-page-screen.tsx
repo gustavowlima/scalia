@@ -108,6 +108,7 @@ function DatabasePageLoaded({
     <DatabasePageView
       crumbs={`${scope.project.name} / ${scope.env.name}`}
       db={db}
+      preview={scope.env.kind === "preview"}
       canManage={canManage}
       restore={routes.databaseRestore({ project: projectSlug, env: envName, databaseId: db.id })}
       onConfigure={() => setOpen(true)}
@@ -115,6 +116,7 @@ function DatabasePageLoaded({
       drawer={
         <DatabaseDrawer
           db={db}
+          preview={scope.env.kind === "preview"}
           recovery={recovery}
           services={services}
           canManage={canManage}

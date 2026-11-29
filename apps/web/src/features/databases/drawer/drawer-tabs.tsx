@@ -34,6 +34,7 @@ export function BackupsTab({
   daysError,
   recovery,
   storageId,
+  preview,
 }: {
   frequency: BackupFrequency;
   onFrequency: (value: BackupFrequency) => void;
@@ -42,6 +43,7 @@ export function BackupsTab({
   daysError: string | undefined;
   recovery: RecoveryState;
   storageId: string | null;
+  preview: boolean;
 }) {
   // A const tuple of numbers widens to ReadonlyArray<number> by assignment; no cast needed.
   const presets: ReadonlyArray<number> = EXPIRY_PRESETS;
@@ -104,7 +106,12 @@ export function BackupsTab({
       <GroupLabel>Recovery window</GroupLabel>
       <RecoveryRows recovery={recovery} />
       <GroupLabel>Where they are stored</GroupLabel>
-      {storageId === null ? (
+      {storageId === null && preview ? (
+        <Callout tone="info">
+          This is a preview environment, so this database has no backups. Its data cannot be
+          restored if it is lost.
+        </Callout>
+      ) : storageId === null ? (
         <Callout tone="warning">
           This database has no backup storage, so nothing is being copied.{" "}
           <Link {...routes.settingsStorage} className="text-primary-text underline">

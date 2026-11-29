@@ -22,6 +22,8 @@ import { toUiError, type UiError } from "@/rpc/errors";
 export type DatabasePageViewProps = {
   readonly crumbs: string;
   readonly db: DbRow;
+  // The database's environment is a preview: it may run without backup storage (FR-050).
+  readonly preview: boolean;
   readonly canManage: boolean;
   readonly restore: LinkTarget;
   // The drawer with the database settings; the container owns its open state and saving.
@@ -34,7 +36,7 @@ export type DatabasePageViewProps = {
 // S13 Database (C-16: built from the drawer and restore frames; the page itself has no frame yet). Shows the backup age
 // and the WAL lag against the 5 min recovery point target (FR-051). The password is never shown (C-13).
 export function DatabasePageView(props: DatabasePageViewProps) {
-  const { crumbs, db, canManage, restore, drawer, onConfigure, onDelete } = props;
+  const { crumbs, db, preview, canManage, restore, drawer, onConfigure, onDelete } = props;
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<UiError | undefined>(undefined);
@@ -70,7 +72,11 @@ export function DatabasePageView(props: DatabasePageViewProps) {
         <KeyValue label="Status">
           <Status tone={db.status === "ready" ? "success" : "muted"}>{db.status}</Status>
         </KeyValue>
-        <KeyValue label="Last backup">{formatPoint(db.lastBackupAt)}</KeyValue>
+        <KeyValue label="Last backup">
+          {preview && db.storageId === null
+            ? "No backups in a preview environment"
+            : formatPoint(db.lastBackupAt)}
+        </KeyValue>
         <KeyValue label="Replication lag">
           {db.walLagS === null ? (
             "Not measured yet"

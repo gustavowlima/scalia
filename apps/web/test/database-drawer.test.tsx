@@ -29,6 +29,7 @@ const window = {
 
 const base = (over: Partial<DatabaseDrawerProps> = {}): DatabaseDrawerProps => ({
   db,
+  preview: false,
   recovery: { kind: "ok", window },
   services: [],
   canManage: true,

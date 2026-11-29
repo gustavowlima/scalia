@@ -472,6 +472,7 @@ test("S13 database without backup storage: says nothing is copied and links to s
       daysError={undefined}
       recovery={{ kind: "loading" }}
       storageId={null}
+      preview={false}
     />,
   );
   expect(document.body.textContent).toContain("nothing is being copied");

@@ -40,7 +40,7 @@ export function NewEnvironment({ projectId }: { projectId: string }) {
   return <CreateEnvironment projectId={projectId} />;
 }
 
-function CreateEnvironment({ projectId }: { projectId: string }) {
+export function CreateEnvironment({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);

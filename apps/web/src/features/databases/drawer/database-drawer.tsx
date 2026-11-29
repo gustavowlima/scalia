@@ -38,6 +38,8 @@ export type DatabaseSaveInput = {
 
 export type DatabaseDrawerProps = {
   readonly db: DbRow;
+  // The database's environment is a preview: it may run without backup storage (FR-050).
+  readonly preview: boolean;
   readonly recovery: RecoveryState;
   readonly services: ReadonlyArray<ProjectService>;
   readonly canManage: boolean;
@@ -50,6 +52,7 @@ export type DatabaseDrawerProps = {
 // when changed, the linked services. The size is not sent: resizing is not built (D-DB1).
 export function DatabaseDrawer({
   db,
+  preview,
   recovery,
   services,
   canManage,
@@ -158,6 +161,7 @@ export function DatabaseDrawer({
               daysError={daysError}
               recovery={recovery}
               storageId={db.storageId}
+              preview={preview}
             />
           </TabsContent>
           <TabsContent value="connect" className="flex flex-col gap-4">

@@ -1,3 +1,4 @@
+import type { Environment } from "@scalia/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { DbRow } from "@/features/databases/db-model";
 import { type Resolved, useOrgId } from "@/lib/scope";
@@ -7,7 +8,8 @@ import { rpcQuery } from "@/rpc/query";
 export type DatabaseScope = {
   readonly orgId: string;
   readonly project: { readonly id: string; readonly name: string };
-  readonly env: { readonly id: string; readonly name: string };
+  // kind tells a preview environment, whose databases may run without backups (FR-050).
+  readonly env: Pick<typeof Environment.Type, "id" | "name" | "kind">;
   readonly database: DbRow;
 };
 
