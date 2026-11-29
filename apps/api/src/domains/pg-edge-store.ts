@@ -3,7 +3,7 @@
 // columns are written by their own paths: last_seen_at (agent/contact.ts), delivery_public_key (agent/delivery-key.ts),
 // replica.ip (network/replica-address.ts, not yet called) and the certificate columns (domains/pg-domain-store.ts).
 import { HealthCheck } from "@scalia/contracts";
-import { eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import type { makePanelDrizzle } from "@/db/client";
 import * as schema from "@/db/schema";
@@ -93,14 +93,32 @@ export const makeEdgeStore = (db: Db): EdgeStoreShape => ({
   hostTargetsOf: (orgId) =>
     Effect.gen(function* () {
       const mine = yield* domainsOfOrg(db, orgId);
+      // Bug edge-stale-upstreams: only running replicas of the serving release are routed. While a deploy shifts traffic, the
+      // deploying release serves once one of its replicas runs (the superseded replicas stop right after, with no second
+      // reload); otherwise the live release does. Stopped rows keep their address, which later replicas reuse.
       const addresses = yield* db
-        .select({ serviceId: schema.release.serviceId, ip: schema.replica.ip })
+        .select({
+          serviceId: schema.release.serviceId,
+          releaseStatus: schema.release.status,
+          ip: schema.replica.ip,
+        })
         .from(schema.replica)
         .innerJoin(schema.release, eq(schema.replica.releaseId, schema.release.id))
-        .where(isNotNull(schema.replica.ip));
+        .where(
+          and(
+            isNotNull(schema.replica.ip),
+            eq(schema.replica.status, "running"),
+            inArray(schema.release.status, ["deploying", "live"]),
+          ),
+        );
+      const shifting = new Set(
+        addresses.filter((row) => row.releaseStatus === "deploying").map((row) => row.serviceId),
+      );
       const ipsOf = new Map<string, string[]>();
       for (const address of addresses) {
         if (address.ip === null) continue;
+        const serving = shifting.has(address.serviceId) ? "deploying" : "live";
+        if (address.releaseStatus !== serving) continue;
         ipsOf.set(address.serviceId, [...(ipsOf.get(address.serviceId) ?? []), address.ip]);
       }
       return mine.map(

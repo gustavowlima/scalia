@@ -77,6 +77,63 @@ describe.skipIf(!hasDb)("postgres edge store", () => {
       await sql.close();
     }
   });
+  // Bug edge-stale-upstreams: every replica row with an address was routed, so after a few deploys the edge held the stopped
+  // replicas of failed and superseded releases, and requests landing on them timed out. Only running replicas of the serving
+  // release are routed: the deploying release's while its traffic is shifted, else the live release's.
+  test("a host routes only the running replicas of the deploying release, else of the live release", async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const host = `stale-${suffix}.example.com`;
+      const [org] = await sql`insert into organization (id, name, slug)
+        values (gen_random_uuid(), 'Stale test org', ${`stale-org-${suffix}`}) returning id`;
+      const [project] = await sql`insert into project (id, org_id, name, slug)
+        values (gen_random_uuid(), ${org.id}, 'Stale project', ${`stale-prj-${suffix}`}) returning id`;
+      const [env] = await sql`insert into environment (id, project_id, name, kind)
+        values (gen_random_uuid(), ${project.id}, 'prod', 'standard') returning id`;
+      const [service] = await sql`insert into service
+        (id, scope_type, scope_id, env_id, name, port, health_check, resource_class, replicas, exposed)
+        values (gen_random_uuid(), 'project', ${project.id}, ${env.id}, 'shop', 8080,
+          '{"path":"/healthz","intervalSeconds":5,"timeoutSeconds":2,"threshold":3}'::jsonb,
+          'small', 1, true) returning id`;
+      const [worker] = await sql`insert into vm (id, org_id, name, roles, state)
+        values (gen_random_uuid(), ${org.id}, ${`worker-${suffix}`}, '["worker"]'::jsonb, 'ready') returning id`;
+      await sql`insert into domain (id, service_id, host, kind, verification_token, status)
+        values (gen_random_uuid(), ${service.id}, ${host}, 'custom', ${"t".repeat(64)}, 'active')`;
+      const release = async (number: number, status: string) =>
+        (
+          await sql`insert into release (id, service_id, number, image_digest, status)
+            values (gen_random_uuid(), ${service.id}, ${number}, ${DIGEST}, ${status}) returning id`
+        )[0].id as string;
+      const replica = (releaseId: string, ip: string, status: string) =>
+        sql`insert into replica (id, release_id, vm_id, ip, status)
+          values (gen_random_uuid(), ${releaseId}, ${worker.id}, ${ip}, ${status})`;
+      await replica(await release(1, "failed"), "10.96.0.2", "stopped");
+      await replica(await release(2, "superseded"), "10.96.0.3", "stopped");
+      const live = await release(3, "live");
+      await replica(live, "10.96.0.4", "running");
+      await replica(live, "10.96.0.5", "stopped");
+      const deploying = await release(4, "deploying");
+      await replica(deploying, "10.96.0.6", "placed");
+
+      const ipsNow = () =>
+        Effect.runPromise(
+          Effect.scoped(
+            Effect.gen(function* () {
+              const targets = yield* makeEdgeStore(yield* makePanelDrizzle).hostTargetsOf(org.id);
+              return targets.find((item) => item.host === host)?.ips;
+            }),
+          ).pipe(Effect.provide(PanelDbLive)),
+        );
+      // The deploying release has no running replica yet: the live release serves.
+      expect(await ipsNow()).toEqual(["10.96.0.4"]);
+      // Once a deploying replica runs, the shift routes to the deploying release only.
+      await replica(deploying, "10.96.0.7", "running");
+      expect(await ipsNow()).toEqual(["10.96.0.7"]);
+    } finally {
+      await sql.close();
+    }
+  });
   test("the certificate hosts of an organization are the domains with a stored pair in a serving status, of its own scopes", async () => {
     const sql = new Bun.SQL(url);
     try {
