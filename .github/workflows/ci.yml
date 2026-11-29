@@ -25,3 +25,7 @@ jobs:
         run: bun run typecheck
       - name: Test
         run: bun run test
+      - name: CLI single binary
+        run: |
+          bun run --cwd apps/cli build
+          ./apps/cli/dist/scalia --version

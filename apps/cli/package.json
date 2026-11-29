@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
+  "scripts": {
+    "build": "bun build --compile --minify src/main.ts --outfile dist/scalia"
+  },
   "dependencies": {
     "@effect/platform-bun": "4.1.7",
     "@scalia/contracts": "workspace:*",
