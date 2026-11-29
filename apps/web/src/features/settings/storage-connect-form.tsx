@@ -29,7 +29,7 @@ const FIELDS = [
   {
     key: "credentialSecretName",
     label: "Credential secret",
-    hint: "The name of a secret that holds the access key. Create it under Secrets first.",
+    hint: 'The name of an organization secret whose value is {"accessKeyId": "…", "secretAccessKey": "…"}. Create it under Secrets first.',
   },
 ] as const;
 

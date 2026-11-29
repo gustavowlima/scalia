@@ -31,7 +31,7 @@ import {
   type MetricsStoreShape,
   unconfiguredMetricsStore,
 } from "@/observability/metrics-store";
-import { panelHandlers } from "@/rpc/handlers";
+import { panelHandlers, type SecretKeys, type StorageProbeFactory } from "@/rpc/handlers";
 import { createPostgresStore } from "@/rpc/pg-store";
 import type { AuthenticatorShape, DeployDriver } from "@/rpc/ports";
 import {
@@ -104,6 +104,10 @@ export type ServerOptions = {
   readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
   // The metrics store (VictoriaMetrics, ADR-034). Absent: pushed samples are dropped and metrics.query is refused with the fix.
   readonly metrics?: MetricsStoreShape | undefined;
+  // The data key of each secret scope (crypto/scope-keys.ts) and the S3 probe that reads its credential from a secret
+  // (storage/secret-probe.ts). Absent: secrets and storage tests are refused with the fix (no data key).
+  readonly keys?: SecretKeys | undefined;
+  readonly storage?: StorageProbeFactory | undefined;
   // The custom-domain store. Absent: the panel store's own domain records (the in-memory mode and the tests).
   readonly domains?: Layer.Layer<DomainStore> | undefined;
   // Built panel (apps/web/dist). Absent: the API serves no pages.
@@ -207,6 +211,8 @@ const rpcRoute = (options: ServerOptions, protocol: "http" | "websocket") =>
         ...(options.replicas === undefined ? {} : { replicas: options.replicas }),
         ...(options.issue === undefined ? {} : { issue: options.issue }),
         ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
+        ...(options.keys === undefined ? {} : { keys: options.keys }),
+        ...(options.storage === undefined ? {} : { storage: options.storage }),
       }),
     ),
     Layer.provide(panelServices(options)),

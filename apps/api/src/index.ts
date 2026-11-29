@@ -25,6 +25,7 @@ import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
 import type { KeyBytes } from "@/crypto/envelope";
 import { KeyEncryptionKey } from "@/crypto/kek";
+import { scopeKeysPostgres } from "@/crypto/scope-keys";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
@@ -53,6 +54,7 @@ import { loadIntermediateCa } from "@/pki/ca";
 import { createPostgresStore } from "@/rpc/pg-store";
 import { PanelStore } from "@/rpc/store";
 import { auditSinkFor, makeServerLayer } from "@/server";
+import { secretStorageProbe } from "@/storage/secret-probe";
 
 export type Refusal = { readonly cause: string; readonly fix: string };
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -276,6 +278,8 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
         );
 
       // The metrics store (ADR-034, T079): VictoriaMetrics when configured, else the store that refuses queries with the fix.
+      // The data key of each secret scope, wrapped by the KEK the preflight loaded (ADR-019, T054).
+      const secretKeys = scopeKeysPostgres(panelDb, kek);
       const metrics =
         config.metricsUrl === undefined
           ? unconfiguredMetricsStore
@@ -285,6 +289,8 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
         replicas: replicaDriverWith(replicaContext),
         issue: issueFirstCertificate,
         metrics,
+        keys: secretKeys,
+        storage: secretStorageProbe(store, secretKeys),
         store,
         auth,
         publicUrl: config.publicUrl,

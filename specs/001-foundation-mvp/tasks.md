@@ -145,7 +145,7 @@
 
 **Independent Test**: app lê segredo de arquivo; log mostra valor redigido; banco só tem texto cifrado.
 
-- [~] T054 [US3] `secret.list/set/delete/reveal` (reveal exige papel e 2FA recente, auditado) em `apps/api/src/secrets/` — versões, política de revelação e entrega prontas; RPC de secret.reveal ainda NotImplemented
+- [~] T054 [US3] `secret.list/set/delete/reveal` (reveal exige papel e 2FA recente, auditado) em `apps/api/src/secrets/` — versões, política de revelação e entrega prontas; RPC de secret.reveal ainda NotImplemented — atualizado em 29/11/2026: chave de dados por escopo ligada em produção (`apps/api/src/crypto/scope-keys.ts`, tabela `scope_key`, migração `20261129020000_scope_key`; testes `scope-keys-pg.test.ts`). Pendente: `recentMfaAt` vem sempre nulo, então o reveal é recusado em produção (lacuna B)
 - [x] T055 [US3] Release fixa versões de segredos; entrega cifrada para a chave da VM em `apps/api/src/secrets/deliver.ts` — versões com AAD, entrega cifrada à VM e pinagem por release (apps/api/src/secrets/)
 - [~] T056 [US3] Agente decifra, monta em `/run/secrets` via Quadlet e sela cópia local (TPM ou LUKS) em `apps/agent/src/exec/secrets.ts`
 - [x] T057 [US3] Agente redige valores de segredo nos próprios logs (ADR-034; logs de aplicações não são redigidos) — redação feita (apps/agent/src/exec/redact.ts); falta aplicar no Vector em produção

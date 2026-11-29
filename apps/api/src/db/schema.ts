@@ -463,6 +463,22 @@ export const projectKey = pgTable(
   (t) => [uniqueIndex("project_key_project_version").on(t.projectId, t.version)],
 );
 
+// The data key of a secret scope (org, project or service), wrapped by the panel KEK (ADR-019, T054). The newest version is
+// the one in use; older versions stay so values sealed with them still open. Key bytes are never stored, only the wrap.
+export const scopeKey = pgTable(
+  "scope_key",
+  {
+    id,
+    scopeType: text("scope_type", { enum: ["org", "project", "service"] }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    version: integer("version").notNull(),
+    wrappedDek: jsonb("wrapped_dek").$type<Sealed>().notNull(),
+    kekVersion: integer("kek_version").notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("scope_key_scope_version").on(t.scopeType, t.scopeId, t.version)],
+);
+
 export const storageConnection = pgTable("storage_connection", {
   id,
   orgId: uuid("org_id")

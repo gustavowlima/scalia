@@ -103,8 +103,8 @@ import { type LogsPort, noLogs, webLogProcedures } from "@/rpc/web-logs";
 import { webProcedures } from "@/rpc/web-procedures";
 import { webVmProcedures } from "@/rpc/web-vm";
 import { canRevealSecret } from "@/secrets/policy";
-import type { SecretRecord as ModuleSecret } from "@/secrets/versions";
-import { createSecretVersion, deleteSecret, readSecretValue } from "@/secrets/versions";
+import { currentVersion, moduleView, openCurrent } from "@/secrets/stored";
+import { createSecretVersion, deleteSecret } from "@/secrets/versions";
 import type {
   StorageConnectionInput,
   StorageProbePort,
@@ -268,7 +268,11 @@ export type DataKey =
   | { readonly ok: true; readonly key: KeyBytes }
   | { readonly ok: false; readonly cause: string; readonly fix: string };
 export type SecretKeys = { readonly dataKey: (scope: Scope) => Promise<DataKey> };
-export type StorageProbeFactory = (input: StorageConnectionInput) => StorageProbePort;
+// The probe of a connection; `orgId` is the organization whose secret holds the S3 credential.
+export type StorageProbeFactory = (
+  input: StorageConnectionInput,
+  orgId: string,
+) => StorageProbePort;
 export type Ports = {
   readonly authenticator: AuthenticatorShape;
   readonly replicas: ReplicaDriver;
@@ -331,18 +335,6 @@ export const defaultPorts: Omit<Ports, "authenticator"> = {
 
 const missing = (procedure: string, cause: string, fix: string) => () =>
   Effect.die(new NotImplemented({ cause: `${procedure}: ${cause}`, fix }));
-
-// The module scopes a secret to a service and an environment. The panel scopes it to an org or project, and the store key carries that.
-// The module reads only name, versions and deleted, so its scope is a placeholder here.
-const UNSCOPED = { serviceId: "", environmentId: "" };
-const moduleView = (record: SecretRecord): ModuleSecret => ({
-  scope: UNSCOPED,
-  name: record.name,
-  deleted: record.deleted,
-  versions: record.versions,
-});
-const currentVersion = (record: SecretRecord): number =>
-  record.versions.reduce((max, item) => Math.max(max, item.version), 0);
 
 const keyOrRefuse = (keys: SecretKeys, scope: Scope) =>
   Effect.gen(function* () {
@@ -969,7 +961,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         }
         const key = yield* keyOrRefuse(ports.keys, scope);
         const value = yield* Effect.tryPromise({
-          try: () => readSecretValue(moduleView(existing), currentVersion(existing), key),
+          try: () => openCurrent(existing, key),
           catch: (error) =>
             error instanceof NotFound
               ? error
@@ -1007,7 +999,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           organizationRequiresObjectLock: false,
         };
         const validation = yield* Effect.promise(() =>
-          validateStorageConnection(declared, ports.storage(declared)),
+          validateStorageConnection(declared, ports.storage(declared, payload.orgId)),
         );
         if (!validation.ok) {
           return yield* deny(
@@ -1051,7 +1043,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           target,
         );
         const validation = yield* Effect.promise(() =>
-          validateStorageConnection(record.declared, ports.storage(record.declared)),
+          validateStorageConnection(record.declared, ports.storage(record.declared, record.orgId)),
         );
         const lastTested = new Date().toISOString();
         if (!validation.ok) {
@@ -1707,7 +1699,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
 // Handler layer for PanelRpc. Requires the store and the caller principal per request; the driver ports take their default wiring.
 // Overrides apply to the default ports only in tests and the e2e harness (apps/api/test/support). Production passes none.
 export const panelHandlers = (
-  overrides: Partial<Pick<Ports, "replicas" | "issue" | "metrics">> = {},
+  overrides: Partial<Pick<Ports, "replicas" | "issue" | "metrics" | "keys" | "storage">> = {},
 ) =>
   PanelRpc.toLayer(
     Effect.gen(function* () {
