@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AppShell, EmptyState, ErrorNotice } from "@/components";
+import { EnvDatabases } from "@/features/databases/env-databases";
 import { EnvironmentsBody } from "@/features/environments/environments-screen";
 import { NewEnvironment } from "@/features/environments/new-environment";
 import { ServicesBody } from "@/features/environments/services-screen";
@@ -79,7 +80,10 @@ function Loaded({
         crumbs={project.name}
         actions={<EnvSwitch projectSlug={project.slug} envs={data.envs} current={chosen.name} />}
       >
-        <ServicesBody project={project} env={chosen} overview={data} />
+        <div className="flex w-full flex-col gap-8">
+          <ServicesBody project={project} env={chosen} overview={data} />
+          <EnvDatabases project={project} env={chosen} />
+        </div>
       </Frame>
     );
   }
