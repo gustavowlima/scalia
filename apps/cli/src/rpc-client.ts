@@ -694,13 +694,23 @@ export const panelClient: PanelClient = {
     ),
   listVms: () => orgCall((orgId) => vmsIn(orgId).pipe(Effect.map((items) => items.map(toVm)))),
   getVm: ({ vm }) => withVm(vm, vmDetail),
-  // Issuing a registration token needs roles and an expiry; the command takes neither yet.
-  issueVmToken: () =>
-    Effect.fail(
-      needsInput(
-        "vm token",
-        "The panel needs roles and an expiry time for a registration token; scalia vm token takes neither yet.",
+  // A registration token lives 24 h, the window the agent's registration documents.
+  issueVmToken: ({ roles }) =>
+    orgCall((orgId) =>
+      callPanel(PanelRpc, (client) =>
+        client["vm.createRegistrationToken"]({
+          orgId,
+          roles: [...roles],
+          expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+          idempotencyKey: crypto.randomUUID(),
+        }),
       ),
+    ),
+  uncordonVm: ({ vm }) =>
+    withVm(vm, (vmId) =>
+      callPanel(PanelRpc, (client) =>
+        client["vm.uncordon"]({ vmId, idempotencyKey: crypto.randomUUID() }),
+      ).pipe(Effect.map(toVm)),
     ),
   cordonVm: ({ vm }) =>
     withVm(vm, (vmId) =>
@@ -712,21 +722,15 @@ export const panelClient: PanelClient = {
         Effect.flatMap(() => vmDetail(vmId)),
       ),
     ),
-  setVmMaintenance: ({ vm, enabled }) => {
-    if (!enabled) {
-      return Effect.fail(
-        notOffered(
-          "leaving maintenance",
-          "The panel's maintenance procedure only enters maintenance; it has no procedure that leaves it.",
-        ),
-      );
-    }
-    return withVm(vm, (vmId) =>
-      callPanel(PanelRpc, (client) => client["vm.maintenance"]({ vmId })).pipe(
-        Effect.flatMap(() => vmDetail(vmId)),
-      ),
-    );
-  },
+  setVmMaintenance: ({ vm, enabled }) =>
+    withVm(vm, (vmId) =>
+      (enabled
+        ? callPanel(PanelRpc, (client) => client["vm.maintenance"]({ vmId }))
+        : callPanel(PanelRpc, (client) =>
+            client["vm.maintenanceExit"]({ vmId, idempotencyKey: crypto.randomUUID() }),
+          )
+      ).pipe(Effect.flatMap(() => vmDetail(vmId))),
+    ),
   decommissionVm: ({ vm }) =>
     withVm(vm, (vmId) =>
       callPanel(PanelRpc, (client) => client["vm.decommission"]({ vmId })).pipe(Effect.asVoid),

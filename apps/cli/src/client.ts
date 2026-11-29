@@ -185,7 +185,9 @@ export interface PanelClient {
   confirmRestore(input: { readonly id: string }): Call<Restore>;
   listVms(): Call<ReadonlyArray<Vm>>;
   getVm(input: { readonly vm: string }): Call<Vm>;
-  issueVmToken(): Call<VmToken>;
+  // `roles` the VM registers with (worker, edge); the token lives 24 h.
+  issueVmToken(input: { readonly roles: ReadonlyArray<string> }): Call<VmToken>;
+  uncordonVm(input: { readonly vm: string }): Call<Vm>;
   cordonVm(input: { readonly vm: string }): Call<Vm>;
   drainVm(input: { readonly vm: string }): Call<Vm>;
   setVmMaintenance(input: { readonly vm: string; readonly enabled: boolean }): Call<Vm>;
@@ -246,6 +248,7 @@ export const NotConnectedClient: PanelClient = {
   listVms: () => failNotConnected,
   getVm: () => failNotConnected,
   issueVmToken: () => failNotConnected,
+  uncordonVm: () => failNotConnected,
   cordonVm: () => failNotConnected,
   drainVm: () => failNotConnected,
   setVmMaintenance: () => failNotConnected,

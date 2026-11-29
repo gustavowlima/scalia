@@ -7,17 +7,30 @@ import { emit, runCommand } from "@/commands/output";
 const vmLine = (vm: Vm) =>
   `${vm.id}  ${vm.status}${vm.cordoned ? "  cordoned" : ""}${vm.maintenance ? "  maintenance" : ""}`;
 
-const vmToken = Command.make("token", {}, () =>
-  runCommand("vm token", (json) =>
-    Effect.gen(function* () {
-      const client = yield* PanelService;
-      const issued = yield* client.issueVmToken();
-      yield* emit(json, "vm token", { token: issued.token, expiresAt: issued.expiresAt }, [
-        `Enrollment token: ${issued.token}`,
-        `Expires at ${issued.expiresAt}. Use it once to connect a VM.`,
-      ]);
-    }),
-  ),
+const vmToken = Command.make(
+  "token",
+  {
+    roles: Flag.String("roles").pipe(
+      Flag.withDefault("worker"),
+      Flag.withDescription("Comma-separated roles the VM registers with: worker, edge"),
+    ),
+  },
+  ({ roles }) =>
+    runCommand("vm token", (json) =>
+      Effect.gen(function* () {
+        const client = yield* PanelService;
+        const issued = yield* client.issueVmToken({
+          roles: roles
+            .split(",")
+            .map((role) => role.trim())
+            .filter((role) => role !== ""),
+        });
+        yield* emit(json, "vm token", { token: issued.token, expiresAt: issued.expiresAt }, [
+          `Enrollment token: ${issued.token}`,
+          `Expires at ${issued.expiresAt}. Use it once to connect a VM.`,
+        ]);
+      }),
+    ),
 ).pipe(Command.withDescription("Issue an enrollment token for a new VM."));
 
 const vmList = Command.make("list", {}, () =>
@@ -51,6 +64,18 @@ const vmCordon = Command.make("cordon", { vm: Argument.String("vm") }, ({ vm }) 
     }),
   ),
 ).pipe(Command.withDescription("Stop placing new work on a VM."));
+
+const vmUncordon = Command.make("uncordon", { vm: Argument.String("vm") }, ({ vm }) =>
+  runCommand("vm uncordon", (json) =>
+    Effect.gen(function* () {
+      const client = yield* PanelService;
+      const updated = yield* client.uncordonVm({ vm });
+      yield* emit(json, "vm uncordon", { vm: updated }, [
+        `Uncordoned ${vm}: new work can be placed again.`,
+      ]);
+    }),
+  ),
+).pipe(Command.withDescription("Place new work on a cordoned VM again."));
 
 const vmDrain = Command.make("drain", { vm: Argument.String("vm") }, ({ vm }) =>
   runCommand("vm drain", (json) =>
@@ -108,6 +133,7 @@ export const vm = Command.make("vm").pipe(
     vmToken,
     vmList,
     vmGet,
+    vmUncordon,
     vmCordon,
     vmDrain,
     vmMaintenance,
