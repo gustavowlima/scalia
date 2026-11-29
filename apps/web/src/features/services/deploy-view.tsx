@@ -141,6 +141,43 @@ export function DeployProgress({
   );
 }
 
+// FR-059: a deploy that failed its health check. The previous release keeps serving and traffic did not change; the last log
+// lines of the new release's replicas say why. `lines` is undefined while they load.
+export function FailedDeploy({
+  failed,
+  keeping,
+  lines,
+}: {
+  failed: number;
+  keeping?: number | undefined;
+  lines:
+    | ReadonlyArray<{ readonly at: string; readonly replicaId: string; readonly line: string }>
+    | undefined;
+}) {
+  return (
+    <section className="flex flex-col gap-3" aria-label="Failed deploy">
+      <Callout tone="danger">
+        Release {failed} failed its health check and was rolled back.{" "}
+        {keeping === undefined
+          ? "Traffic did not change."
+          : `Release ${keeping} keeps serving; traffic did not change.`}
+      </Callout>
+      <h2 className="text-small text-text-muted">Last log lines of release {failed}</h2>
+      {lines === undefined ? (
+        <p className="text-small text-text-muted">Loading…</p>
+      ) : lines.length === 0 ? (
+        <p className="text-small text-text-muted">
+          The new replicas wrote no log line before they stopped.
+        </p>
+      ) : (
+        <pre className="max-h-64 overflow-auto rounded-card border border-border bg-card p-3 font-mono text-small text-text-2">
+          {lines.map((l) => `${l.at} ${l.replicaId} ${l.line}`).join("\n")}
+        </pre>
+      )}
+    </section>
+  );
+}
+
 // S06/S07: a service with no release names the next action (FR-015).
 export function NoRelease({ canDeploy, onDeploy }: { canDeploy: boolean; onDeploy: () => void }) {
   return (

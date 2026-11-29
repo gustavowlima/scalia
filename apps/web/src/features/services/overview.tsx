@@ -13,7 +13,12 @@ import {
 } from "@/components";
 import { useActiveOperation } from "@/features/services/active-operation";
 import { DeployImageControl } from "@/features/services/deploy-image";
-import { DeployProgress, NoRelease, shortDigest } from "@/features/services/deploy-view";
+import {
+  DeployProgress,
+  FailedDeploy,
+  NoRelease,
+  shortDigest,
+} from "@/features/services/deploy-view";
 import { ServiceDrawer } from "@/features/services/drawer/service-drawer";
 import { isOperationOver } from "@/features/services/phases";
 import { ServiceTabs } from "@/features/services/service-tabs";
@@ -41,6 +46,18 @@ export function ServiceOverview({ scope }: { scope: ServiceScope }) {
   const serving = releases.data?.find((r) => r.status === "live");
   const running = active !== undefined && !isOperationOver(active.phase);
   const auto = domains.data?.find((d) => d.kind === "auto");
+  // FR-059: the newest release failed (its deploy was rolled back); its replicas' last lines explain why.
+  const newest = releases.data?.reduce<(typeof releases.data)[number] | undefined>(
+    (top, r) => (top === undefined || r.number > top.number ? r : top),
+    undefined,
+  );
+  const failed = !running && newest?.status === "failed" ? newest : undefined;
+  const failedLines = useQuery({
+    ...rpcQuery(["logs.query", serviceId, failed?.number], (panel: Panel) =>
+      panel["logs.query"]({ serviceId, releaseNumber: failed?.number ?? 0 }),
+    ),
+    enabled: failed !== undefined,
+  });
 
   return (
     <AppShell
@@ -71,6 +88,13 @@ export function ServiceOverview({ scope }: { scope: ServiceScope }) {
           <>
             {running && active !== undefined && (
               <DeployProgress phase={active.phase} keeping={serving?.number} />
+            )}
+            {failed !== undefined && (
+              <FailedDeploy
+                failed={failed.number}
+                keeping={serving?.number}
+                lines={failedLines.data?.slice(-20)}
+              />
             )}
             {releases.data.length === 0 && !running && (
               <NoRelease canDeploy={canDeploy} onDeploy={() => setDeployOpen(true)} />

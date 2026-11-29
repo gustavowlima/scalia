@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DeployImageForm, DeployProgress, NoRelease } from "@/features/services/deploy-view";
+import {
+  DeployImageForm,
+  DeployProgress,
+  FailedDeploy,
+  NoRelease,
+} from "@/features/services/deploy-view";
 
 afterEach(cleanup);
 
@@ -128,4 +133,25 @@ test("a digest with no repository is refused on the image field, with the refere
   expect(screen.getByLabelText("Image").getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByText(/repository@sha256/)).toBeTruthy();
   expect(submitted).toBe(0);
+});
+
+// FR-059: a deploy that failed its health check shows the release that keeps serving and the new replicas' last lines.
+test("a failed deploy names the release that keeps serving and shows the new replicas' last log lines @002-web @FR-059", () => {
+  render(
+    <FailedDeploy
+      failed={4}
+      keeping={3}
+      lines={[
+        { at: "2026-11-29T03:00:00Z", replicaId: "rel-4-0", line: "listen EADDRINUSE: port 8080" },
+      ]}
+    />,
+  );
+  expect(screen.getByText(/Release 4 failed its health check/)).toBeTruthy();
+  expect(screen.getByText(/Release 3 keeps serving; traffic did not change/)).toBeTruthy();
+  expect(screen.getByText(/listen EADDRINUSE: port 8080/)).toBeTruthy();
+});
+
+test("a failed release with no log line says so instead of showing an empty box @002-web @FR-059", () => {
+  render(<FailedDeploy failed={2} lines={[]} />);
+  expect(screen.getByText(/wrote no log line/)).toBeTruthy();
 });
