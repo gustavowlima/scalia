@@ -28,7 +28,7 @@ import { RpcClient } from "effect/rpc";
 import { Redactor } from "@/exec/redact";
 import { followReplicas } from "@/logs/follow";
 import { LogWindows } from "@/logs/window";
-import { mtlsHttpClient, sendBootReport } from "@/net/boot-report";
+import { mtlsHttpClient, panelTrustHttpClient, sendBootReport } from "@/net/boot-report";
 import {
   addressSetStore,
   dnsSocketLayer,
@@ -320,6 +320,22 @@ export const runAgent = (
       ),
     );
 
+    // The CA the registration and the link trust: the test's, else the file SCALIA_PANEL_CA_FILE names, else none (the system store). A file that
+    // cannot be read fails the link (supervise logs the cause and restarts it); it never falls back to the system store.
+    const panelCa = Effect.gen(function* () {
+      if (deps.panelCa !== undefined) return deps.panelCa;
+      if (config.panelCaFile === undefined) return undefined;
+      const fs = yield* FileSystem.FileSystem;
+      return yield* fs.readFileString(config.panelCaFile).pipe(
+        Effect.mapError(
+          () =>
+            new Error(
+              `the panel CA file ${config.panelCaFile} cannot be read. Fix: check SCALIA_PANEL_CA_FILE names the CA's PEM file`,
+            ),
+        ),
+        Effect.orDie,
+      );
+    });
     // 2. Registration, once: a VM without an identity needs its token. The keys are made by agent-exec; this process sends
     // only their public halves. Retried with backoff until the panel accepts the token.
     const register = Effect.gen(function* () {
@@ -334,11 +350,12 @@ export const runAgent = (
           "this VM has no identity and no registration token. Fix: set SCALIA_REGISTRATION_TOKEN to the token vm.createRegistrationToken returned, then start the agent again",
         );
       const attempt = Effect.gen(function* () {
+        // The registration trusts the panel's CA as the link does (bug registration-panel-ca).
         const reply = yield* registerVm({
           panelUrl: config.panelUrl,
           token: config.registrationToken ?? "",
           link: deps.link,
-        });
+        }).pipe(Effect.provide(panelTrustHttpClient(yield* panelCa)));
         const written = yield* writeTextAtomic(
           files.identity,
           JSON.stringify({
@@ -427,22 +444,6 @@ export const runAgent = (
             say("info", `boot report accepted: the panel reports this VM as ${reply.state}`),
         }),
       );
-    // The CA the link trusts: the test's, else the file SCALIA_PANEL_CA_FILE names, else none (the system store). A file that
-    // cannot be read fails the link (supervise logs the cause and restarts it); it never falls back to the system store.
-    const panelCa = Effect.gen(function* () {
-      if (deps.panelCa !== undefined) return deps.panelCa;
-      if (config.panelCaFile === undefined) return undefined;
-      const fs = yield* FileSystem.FileSystem;
-      return yield* fs.readFileString(config.panelCaFile).pipe(
-        Effect.mapError(
-          () =>
-            new Error(
-              `the panel CA file ${config.panelCaFile} cannot be read. Fix: check SCALIA_PANEL_CA_FILE names the CA's PEM file`,
-            ),
-        ),
-        Effect.orDie,
-      );
-    });
     const tlsOf = (identity: LinkTls, ca: string | undefined): LinkTls =>
       ca === undefined ? identity : { ...identity, ca };
     const link = supervise(

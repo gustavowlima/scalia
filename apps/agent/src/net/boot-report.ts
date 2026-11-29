@@ -24,13 +24,14 @@ export type BootReportRefusal = Refusal<
 
 // The HTTP client that presents the VM's certificate: the link's identity, passed to Bun's fetch (which takes the TLS
 // options, as Bun's WebSocket does in identity.ts). Every other option of the fetch client is the platform's default.
-export const mtlsHttpClient = (tls: LinkTls): Layer.Layer<HttpClient.HttpClient> => {
+const tlsHttpClient = (tlsOptions: {
+  readonly cert?: string;
+  readonly key?: string;
+  readonly ca?: string;
+}): Layer.Layer<HttpClient.HttpClient> => {
   const tlsFetch = Object.assign(
     (input: string | URL | Request, init?: RequestInit) =>
-      fetch(input, {
-        ...init,
-        tls: { cert: tls.cert, key: tls.key, ...(tls.ca === undefined ? {} : { ca: tls.ca }) },
-      }),
+      fetch(input, { ...init, tls: tlsOptions }),
     { preconnect: fetch.preconnect },
   );
   // The Fetch service is part of the layer's OUTPUT, not only its construction: the fetch client reads it from the request's
@@ -39,6 +40,14 @@ export const mtlsHttpClient = (tls: LinkTls): Layer.Layer<HttpClient.HttpClient>
   const fetchService = Layer.succeed(FetchHttpClient.Fetch, tlsFetch);
   return FetchHttpClient.layer.pipe(Layer.provideMerge(fetchService));
 };
+
+export const mtlsHttpClient = (tls: LinkTls): Layer.Layer<HttpClient.HttpClient> =>
+  tlsHttpClient({ cert: tls.cert, key: tls.key, ...(tls.ca === undefined ? {} : { ca: tls.ca }) });
+
+// The client of the registration, which has no certificate yet: it trusts the panel's CA (SCALIA_PANEL_CA_FILE) as the link
+// does, or the system store when none is set (bug registration-panel-ca).
+export const panelTrustHttpClient = (ca: string | undefined): Layer.Layer<HttpClient.HttpClient> =>
+  ca === undefined ? FetchHttpClient.layer : tlsHttpClient({ ca });
 
 // Probes the host and posts the boot report. The body is the contract's: the digest and the five host facts, nothing else.
 export const sendBootReport = (input: {

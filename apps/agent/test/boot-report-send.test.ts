@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { mtlsHttpClient, sendBootReport } from "@/net/boot-report";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { mtlsHttpClient, panelTrustHttpClient, sendBootReport } from "@/net/boot-report";
 import type { LinkTls } from "@/net/identity";
 import { fakeLink } from "./support/fake-link";
 
@@ -99,4 +99,19 @@ test("under an outer fetch client, the boot report still presents the link's cer
   );
   expect(seen.length).toBe(1);
   expect(seen[0]?.init.tls).toEqual({ cert: tls.cert, key: tls.key });
+});
+
+// Bug registration-panel-ca: the registration went out with the default client, which trusts only the system store, while the
+// link trusted SCALIA_PANEL_CA_FILE. With the panel's private CA (panel-trust.pem) a new VM never registered (transport error).
+// The registration client trusts the same CA the link does.
+test("the panel trust client hands the panel's CA to fetch, so a registration reaches a panel with a private CA", async () => {
+  const seen = answerWith(200, { ok: true });
+  const ca = "-----BEGIN CERTIFICATE-----\nCCCC\n-----END CERTIFICATE-----\n";
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      yield* client.get("https://panel.example.test:8443/agent/register");
+    }).pipe(Effect.provide(panelTrustHttpClient(ca)), Effect.scoped),
+  );
+  expect(seen[0]?.init.tls).toEqual({ ca });
 });
