@@ -26,6 +26,7 @@ import { Redactor } from "@/exec/redact";
 import { checkReplicaStop, startReplica } from "@/exec/replica-ops";
 import { QUADLET_DIR } from "@/exec/replicas";
 import { SealVault } from "@/exec/seal";
+import { deliverForOperation } from "@/exec/secrets-deliver";
 import { SecretsRestored } from "@/exec/secrets-restored";
 import { wipeState } from "@/exec/state-disk";
 import { wireguardPlan } from "@/exec/wireguard";
@@ -101,7 +102,8 @@ type OwnSteps = Extract<
       | "replica.start"
       | "disk.wipe"
       | "vault.provision"
-      | "certificate.install";
+      | "certificate.install"
+      | "secrets.deliver";
   }
 >;
 type ReplicaStop = Extract<AgentOperation, { readonly op: "replica.stop" }>;
@@ -272,6 +274,12 @@ const execute = (
     }
     if (op.op === "vault.provision") {
       yield* provisionVault(op).pipe(
+        Effect.mapError((refusal) => executorRefusal(refusal.cause, refusal.fix)),
+      );
+      return op.op;
+    }
+    if (op.op === "secrets.deliver") {
+      yield* deliverForOperation(op).pipe(
         Effect.mapError((refusal) => executorRefusal(refusal.cause, refusal.fix)),
       );
       return op.op;

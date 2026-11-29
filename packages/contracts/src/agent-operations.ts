@@ -169,6 +169,17 @@ const CertificateInstall = Schema.Struct({
 });
 export type CertificateInstallOperation = typeof CertificateInstall.Type;
 
+// Delivers a replica's secrets (ADR-019, T056): the panel seals the service's current secret values to this VM's delivery key;
+// the agent opens them, seals them into its local vault (so a reboot restores them without the panel) and writes them as files
+// owned by `uid` under SECRETS_ROOT/<unit>, which the replica's unit mounts read-only at /run/secrets.
+const SecretsDeliver = Schema.Struct({
+  op: Schema.Literal("secrets.deliver"),
+  unit: ReplicaId,
+  uid: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  bundle: DeliveryBundleWire,
+});
+export type SecretsDeliverOperation = typeof SecretsDeliver.Type;
+
 // Probes one replica once, from the VM, at its address on the pair bridge: the agent answers with the probe's result only.
 // The path is a plain URL path (no query, no shell character); the address is an IPv4 address without a scheme.
 const ProbeAddress = Schema.String.check(Schema.isPattern(/^(\d{1,3}\.){3}\d{1,3}$/));
@@ -212,6 +223,7 @@ export const AgentOperation = Schema.Union([
   DiskWipeOperation,
   VaultProvisionOperation,
   CertificateInstall,
+  SecretsDeliver,
 ]);
 export type AgentOperation = typeof AgentOperation.Type;
 
@@ -245,4 +257,5 @@ export const OPERATION_NAMES = [
   "disk.wipe",
   "vault.provision",
   "certificate.install",
+  "secrets.deliver",
 ] as const;

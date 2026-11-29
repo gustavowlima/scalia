@@ -9,6 +9,7 @@ import type { ReplicaDriver } from "@/deploy/driver";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { plan } from "@/deploy/plan";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
+import { noReplicaSecrets, ReplicaSecrets } from "@/deploy/replica-secrets";
 import {
   NO_UNIT_RENDERER_CAUSE,
   type ReplicaServices,
@@ -119,6 +120,7 @@ const unitFor = (replicaId: string) =>
 const driverFor = async (
   answer: Parameters<typeof recordingAgentHub>[0],
   units: Layer.Layer<ReplicaUnits> = renderer,
+  secrets: Layer.Layer<ReplicaSecrets> = noReplicaSecrets,
 ) => {
   const hub = recordingAgentHub(answer);
   const context = Layer.mergeAll(
@@ -129,6 +131,7 @@ const driverFor = async (
     firewallRowsPostgres.pipe(Layer.provide(PanelDbLive)),
     units,
     Layer.succeed(EdgeStore, fakeEdgeStore({ orgOf: {}, vms: {}, targets: {} })),
+    secrets,
   );
   const runtime = ManagedRuntime.make(context);
   const services = await runtime.runPromise(Effect.context<ReplicaServices>());
@@ -454,6 +457,51 @@ test.skipIf(!hasDb)(
         { op: "replica.stop", replicaId: replicaIdOf(seeded.releaseId) },
       ]);
       expect((await rowOf(sql, replicaIdOf(seeded.releaseId)))?.status).toBe("stopped");
+    } finally {
+      await sql.close();
+    }
+  },
+);
+
+// T056 (gap found on 2026-11-29): a service with secrets gets them on the VM before its unit is installed, and the unit mounts
+// the replica's secrets directory read-only at /run/secrets.
+test.skipIf(!hasDb)(
+  "a replica's secrets are delivered after the firewall and before the image, and its unit mounts them",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update service set run_user = 1000 where id = ${seeded.serviceId}`;
+      const bundle = { v: 1 as const, ephemeralPublicKey: "AAAA", items: [] };
+      const withSecrets = Layer.succeed(ReplicaSecrets, {
+        bundleFor: () => Effect.succeed(bundle),
+      });
+      const { published, driver } = await driverFor(() => ({ ok: true }), renderer, withSecrets);
+      const replicaId = replicaIdOf(seeded.releaseId);
+      expect(
+        await driver.scaleNew(
+          seeded.serviceId,
+          DIGEST,
+          plan([], [{ releaseNumber: 1, replicaId }]),
+        ),
+      ).toEqual({
+        ok: true,
+      });
+      const operations = sentOperations(published);
+      expect(operations.map((op) => op.op)).toEqual([
+        "bridge.apply",
+        "nftables.apply",
+        "secrets.deliver",
+        "image.pull",
+        "quadlet.apply",
+        "replica.start",
+      ]);
+      const delivered = operations.find((op) => op.op === "secrets.deliver");
+      expect(delivered?.op === "secrets.deliver" ? delivered.unit : "").toBe(replicaId);
+      const unit = operations.find((op) => op.op === "quadlet.apply");
+      expect(unit?.op === "quadlet.apply" ? unit.contents : "").toContain(
+        `Volume=/run/scalia/secrets/${replicaId}:/run/secrets:ro`,
+      );
     } finally {
       await sql.close();
     }

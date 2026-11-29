@@ -11,7 +11,9 @@
 // Before the three fibers start, the preflight (preflight below) reads the telemetry settings (otel.ts) and checks that
 // the database has every migration of the folder (db/migrate.ts). A failure is a refusal with its cause and fix, like the
 // settings check. Telemetry is optional: unset SCALIA_OTLP_LOGS_ENDPOINT (or leave it empty) and it stays off.
+
 import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { eq } from "drizzle-orm";
 import { Context, Effect, Fiber, Layer, Predicate } from "effect";
 import { FileSystem } from "effect/FileSystem";
 import { initLogger } from "evlog";
@@ -29,8 +31,10 @@ import { scopeKeysPostgres } from "@/crypto/scope-keys";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
+import { vm } from "@/db/schema";
 import { firewallRowsPostgres } from "@/deploy/firewall-rows";
 import { replicaRowsPostgres } from "@/deploy/replica-rows";
+import { replicaSecretsWith } from "@/deploy/replica-secrets";
 import { platformFromRecords, ReplicaUnits, replicaDriverWith } from "@/deploy/replica-start";
 import { applyLiveFirewalls } from "@/deploy/vm-firewall";
 import { AcmeAccountPgLive } from "@/domains/acme-account-pg";
@@ -248,6 +252,18 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
       // The edges of the organization, for the traffic step of an exposed service (deploy/traffic.ts).
       const panelDb = yield* makePanelDrizzle;
       const edgeStore = makeEdgeStore(panelDb);
+      // The data key of each secret scope, wrapped by the KEK the preflight loaded (ADR-019, T054).
+      const secretKeys = scopeKeysPostgres(panelDb, kek);
+      // A replica's secrets are sealed to the delivery key its VM registered (T056).
+      const deliveryKeyOf = (vmId: string) =>
+        panelDb
+          .select({ key: vm.deliveryPublicKey })
+          .from(vm)
+          .where(eq(vm.id, vmId))
+          .pipe(
+            Effect.map((rows) => rows[0]?.key ?? null),
+            Effect.orDie,
+          );
       const replicaContext = yield* Layer.build(
         Layer.mergeAll(
           storeLayer,
@@ -255,6 +271,7 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           replicaLayers,
           ReplicaUnits.from(platformFromRecords),
           Layer.succeed(EdgeStore, edgeStore),
+          replicaSecretsWith({ store, keys: secretKeys, deliveryKeyOf }),
         ),
       );
 
@@ -278,8 +295,6 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
         );
 
       // The metrics store (ADR-034, T079): VictoriaMetrics when configured, else the store that refuses queries with the fix.
-      // The data key of each secret scope, wrapped by the KEK the preflight loaded (ADR-019, T054).
-      const secretKeys = scopeKeysPostgres(panelDb, kek);
       const metrics =
         config.metricsUrl === undefined
           ? unconfiguredMetricsStore

@@ -5,7 +5,13 @@
 //
 // Idempotency: a replica whose row is "running" gets no further send. A replica the agent answers "already runs" to is
 // recorded as running. A placed row keeps its VM and address, so a step that stopped midway resumes on the same VM.
-import { Conflict, NoCapacity, type ReplicaSpec, renderReplicaUnit } from "@scalia/contracts";
+import {
+  Conflict,
+  NoCapacity,
+  type ReplicaSpec,
+  renderReplicaUnit,
+  SECRETS_ROOT,
+} from "@scalia/contracts";
 import { classLimits, RESOURCE_CLASS_NAMES } from "@scalia/domain";
 import { Context, Duration, Effect, Layer } from "effect";
 import type { AgentHub } from "@/agent/hub";
@@ -22,6 +28,7 @@ import {
   ReplicaRows,
   type WorkerVm,
 } from "@/deploy/replica-rows";
+import { ReplicaSecrets } from "@/deploy/replica-secrets";
 import { routeServiceTraffic } from "@/deploy/traffic";
 import { applyVmFirewall, applyVmFirewalls } from "@/deploy/vm-firewall";
 import type { EdgeStore } from "@/domains/edge-routes";
@@ -46,6 +53,8 @@ export type UnitInput = {
   readonly cpuMillicores: number;
   readonly service: ServiceRecord;
   readonly release: ReleaseRecord;
+  // SECRETS_ROOT/<replica> when the service has secrets delivered to this replica (deploy/replica-secrets.ts).
+  readonly secretsDir?: string;
 };
 
 // The platform values of a replica that the panel does not record. The unit's image is repository@imageDigest.
@@ -109,10 +118,11 @@ const renderUnit = Effect.fnUntraced(function* (
     network: values.network,
     memoryMb: input.memoryMb,
     pidsLimit: values.pidsLimit,
-    // The panel records no plain environment values, and a replica's secrets are not delivered by this step: no env, no secrets mount.
+    // The panel records no plain environment values; secrets are files under /run/secrets, mounted when delivered.
     env: {},
     uid: values.uid,
     command: values.command,
+    ...(input.secretsDir === undefined ? {} : { secretsDir: input.secretsDir }),
   };
   return yield* Effect.try({
     try: () => renderReplicaUnit(spec),
@@ -165,7 +175,8 @@ export type ReplicaServices =
   | ReplicaRows
   | ReplicaUnits
   | EdgeStore
-  | FirewallRows;
+  | FirewallRows
+  | ReplicaSecrets;
 
 const refuse = (cause: string, fix: string): Conflict => new Conflict({ cause, fix });
 
@@ -342,6 +353,8 @@ const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
   const ip = placed.ip ?? (yield* allocateAddress(input, placed));
   const pair = yield* pairOn(input, placed);
   const units = yield* ReplicaUnits;
+  // The service's secrets, sealed for this VM (T056). With a bundle, the unit mounts the replica's secrets directory.
+  const secrets = yield* (yield* ReplicaSecrets).bundleFor(input.service.id, placed.vmId);
   const unitInput: UnitInput = {
     replicaId: input.replicaId,
     ip,
@@ -350,6 +363,7 @@ const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
     cpuMillicores: input.sizing.cpuMillicores,
     service: input.service,
     release: input.release,
+    ...(secrets === undefined ? {} : { secretsDir: `${SECRETS_ROOT}/${input.replicaId}` }),
   };
   const contents = yield* units.render(unitInput);
   const send = yield* makeAgentTransport(placed.vmId);
@@ -371,6 +385,30 @@ const createReplica = Effect.fnUntraced(function* (input: CreateInput) {
   // Spec vm-firewall-ruleset (FR-001, FR-006): the VM's ruleset names this replica's pair before the unit that uses it starts,
   // so the replica's traffic passes the forward chain. A refused apply refuses the placement with its cause.
   yield* applyVmFirewall(placed.vmId);
+  if (secrets !== undefined) {
+    // The secret files are owned by the replica's run user, which the platform values record.
+    const uid = input.service.runUser;
+    if (uid === undefined)
+      return yield* Effect.fail(
+        refuse(
+          `service ${input.service.id} has secrets but no recorded run user, so its secret files have no owner`,
+          UNRECORDED_PLATFORM_FIX,
+        ),
+      );
+    const delivered = yield* send({
+      op: "secrets.deliver",
+      unit: input.replicaId,
+      uid,
+      bundle: secrets,
+    });
+    if (!delivered.ok)
+      return yield* Effect.fail(
+        refuse(
+          `secrets.deliver of ${input.replicaId} was refused by VM ${placed.vmId}: ${delivered.cause}`,
+          REFUSAL_FIX,
+        ),
+      );
+  }
   // The image is pulled onto the VM by its digest before the unit that names it is installed: replica.start finds it stored, and
   // the agent verifies its signature there. A pull the VM refuses stops the replica with the cause.
   const reference = yield* units.reference(unitInput);
