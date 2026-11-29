@@ -61,12 +61,14 @@ export const kekFileModeProblem = (mode: number): string | undefined => {
 // its stdin, so the password never reaches argv or the environment. The script answers with FirstAdminResult on stdout,
 // or with a KekRefusal-shaped FirstAdminRefusal on stderr and exit code 1.
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The top-level domain is letters only, as Better Auth's sign-in requires: an address it refuses would make a first
+// administrator who can never sign in (bug init-admin-email-sign-in).
+export const ADMIN_EMAIL = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 
 export const FirstAdminRequest = Schema.Struct({
   organization: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80)),
-  email: Schema.String.check(Schema.isPattern(EMAIL)),
+  email: Schema.String.check(Schema.isPattern(ADMIN_EMAIL)),
   password: Schema.String.check(Schema.isMinLength(12), Schema.isMaxLength(128)),
 });
 export type FirstAdminRequest = typeof FirstAdminRequest.Type;

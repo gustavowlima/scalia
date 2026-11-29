@@ -2,6 +2,7 @@
 // key bytes. A runner executes each step; the KEK exists only inside the runner and is never
 // written to the plan. Shares are printed one per holder, once, and are not stored by the system.
 
+import { ADMIN_EMAIL } from "@scalia/contracts";
 import { InitError, MAX_SHARES, MIN_THRESHOLD } from "@/init/shamir";
 
 export type PlanErrorCode =
@@ -51,8 +52,6 @@ function refuse(code: PlanErrorCode, cause: string, fix: string): never {
   throw new InitError<PlanErrorCode>(code, cause, fix);
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const requireText = (field: string, value: string): void => {
   if (value.trim() === "") {
     refuse("EMPTY_FIELD", `${field} is empty`, `fill in ${field} before running scalia init`);
@@ -93,7 +92,7 @@ export const planInit = (input: PlanInput): InitPlan => {
   requireText("the root CA directory", input.rootCaDir);
   requireText("the agent CA certificate path", input.agentCaCert);
   requireText("the agent CA key path", input.agentCaKey);
-  if (!EMAIL.test(adminEmail)) {
+  if (!ADMIN_EMAIL.test(adminEmail)) {
     throw new InitError<PlanErrorCode>(
       "INVALID_ADMIN_EMAIL",
       `admin email "${adminEmail}" is not a valid address`,

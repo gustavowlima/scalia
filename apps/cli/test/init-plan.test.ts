@@ -156,6 +156,14 @@ describe("planInit", () => {
     ).toBe("HOLDERS_BELOW_THRESHOLD");
   });
 
+  // Bug init-admin-email-sign-in: init accepted admin@scalia.e2e, and Better Auth's sign-in refuses it (INVALID_EMAIL), so the
+  // first administrator could never sign in. The top-level domain must be letters, as the sign-in requires.
+  test("an admin email the sign-in would refuse is refused before anything is written", async () => {
+    expect(await refusal(() => planInit({ ...validPlan, adminEmail: "admin@scalia.e2e" }))).toBe(
+      "INVALID_ADMIN_EMAIL",
+    );
+  });
+
   test("an invalid admin email is refused", async () => {
     expect(await refusal(() => planInit({ ...validPlan, adminEmail: "ana at example" }))).toBe(
       "INVALID_ADMIN_EMAIL",
