@@ -353,7 +353,7 @@ export const ServiceUpdateRequest = Schema.Struct({
   replicas: Schema.optionalKey(ReplicasField),
   exposed: Schema.optionalKey(Schema.Boolean),
   healthCheck: Schema.optionalKey(HealthCheck),
-  // Spec 003: the only fields service.update implements in this feature; the others stay NotImplemented.
+  // The platform values (spec 003); with the settings above, every field is recorded and takes effect at the next deploy.
   command: Schema.optionalKey(CommandField),
   runUser: Schema.optionalKey(RunUserField),
   pidsLimit: Schema.optionalKey(PidsLimitField),
