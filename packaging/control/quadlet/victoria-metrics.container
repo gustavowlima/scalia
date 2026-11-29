@@ -1,5 +1,7 @@
-# VictoriaMetrics, the replica metrics (ADR-034; spec control-install), run by Podman on 127.0.0.1:8428. install.sh fills the
-# image (packaging/control/images.env).
+# VictoriaMetrics, the replica metrics (ADR-034; specs control-install and metrics-two-nodes), run by Podman on BIND_IP:8428
+# behind its own basic auth: both panels write every sample to both control nodes and read from either. The credentials come from
+# /etc/scalia/victoria.env (-envflag.enable reads httpAuth_username and httpAuth_password), never from the command line.
+# install.sh fills the image (packaging/control/images.env) and the address.
 [Unit]
 Description=VictoriaMetrics (Scalia replica metrics)
 After=network-online.target
@@ -9,7 +11,8 @@ Wants=network-online.target
 Image=__VICTORIA_METRICS_IMAGE__
 ContainerName=victoria-metrics
 Network=host
-Exec=-storageDataPath=/storage -retentionPeriod=30d -httpListenAddr=127.0.0.1:8428
+EnvironmentFile=/etc/scalia/victoria.env
+Exec=-envflag.enable -storageDataPath=/storage -retentionPeriod=30d -httpListenAddr=__BIND_IP__:8428
 Volume=/var/lib/victoria/metrics:/storage
 DropCapability=ALL
 NoNewPrivileges=true

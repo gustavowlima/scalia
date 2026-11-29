@@ -166,3 +166,19 @@ Três máquinas novas Ubuntu 26.04 (scalia-c1, scalia-c2, scalia-wit), instalada
   não checava os servidores (faltava `check`) e mandava conexões à réplica, achado graças ao log de requisições com falha do
   painel (bug `silent-http-500`); o painel passou a querer (não exigir) o passo de migração.
 - Ambiente: o host ficou sem memória com onze máquinas e um Zot em laço de reinício; w3 foi parada enquanto isso.
+
+## Um painel ativo por vez e métricas nos dois nós (specs panel-leader e metrics-two-nodes, 29/11/2026)
+
+- Achado ao validar o plano de controle: com os dois painéis ativos, um deploy pedido pelo painel de c2 nunca chegava à VM ligada
+  ao painel de c1 (o hub de agentes fica na memória de cada processo), e o trabalho de fundo rodaria duas vezes.
+- Agora só serve o painel que tem um lock consultivo do Postgres; o outro espera sem escutar. Cada proxy encaminha para o painel
+  ativo pelo site interno mTLS do nó (`CN=panel-peer`). Deploy pelo proxy de c2 com o agente ligado pelo de c1: `Done`. Painel ativo
+  parado às 18:34:52; o outro serviu às 18:35:14 (~22 s), pelo mesmo endereço.
+- Achados no caminho: a checagem do lock precisava de tempo limite (uma sessão cujo servidor caiu ficava pendurada atrás do
+  roteador); perder o lock encerra o processo na hora (a parada normal esperava as conexões abertas e o painel seguia servindo);
+  o `install.sh` reiniciava o Patroni a cada execução e provocava um switchover (agora recarrega); as checagens de saúde do proxy
+  precisavam do Host do site interno.
+- VictoriaMetrics em `BIND_IP:8428` com autenticação básica; o painel grava nos dois nós e lê do primeiro que responder. As séries
+  da réplica de w3 estão nos dois nós.
+- Ajuste no bundle de e2e: os certificados `panel-peer` e o `VICTORIA_PASSWORD` foram acrescentados ao bundle já existente (um
+  bundle novo os traz).

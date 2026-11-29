@@ -66,7 +66,7 @@ done
 for node in "${CONTROLS[@]}"; do CONTROL_IPS="${CONTROL_IPS:+$CONTROL_IPS }${node#*=}"; done
 
 # The shared passwords: one value per cluster, the same on both control nodes (replication, the panel's database user, the
-# panel's Better Auth secret, the Zot users).
+# panel's Better Auth secret, the Zot users, the metrics store's login).
 cat > "$OUT/cluster.env" <<EOF
 PG_SUPERUSER_PASSWORD=$(secret)
 PG_REPLICATION_PASSWORD=$(secret)
@@ -76,6 +76,7 @@ PANEL_DB_PASSWORD=$(secret)
 BETTER_AUTH_SECRET=$(secret)
 ZOT_CI_PASSWORD=$(secret)
 ZOT_AGENT_PASSWORD=$(secret)
+VICTORIA_PASSWORD=$(secret)
 EOF
 
 for node in "${CONTROLS[@]}" "$WITNESS"; do
@@ -103,6 +104,8 @@ EOF
     issue "$dir" pg "$name" "serverAuth" "IP:$ip,IP:127.0.0.1,DNS:$name,DNS:localhost"
     issue "$dir" panel-proxy "$PANEL_HOST" "serverAuth" "DNS:$PANEL_HOST"
     issue "$dir" zot-proxy "$ZOT_HOST" "serverAuth" "DNS:$ZOT_HOST"
+    # Between the two panel proxies (spec panel-leader): client and server certificate of the internal site.
+    issue "$dir" panel-peer panel-peer "serverAuth,clientAuth" "DNS:panel-peer,IP:$ip"
     cp "$OUT/cluster.env" "$dir/cluster.env"
   fi
 done

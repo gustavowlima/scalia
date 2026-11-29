@@ -140,31 +140,57 @@ const unavailable = (what: string, detail: string) =>
     fix: "Check that VictoriaMetrics runs at SCALIA_METRICS_URL and accepts the panel's requests",
   });
 
-// The store over VictoriaMetrics at `baseUrl` (e.g. http://127.0.0.1:8428).
-export const victoriaMetricsStore = (baseUrl: string): Layer.Layer<MetricsStore> =>
+// One VictoriaMetrics node of SCALIA_METRICS_URL: its base URL without credentials, and the Authorization header they make
+// (spec metrics-two-nodes): fetch refuses a URL that carries credentials, and the header keeps them out of any logged URL.
+type Node = { readonly base: string; readonly authorization: string | undefined };
+export const metricsNodes = (urls: string): ReadonlyArray<Node> =>
+  urls
+    .split(",")
+    .map((text) => text.trim())
+    .filter((text) => text !== "")
+    .map((text) => {
+      const url = new URL(text);
+      const authorization =
+        url.username === ""
+          ? undefined
+          : `Basic ${btoa(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`)}`;
+      url.username = "";
+      url.password = "";
+      return { base: url.toString().replace(/\/+$/, ""), authorization };
+    });
+
+// The store over VictoriaMetrics at SCALIA_METRICS_URL: one URL, or a comma-separated list of the control nodes' (spec
+// metrics-two-nodes). A write goes to every node and succeeds when one accepts it; a read comes from the first that answers.
+export const victoriaMetricsStore = (urls: string): Layer.Layer<MetricsStore> =>
   Layer.effect(
     MetricsStore,
     Effect.gen(function* () {
       const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
-      const base = baseUrl.replace(/\/+$/, "");
-      return MetricsStore.of({
-        write: (vmId, samples) =>
-          samples.length === 0
-            ? Effect.void
-            : client
-                .execute(
-                  HttpClientRequest.post(`${base}/api/v1/import/prometheus`).pipe(
-                    HttpClientRequest.bodyText(renderSamples(vmId, samples), "text/plain"),
-                  ),
-                )
-                .pipe(
-                  Effect.asVoid,
-                  Effect.mapError((error) => unavailable("import", String(error))),
-                ),
-        range: (query) =>
-          client
-            .execute(
-              HttpClientRequest.get(`${base}/api/v1/query_range`).pipe(
+      const nodes = metricsNodes(urls);
+      const signed = (node: Node, request: HttpClientRequest.HttpClientRequest) =>
+        node.authorization === undefined
+          ? request
+          : HttpClientRequest.setHeader(request, "authorization", node.authorization);
+      const writeTo = (node: Node, body: string) =>
+        client
+          .execute(
+            signed(
+              node,
+              HttpClientRequest.post(`${node.base}/api/v1/import/prometheus`).pipe(
+                HttpClientRequest.bodyText(body, "text/plain"),
+              ),
+            ),
+          )
+          .pipe(
+            Effect.asVoid,
+            Effect.mapError((error) => unavailable("import", `${node.base}: ${String(error)}`)),
+          );
+      const readFrom = (node: Node, query: RangeQuery) =>
+        client
+          .execute(
+            signed(
+              node,
+              HttpClientRequest.get(`${node.base}/api/v1/query_range`).pipe(
                 HttpClientRequest.setUrlParams({
                   query: query.promql,
                   start: String(query.from.getTime() / 1000),
@@ -172,13 +198,36 @@ export const victoriaMetricsStore = (baseUrl: string): Layer.Layer<MetricsStore>
                   step: `${query.stepSeconds}s`,
                 }),
               ),
-            )
-            .pipe(
-              Effect.flatMap((response) => response.json),
-              Effect.flatMap(decodeMatrix),
-              Effect.map(pointsOf),
-              Effect.mapError((error) => unavailable("query", String(error))),
             ),
+          )
+          .pipe(
+            Effect.flatMap((response) => response.json),
+            Effect.flatMap(decodeMatrix),
+            Effect.map(pointsOf),
+            Effect.mapError((error) => unavailable("query", `${node.base}: ${String(error)}`)),
+          );
+      const noNode = unavailable("import", "SCALIA_METRICS_URL names no node");
+      return MetricsStore.of({
+        write: (vmId, samples) => {
+          if (samples.length === 0) return Effect.void;
+          const body = renderSamples(vmId, samples);
+          return Effect.forEach(nodes, (node) => Effect.result(writeTo(node, body)), {
+            concurrency: "unbounded",
+          }).pipe(
+            Effect.flatMap((results) => {
+              const failures = results.flatMap((result) =>
+                result._tag === "Failure" ? [result.failure] : [],
+              );
+              if (failures.length < results.length) return Effect.void;
+              return Effect.fail(failures[0] ?? noNode);
+            }),
+          );
+        },
+        range: (query) =>
+          nodes.reduce<Effect.Effect<ReadonlyArray<MetricPoint>, MetricsUnavailable>>(
+            (previous, node) => previous.pipe(Effect.catch(() => readFrom(node, query))),
+            Effect.fail(noNode),
+          ),
       });
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));

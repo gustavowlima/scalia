@@ -147,12 +147,12 @@ The agent logs `agent-net started: panel <url>, exec socket <path>` when the par
 | `scalia-patroni.service` | host unit | `/etc/patroni/patroni.yml`, `/etc/scalia/patroni.env` | `postgres` | Patroni and the panel PostgreSQL; data in `/var/lib/scalia-pg` (T025) |
 | `scalia-pg-router.service` | host unit | `/etc/scalia/pg-router.cfg` | dynamic user | HAProxy on 127.0.0.1:6432 to the Patroni primary (`GET /primary`) |
 | `scalia-panel-migrate.service` | host unit | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, pulled in by the panel's `Wants=`; it retries until Patroni has a primary |
-| `scalia-panel.service` | host unit | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`; starts once `scalia init` wrote the KEK and the agent CA |
-| `scalia-panel-proxy.service` | Quadlet | `/etc/scalia/panel-proxy.env` | root, no capabilities but `NET_BIND_SERVICE` | Our Caddy image, `/etc/panel-proxy/Caddyfile`, on `BIND_IP:8443` |
+| `scalia-panel.service` | host unit | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`; starts once `scalia init` wrote the KEK and the agent CA. One panel is active at a time (spec `panel-leader`): it serves only while it holds a Postgres advisory lock; the other waits and does not listen, and takes over when the lock's session ends |
+| `scalia-panel-proxy.service` | Quadlet | `/etc/scalia/panel-proxy.env` | root, no capabilities but `NET_BIND_SERVICE` | Our Caddy image, `/etc/panel-proxy/Caddyfile`, on `BIND_IP:8443`; forwards to the active panel through each node's internal mTLS site (`BIND_IP:8444`, `CN=panel-peer`) |
 | `scalia-zot.service` | Quadlet | `/etc/scalia/zot.env`, `/etc/zot/config.json` | root, no capabilities | Zot on 127.0.0.1:5000, blobs in S3 (T026) |
 | `scalia-zot-proxy.service` | Quadlet | `/etc/scalia/zot-proxy.env` | root, `NET_BIND_SERVICE` only | Our Caddy image, mTLS to Zot on `BIND_IP:5443` |
 | `victoria-logs.service` | Quadlet | none | root, no capabilities | Platform logs on `BIND_IP:9428` (ADR-034) |
-| `victoria-metrics.service` | Quadlet | none | root, no capabilities | Replica metrics on 127.0.0.1:8428 (ADR-034) |
+| `victoria-metrics.service` | Quadlet | `/etc/scalia/victoria.env` | root, no capabilities | Replica metrics on `BIND_IP:8428` behind basic auth; the panel writes to both nodes and reads from either (spec `metrics-two-nodes`, ADR-034) |
 
 ### App and edge VMs (`packaging/agent/`, installed by `install.sh`)
 

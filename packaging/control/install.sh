@@ -89,6 +89,7 @@ if [ "$ROLE" = control ]; then
   [ -z "$PANEL_ENV" ] || [ -f "$PANEL_ENV" ] || die "--panel-env must name a file"
   # shellcheck source=/dev/null
   . "$NODE_DIR/cluster.env"
+  [ -n "${VICTORIA_PASSWORD:-}" ] || die "cluster.env has no VICTORIA_PASSWORD (a bundle made before spec metrics-two-nodes): add one random value to every control node's cluster.env"
 fi
 
 # put <source> <target> <mode> <owner:group>
@@ -171,6 +172,11 @@ if [ "$ROLE" = control ]; then
     BETTER_AUTH_SECRET="$BETTER_AUTH_SECRET" PANEL_PUBLIC_URL="${PANEL_URL:-https://$PANEL_HOST:8443}" \
     AGENT_CA_CERT_FILE=/etc/scalia/agent-ca.pem AGENT_CA_KEY_FILE=/etc/scalia/agent-ca.key
   for env in migrate panel; do echo "NODE_EXTRA_CA_CERTS=/etc/scalia/control-ca.crt" >> "/etc/scalia/$env.env"; done
+  # The metrics store on both control nodes, this one first (spec metrics-two-nodes): the panel writes to each, reads from either.
+  metrics_urls="http://panel:$VICTORIA_PASSWORD@$BIND_IP:8428"
+  for ip in $CONTROL_IPS; do [ "$ip" = "$BIND_IP" ] || metrics_urls="$metrics_urls,http://panel:$VICTORIA_PASSWORD@$ip:8428"; done
+  echo "SCALIA_METRICS_URL=$metrics_urls" >> /etc/scalia/panel.env
+  ( umask 077; printf 'httpAuth_username=panel\nhttpAuth_password=%s\n' "$VICTORIA_PASSWORD" > /etc/scalia/victoria.env )
   # scalia init reads panel.env too (its steps check the migrations), so the folder the units set is written here as well.
   echo "SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations" >> /etc/scalia/panel.env
   [ -z "$PANEL_ENV" ] || grep -vE '^\s*(#|$)' "$PANEL_ENV" >> /etc/scalia/panel.env
@@ -179,8 +185,16 @@ if [ "$ROLE" = control ]; then
   put "$HERE/panel-proxy.Caddyfile" /etc/panel-proxy/Caddyfile 0644 root:root
   put "$NODE_DIR/panel-proxy.crt" /etc/panel-proxy/tls/server.crt 0644 root:root
   put "$NODE_DIR/panel-proxy.key" /etc/panel-proxy/tls/server.key 0600 root:root
+  # Between the two proxies (spec panel-leader): the peer certificate and the control CA that issued it.
+  [ -f "$NODE_DIR/panel-peer.crt" ] || die "$NODE_DIR has no panel-peer.crt (a bundle made before spec panel-leader): make the bundle again"
+  put "$NODE_DIR/panel-peer.crt" /etc/panel-proxy/tls/peer.crt 0644 root:root
+  put "$NODE_DIR/panel-peer.key" /etc/panel-proxy/tls/peer.key 0600 root:root
+  put "$NODE_DIR/ca.crt" /etc/panel-proxy/tls/control-ca.crt 0644 root:root
+  peer_ip=""
+  for ip in $CONTROL_IPS; do [ "$ip" = "$BIND_IP" ] || peer_ip="$ip"; done
   [ ! -f /etc/scalia/agent-ca.pem ] || put /etc/scalia/agent-ca.pem /etc/panel-proxy/tls/scalia-agent-ca.crt 0644 root:root
-  render "$HERE/env/panel-proxy.env.tmpl" /etc/scalia/panel-proxy.env 0600 root:root PANEL_HOST="$PANEL_HOST" BIND_IP="$BIND_IP"
+  render "$HERE/env/panel-proxy.env.tmpl" /etc/scalia/panel-proxy.env 0600 root:root PANEL_HOST="$PANEL_HOST" BIND_IP="$BIND_IP" \
+    PEER_IP="${peer_ip:-$BIND_IP}" PEER_CIDR="$PEER_CIDR"
   put "$HERE/zot/zot-proxy.Caddyfile" /etc/zot-proxy/Caddyfile 0644 root:root
   put "$NODE_DIR/zot-proxy.crt" /etc/zot-proxy/tls/server.crt 0644 root:root
   put "$NODE_DIR/zot-proxy.key" /etc/zot-proxy/tls/server.key 0600 root:root
@@ -220,7 +234,10 @@ systemctl restart --no-block etcd.service
 if [ "$ROLE" = control ]; then
   systemctl enable scalia-pg-router.service scalia-patroni.service >/dev/null 2>&1
   systemctl restart scalia-pg-router.service
-  systemctl restart --no-block scalia-patroni.service
+  # A running Patroni is reloaded (it re-reads its config) rather than restarted: a restart restarts Postgres and moves the
+  # primary, so every rerun of this script would cause a switchover.
+  if systemctl is-active --quiet scalia-patroni.service; then systemctl reload scalia-patroni.service
+  else systemctl start --no-block scalia-patroni.service; fi
   systemctl restart scalia-zot.service scalia-zot-proxy.service victoria-logs.service victoria-metrics.service
   if [ -f /etc/scalia/kek ] && [ -f /etc/scalia/agent-ca.pem ] && [ -f /etc/scalia/agent-ca.key ]; then
     systemctl enable scalia-panel.service >/dev/null 2>&1

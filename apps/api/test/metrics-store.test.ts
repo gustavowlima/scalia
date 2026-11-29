@@ -140,3 +140,58 @@ test("a store that does not answer, or no store at all, is refused with a cause 
   );
   expect(none.cause).toContain("no metrics store");
 });
+
+// spec metrics-two-nodes: with two control nodes the panel writes to both and reads from the first that answers, and the
+// credentials in a URL go as an Authorization header (FR-001, FR-002).
+test("with several nodes a write reaches each one, with its credentials, and a read falls back past a node that is down", async () => {
+  const seen: Array<string | null> = [];
+  const guarded = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      const url = new URL(request.url);
+      seen.push(request.headers.get("authorization"));
+      if (request.headers.get("authorization") !== `Basic ${btoa("panel:s3cret")}`)
+        return new Response("unauthorized", { status: 401 });
+      if (url.pathname === "/api/v1/import/prometheus") return new Response(null, { status: 204 });
+      return Response.json({ status: "success", data: { resultType: "matrix", result: [] } });
+    },
+  });
+  try {
+    const both = Effect.runSync(
+      MetricsStore.pipe(
+        Effect.provide(
+          victoriaMetricsStore(
+            `http://panel:s3cret@127.0.0.1:${guarded.port},http://127.0.0.1:${fake.port}`,
+          ),
+        ),
+      ),
+    );
+    const before = imports.length;
+    await Effect.runPromise(both.write("vm-2", [sample]));
+    expect(imports.length).toBe(before + 1);
+    expect(seen).toContain(`Basic ${btoa("panel:s3cret")}`);
+    // The first node is down: the read comes from the second, and the write still succeeds there.
+    const fallback = Effect.runSync(
+      MetricsStore.pipe(
+        Effect.provide(victoriaMetricsStore(`http://127.0.0.1:1,http://127.0.0.1:${fake.port}`)),
+      ),
+    );
+    await Effect.runPromise(fallback.write("vm-2", [sample]));
+    const points = await Effect.runPromise(
+      fallback.range({ promql: "up", from: new Date(0), to: new Date(60_000), stepSeconds: 15 }),
+    );
+    expect(points.length).toBe(1);
+    // No node answers: refused.
+    const none = Effect.runSync(
+      MetricsStore.pipe(
+        Effect.provide(victoriaMetricsStore("http://127.0.0.1:1,http://127.0.0.1:2")),
+      ),
+    );
+    expect((await Effect.runPromise(none.write("vm-2", [sample]).pipe(Effect.flip))).fix).toContain(
+      "SCALIA_METRICS_URL",
+    );
+  } finally {
+    guarded.stop(true);
+  }
+});

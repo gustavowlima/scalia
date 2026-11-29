@@ -13,6 +13,7 @@
 // settings check. Telemetry is optional: unset SCALIA_OTLP_LOGS_ENDPOINT (or leave it empty) and it stays off.
 
 import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { SQL } from "bun";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Fiber, Layer, Predicate } from "effect";
 import { FileSystem } from "effect/FileSystem";
@@ -58,6 +59,7 @@ import { authoritativeTxtResolver } from "@/domains/txt-dns";
 import { storeBackupHealth } from "@/jobs/backup-health";
 import { certificateRenewalLayer } from "@/jobs/certificate-renewal";
 import { type Job, runJobs } from "@/jobs/runner";
+import { holdLeadership } from "@/leader";
 import { replicaAddressPostgres } from "@/network/replica-address";
 import {
   MetricsStore,
@@ -247,6 +249,17 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
   Effect.scoped(
     Effect.gen(function* () {
       const { telemetry, kek, intermediate } = checks;
+      // One active panel at a time (spec panel-leader): nothing below runs until this panel holds the leader lock, and the
+      // watch fails the process when the lock's session ends.
+      // Losing the lock ends the process at once: a graceful stop waits for the open connections (agent links, keep-alives)
+      // and would keep this panel serving without the lock.
+      const leadership = (yield* holdLeadership(new SQL(config.dbUrl))).pipe(
+        Effect.catch((lost) =>
+          Effect.logError(
+            `${lost.cause}. This panel stops; systemd starts it again to wait for the lock`,
+          ).pipe(Effect.andThen(Effect.sync(() => process.exit(1)))),
+        ),
+      );
 
       const store = createPostgresStore();
       const storeLayer = Layer.succeed(PanelStore, store);
@@ -495,7 +508,7 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           Effect.provide(databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
         ),
       );
-      yield* Effect.all([Fiber.join(serverFiber), Fiber.join(jobsFiber)], {
+      yield* Effect.all([Fiber.join(serverFiber), Fiber.join(jobsFiber), leadership], {
         concurrency: "unbounded",
         discard: true,
       });

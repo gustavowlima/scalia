@@ -1,6 +1,6 @@
-# mTLS front for the panel (T028, ADR-007, ADR-022). The agent link and the registration are served here, on the
-# WireGuard address, and nowhere else. The panel listens on loopback only and cannot read the client certificate (Bun
-# does not expose the peer certificate), so this proxy does the check and passes the verified subject on.
+# mTLS front for the panel (T028, ADR-007, ADR-022; specs control-install and panel-leader). The agent link and the registration
+# are served here and nowhere else. The panel listens on loopback only and cannot read the client certificate (Bun does not
+# expose the peer certificate), so this proxy does the check and passes the verified subject on.
 # Decision and the registration flow: docs/operations/panel-proxy.md.
 #
 # Behaviour, per request:
@@ -11,25 +11,34 @@
 # X-Client-Cert-Subject is removed from every request the client sends, then set from the verified certificate only.
 # The panel reads that header and accepts only "CN=vm-<id>" (apps/api/src/agent/rpc.ts).
 #
-# Environment (from /etc/scalia/panel-proxy.env, mode 0600, rendered by provisioning):
+# One panel is active at a time (spec panel-leader): the other waits for the leader lock and does not listen. So the public site
+# forwards to the internal site of each control node, this one first, and the health checks pick the node whose panel answers.
+# The internal site (port 8444) accepts only the peer certificate (CN=panel-peer, control CA) and forwards to its own panel,
+# keeping X-Client-Cert-Subject: only a peer proxy, which set it from a verified certificate, reaches it. It trusts the peers'
+# X-Forwarded-For (trusted_proxies), so the panel still reads the agent's address first (register.ts endpointOf).
+#
+# Environment (from /etc/scalia/panel-proxy.env, rendered by packaging/control/install.sh):
 #   PANEL_HOST       the panel's name, the one in SCALIA_PANEL_URL on the agents. It must be a name, not an IP: TLS SNI
 #                    is not sent for an IP, and the site then answers 421 to every request (checked in the T028 test).
-#   WG_IP            address to listen on (the control VM's WireGuard address)
+#   BIND_IP          this node's address;  PEER_IP  the other control node's address;  PEER_CIDR  the control nodes' network
 #
-# Files (rendered by provisioning, not in the image):
+# Files (rendered by install.sh from the bundle):
 #   /etc/panel-proxy/tls/server.crt, server.key   TLS certificate for PANEL_HOST (its SAN must name PANEL_HOST)
-#   /etc/panel-proxy/tls/scalia-agent-ca.crt      trust pool: intermediate agent CA and root CA certificates (public, no keys)
+#   /etc/panel-proxy/tls/scalia-agent-ca.crt      trust pool for agents: the agent CA scalia init wrote (public)
+#   /etc/panel-proxy/tls/peer.crt, peer.key       CN=panel-peer, SAN panel-peer: client and server certificate between proxies
+#   /etc/panel-proxy/tls/control-ca.crt           the control CA, which issued the peer certificates
 #
 # Port 8443 is the agent's default SCALIA_PANEL_URL port (apps/agent/src/main.ts).
 {
 	admin off
-	# No listener on port 80: the unit runs without the bind capability, and the agent only uses https.
 	auto_https disable_redirects
+	servers {
+		trusted_proxies static {$PEER_CIDR}
+	}
 }
 
 https://{$PANEL_HOST}:8443 {
 	bind {$BIND_IP}
-
 	tls /etc/panel-proxy/tls/server.crt /etc/panel-proxy/tls/server.key {
 		client_auth {
 			mode verify_if_given
@@ -41,17 +50,46 @@ https://{$PANEL_HOST}:8443 {
 		output stderr
 	}
 
-	# The client's own copy of the header never reaches the panel.
+	# Strip any client-supplied value, then set it from the verified certificate. Empty when no certificate was presented.
 	request_header -X-Client-Cert-Subject
-	# With verify_if_given, a certificate that is presented has been verified by the handshake; no certificate leaves the
-	# header empty, which the panel refuses.
 	request_header X-Client-Cert-Subject "{http.request.tls.client.subject}"
 
+	# The agent link requires a certificate; refuse here before the panel is involved.
 	@agent_sync {
 		path /agent/sync
 		expression {http.request.tls.client.subject} == ""
 	}
 	respond @agent_sync 401
 
-	reverse_proxy 127.0.0.1:8080
+	reverse_proxy {$BIND_IP}:8444 {$PEER_IP}:8444 {
+		lb_policy first
+		health_uri /health
+		health_interval 2s
+		health_timeout 2s
+		# The internal site answers only its own name: the health checks carry it too (header_up does not apply to them).
+		health_headers {
+			Host panel-peer:8444
+		}
+		header_up Host panel-peer:8444
+		transport http {
+			tls_server_name panel-peer
+			tls_client_auth /etc/panel-proxy/tls/peer.crt /etc/panel-proxy/tls/peer.key
+			tls_trust_pool file /etc/panel-proxy/tls/control-ca.crt
+		}
+	}
+}
+
+https://panel-peer:8444 {
+	bind {$BIND_IP}
+	tls /etc/panel-proxy/tls/peer.crt /etc/panel-proxy/tls/peer.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/panel-proxy/tls/control-ca.crt
+		}
+	}
+	@not_peer expression {http.request.tls.client.subject} != "CN=panel-peer"
+	respond @not_peer 403
+	reverse_proxy 127.0.0.1:8080 {
+		header_up Host {http.request.header.X-Forwarded-Host}
+	}
 }
