@@ -567,6 +567,8 @@ export const registrationToken = pgTable("registration_token", {
   hash: text("hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  // The VM the token enrolls again (spec vm-reenroll); null for a token that registers a new VM.
+  vmId: uuid("vm_id").references(() => vm.id),
   ...timestamps,
 });
 

@@ -1384,6 +1384,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           roles: payload.roles,
           expiresAt,
           now: Date.now(),
+          vmId: payload.vmId,
         });
         if (!issued.ok) {
           return yield* Effect.fail(
@@ -1394,7 +1395,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
             }),
           );
         }
-        // The record holds the hash only. The plain token leaves this handler once, in the response.
         yield* Effect.promise(() => store.registrationTokens.insert(issued.value.record));
         recordSuccess(vmRegistrationTokenCreate, subject(principal, target, payload.orgId));
         return { token: issued.value.token, expiresAt: new Date(expiresAt).toISOString() };

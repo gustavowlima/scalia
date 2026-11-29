@@ -14,6 +14,8 @@ export type RegistrationTokenRecord = {
   readonly tokenHash: string;
   readonly expiresAt: number;
   readonly usedAt: number | null;
+  // The existing VM the token enrolls again (spec vm-reenroll). Absent: the token registers a new VM.
+  readonly vmId?: string;
 };
 
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
@@ -41,6 +43,8 @@ export const createRegistrationToken = (input: {
   readonly roles: ReadonlyArray<string>;
   readonly expiresAt: number;
   readonly now: number;
+  // Absent or undefined: a token for a new VM. The record holds the token's hash only; the plain token is returned once.
+  readonly vmId?: string | undefined;
 }): Result<{ readonly token: string; readonly record: RegistrationTokenRecord }> => {
   if (input.orgId.trim() === "")
     return {
@@ -86,6 +90,7 @@ export const createRegistrationToken = (input: {
         tokenHash: hashToken(token),
         expiresAt: input.expiresAt,
         usedAt: null,
+        ...(input.vmId === undefined ? {} : { vmId: input.vmId }),
       },
     },
   };

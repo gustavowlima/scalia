@@ -103,11 +103,14 @@ const projectNamed = (orgId: string, name: string) =>
   );
 
 // Runs a VM action on the VM the user named, after matching the name against the VM list.
-const withVm = <A>(name: string, use: (vmId: string) => Panel<A>): Panel<A> =>
+const withVm = <A>(
+  name: string,
+  use: (vmId: string, vm: { readonly roles: ReadonlyArray<string> }) => Panel<A>,
+): Panel<A> =>
   orgCall((orgId) =>
     vmsIn(orgId).pipe(
       Effect.flatMap((items) => pickOne("vm", name, items, "scalia vm list")),
-      Effect.flatMap((found) => use(found.id)),
+      Effect.flatMap((found) => use(found.id, found)),
     ),
   );
 
@@ -692,18 +695,23 @@ export const panelClient: PanelClient = {
     ).pipe(Effect.map(toRestore)),
   listVms: () => orgCall((orgId) => vmsIn(orgId).pipe(Effect.map((items) => items.map(toVm)))),
   getVm: ({ vm }) => withVm(vm, vmDetail),
-  // A registration token lives 24 h, the window the agent's registration documents.
-  issueVmToken: ({ roles }) =>
-    orgCall((orgId) =>
+  // A registration token lives 24 h, the window the agent's registration documents. With a VM name, the token enrolls that VM
+  // again, with its own roles (spec vm-reenroll).
+  issueVmToken: ({ roles, vm }) => {
+    const issue = (orgId: string, wanted: ReadonlyArray<string>, vmId?: string) =>
       callPanel(PanelRpc, (client) =>
         client["vm.createRegistrationToken"]({
           orgId,
-          roles: [...roles],
+          roles: [...wanted],
           expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString(),
           idempotencyKey: crypto.randomUUID(),
+          ...(vmId === undefined ? {} : { vmId }),
         }),
-      ),
-    ),
+      );
+    return vm === undefined
+      ? orgCall((orgId) => issue(orgId, roles))
+      : orgCall((orgId) => withVm(vm, (vmId, found) => issue(orgId, found.roles, vmId)));
+  },
   uncordonVm: ({ vm }) =>
     withVm(vm, (vmId) =>
       callPanel(PanelRpc, (client) =>

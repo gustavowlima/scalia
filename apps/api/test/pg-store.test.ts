@@ -292,6 +292,24 @@ describe.skipIf(!hasDb)("postgres store", () => {
     expect(row.roles).toEqual(["worker", "edge"]);
   });
 
+  // spec vm-reenroll: a token bound to a VM keeps the VM id through the store.
+  test("a registration token bound to a VM is read back with its VM id", async () => {
+    const { orgId } = await seedProject();
+    const [vm] = await sql`insert into vm (id, org_id, name, roles, state)
+      values (gen_random_uuid(), ${orgId}, ${`re-${crypto.randomUUID().slice(0, 8)}`}, '["worker"]'::jsonb, 'ready') returning id`;
+    const tokenHash = `sha256:${crypto.randomUUID()}`;
+    await store.registrationTokens.insert({
+      orgId,
+      roles: ["worker"],
+      tokenHash,
+      expiresAt: Date.parse("2030-01-31T00:00:00.000Z"),
+      usedAt: null,
+      vmId: vm.id,
+    });
+    const found = (await store.registrationTokens.list()).find((r) => r.tokenHash === tokenHash);
+    expect(found?.vmId).toBe(vm.id);
+  });
+
   test("a service keeps its resource class", async () => {
     const { projectId } = await seedProject();
     const serviceId = crypto.randomUUID();

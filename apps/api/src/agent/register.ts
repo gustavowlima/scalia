@@ -74,8 +74,21 @@ const register = (
         "Create a new registration token with vm.createRegistrationToken and register the VM before it expires",
       );
 
+    // A token bound to a VM enrolls that VM again (spec vm-reenroll): checked before anything is signed or claimed.
+    const bound =
+      matched.vmId === undefined
+        ? undefined
+        : yield* Effect.promise(() => store.vms.get(matched.vmId ?? ""));
+    if (matched.vmId !== undefined) {
+      if (bound === undefined || bound.orgId !== matched.orgId || bound.state === "decommissioned")
+        return refused(
+          409,
+          `the registration token is for VM ${matched.vmId}, which is not an active VM of the token's organization`,
+          "Issue a token for an active VM of this organization (scalia vm token --vm <name>), or a token for a new VM",
+        );
+    }
     // The certificate is signed before the token is claimed, so a refused CSR leaves the token usable.
-    const vmId = crypto.randomUUID();
+    const vmId = bound?.id ?? crypto.randomUUID();
     const signed = yield* issuer.renew(vmId, body.csrPublicKeyPem).pipe(
       Effect.match({
         onFailure: (refusal: AgentRefusal) => ({ ok: false as const, cause: refusal.cause }),
@@ -97,6 +110,28 @@ const register = (
         "Create a new registration token for the next VM",
       );
 
+    const endpoint = endpointOf(request.headers["x-forwarded-for"]);
+    const reply = () =>
+      HttpServerResponse.schemaJson(AgentRegistrationResponse)(
+        { certificatePem: signed.certificate.certificatePem, vmId, panelVersion },
+        { status: 200 },
+      );
+    // Re-enrollment (FR-002): the VM keeps its id, name, roles, block, mesh address, state and expected digest; only the keys,
+    // the endpoint and the host facts it sends now are recorded (they may be new after a reinstall).
+    if (bound !== undefined) {
+      yield* Effect.promise(() =>
+        store.vms.put({
+          ...bound,
+          capabilities: body.hardware,
+          wgPublicKey: body.wireguardPublicKey,
+          ...(endpoint === undefined ? {} : { wgEndpoint: endpoint }),
+        }),
+      );
+      yield* deliveryKeys.record(vmId, body.deliveryPublicKey);
+      if (bound.roles.includes("edge")) yield* onEdgeRegistered();
+      return yield* reply();
+    }
+
     // The VM's /22 block is its own: the next free index, so two VMs never share an address block (spec 004).
     const blocks = yield* Effect.promise(() => store.vms.replicaBlocks());
     const block = firstFreeIndex(blocks, VM_BLOCKS);
@@ -106,7 +141,6 @@ const register = (
         `all ${VM_BLOCKS} replica blocks are taken`,
         "Remove a VM that is no longer used, then register this one again",
       );
-    const endpoint = endpointOf(request.headers["x-forwarded-for"]);
     // The VM's WireGuard address is its own too: the first free one of 10.200.0.0/16 (spec vm-firewall-ruleset, FR-008).
     const heldAddresses = yield* Effect.promise(() => store.vms.list()).pipe(
       Effect.map((vms) => vms.flatMap((vm) => (vm.wgIp === undefined ? [] : [vm.wgIp]))),
@@ -138,14 +172,7 @@ const register = (
     yield* deliveryKeys.record(vmId, body.deliveryPublicKey);
     // An edge is in every ruleset that names the edges (spec vm-firewall-ruleset, FR-004): the rulesets are re-sent now.
     if (matched.roles.includes("edge")) yield* onEdgeRegistered();
-    return yield* HttpServerResponse.schemaJson(AgentRegistrationResponse)(
-      {
-        certificatePem: signed.certificate.certificatePem,
-        vmId,
-        panelVersion,
-      },
-      { status: 200 },
-    );
+    return yield* reply();
   });
 
 // The first stored token that matches, is unused and has not expired, and has no claim yet. Only the token's hash is

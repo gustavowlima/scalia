@@ -14,6 +14,7 @@ import {
 } from "@scalia/contracts";
 import {
   Cause,
+  Clock,
   Effect,
   FileSystem,
   Layer,
@@ -41,7 +42,7 @@ import { type LogLevel, makeSyncHandlers } from "@/net/handlers";
 import { type LinkTls, loadLinkTls } from "@/net/identity";
 import { runLogPush } from "@/net/logs-push";
 import { runMetricsPush } from "@/net/metrics-push";
-import { registerVm } from "@/net/registration";
+import { registerVm, registrationNeed } from "@/net/registration";
 import { renewalRound } from "@/net/renew-loop";
 import { clientLayer, RECONNECT, runSync, type SessionError, SyncHandlers } from "@/net/sync";
 import { bootRecovery, type SealedSecrets, sealedSecretsOver } from "@/reconcile/boot";
@@ -341,13 +342,19 @@ export const runAgent = (
     const register = Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const registered = yield* fs.exists(files.identity).pipe(Effect.orElseSucceed(() => false));
-      if (registered)
+      // spec vm-reenroll: an identity whose certificate expired (or cannot be read) is enrolled again with a new token.
+      const stored = yield* fs
+        .readFileString(files.identity)
+        .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+      const need = registrationNeed(stored, new Date(yield* Clock.currentTimeMillis));
+      if (need === "valid")
         return yield* say("info", `registered: identity at ${path.basename(files.identity)}`);
       if (config.registrationToken === undefined)
         return yield* say(
           "warn",
-          "this VM has no identity and no registration token. Fix: set SCALIA_REGISTRATION_TOKEN to the token vm.createRegistrationToken returned, then start the agent again",
+          need === "register"
+            ? "this VM has no identity and no registration token. Fix: set SCALIA_REGISTRATION_TOKEN to the token vm.createRegistrationToken returned, then start the agent again"
+            : "this VM's certificate has expired, so it cannot reach the panel. Fix: issue a token for it with `scalia vm token --vm <name>`, set SCALIA_REGISTRATION_TOKEN to it, then start the agent again",
         );
       const attempt = Effect.gen(function* () {
         // The registration trusts the panel's CA as the link does (bug registration-panel-ca).

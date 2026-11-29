@@ -100,3 +100,11 @@ test("vm uncordon and leaving maintenance call their procedures for the named VM
   for (const call of asked)
     expect(Schema.decodeUnknownSync(VmActionRequest)(call.payload).vmId).toBe("vm-1");
 });
+
+// spec vm-reenroll (FR-005): vm token --vm issues a token bound to the named VM, with that VM's own roles.
+test("vm token --vm binds the token to the named VM, with its roles", async () => {
+  await run(panelClient.issueVmToken({ roles: [], vm: "a" }));
+  const sent = Schema.decodeUnknownSync(VmCreateRegistrationTokenRequest)(asked[0]?.payload);
+  expect(sent.vmId).toBe("vm-1");
+  expect(sent.roles).toEqual(["worker"]);
+});

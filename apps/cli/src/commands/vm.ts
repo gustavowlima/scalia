@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { PanelService, type Vm } from "@/client";
 import { confirmDestructive } from "@/commands/confirm";
@@ -14,12 +14,19 @@ const vmToken = Command.make(
       Flag.withDefault("worker"),
       Flag.withDescription("Comma-separated roles the VM registers with: worker, edge"),
     ),
+    vm: Flag.String("vm").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "An existing VM to enroll again, when its certificate expired; its own roles are used",
+      ),
+    ),
   },
-  ({ roles }) =>
+  ({ roles, vm }) =>
     runCommand("vm token", (json) =>
       Effect.gen(function* () {
         const client = yield* PanelService;
         const issued = yield* client.issueVmToken({
+          ...(Option.isSome(vm) ? { vm: vm.value } : {}),
           roles: roles
             .split(",")
             .map((role) => role.trim())
@@ -27,11 +34,17 @@ const vmToken = Command.make(
         });
         yield* emit(json, "vm token", { token: issued.token, expiresAt: issued.expiresAt }, [
           `Enrollment token: ${issued.token}`,
-          `Expires at ${issued.expiresAt}. Use it once to connect a VM.`,
+          Option.isSome(vm)
+            ? `Expires at ${issued.expiresAt}. Set it as SCALIA_REGISTRATION_TOKEN on ${vm.value} and restart its agent.`
+            : `Expires at ${issued.expiresAt}. Use it once to connect a VM.`,
         ]);
       }),
     ),
-).pipe(Command.withDescription("Issue an enrollment token for a new VM."));
+).pipe(
+  Command.withDescription(
+    "Issue an enrollment token for a new VM, or to enroll an existing VM again.",
+  ),
+);
 
 const vmList = Command.make("list", {}, () =>
   runCommand("vm list", (json) =>

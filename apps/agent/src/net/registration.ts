@@ -10,9 +10,11 @@ import {
   DeliveryPublicKey,
   WireguardPublicKey,
 } from "@scalia/contracts";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecLinkError, ExecLinkService } from "@/net/exec-link";
+import { certificateWindow } from "@/net/renew-loop";
+import type { CertificateWindow } from "@/net/renewal";
 import { buildBootReport, type Capabilities, OS_DIGEST } from "@/net/report";
 import type { Refusal, Result } from "@/reconcile/types";
 import { fail, message } from "@/reconcile/types";
@@ -204,3 +206,27 @@ export const registerVm = (input: {
     if (!parsed.ok) return yield* Effect.fail(parsed.error);
     return parsed.value;
   });
+
+// spec vm-reenroll (FR-004): what agent-net does with its identity at start. No identity: the first registration. A stored
+// certificate that has expired, or that cannot be read, cannot open the link again: the VM enrolls again with a token the
+// operator issues for it (`scalia vm token --vm <name>`). A valid certificate is kept, and renewed over the link.
+const decodeIdentityPem = Schema.decodeUnknownOption(
+  Schema.Struct({ certificatePem: Schema.String }),
+);
+export type RegistrationNeed = "register" | "re-enroll" | "valid";
+export const registrationNeed = (
+  identityText: string | undefined,
+  now: Date,
+  windowOf: (pem: string) => CertificateWindow | undefined = certificateWindow,
+): RegistrationNeed => {
+  if (identityText === undefined) return "register";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(identityText);
+  } catch {
+    return "re-enroll";
+  }
+  const stored = decodeIdentityPem(parsed);
+  const window = Option.isSome(stored) ? windowOf(stored.value.certificatePem) : undefined;
+  return window !== undefined && window.notAfter.getTime() > now.getTime() ? "valid" : "re-enroll";
+};

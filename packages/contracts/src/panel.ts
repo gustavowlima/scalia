@@ -521,6 +521,8 @@ export const VmCreateRegistrationTokenRequest = Schema.Struct({
   orgId: Schema.String,
   roles: Schema.Array(Schema.String),
   expiresAt: Schema.String,
+  // An existing VM to enroll again (spec vm-reenroll): its certificate is signed anew under the same id. Absent: a new VM.
+  vmId: Schema.optional(Schema.String),
   idempotencyKey: IdempotencyKey,
 });
 export type VmCreateRegistrationTokenRequest = typeof VmCreateRegistrationTokenRequest.Type;

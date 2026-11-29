@@ -346,3 +346,75 @@ test("a registration stores the host facts the VM sent", async () => {
     });
   });
 });
+
+// spec vm-reenroll: a token bound to an existing VM signs a new certificate for that VM and creates none.
+const seedBoundToken = async (
+  store: ReturnType<typeof createInMemoryStore>,
+  vmId: string,
+  orgId = "org-1",
+) => {
+  const created = createRegistrationToken({
+    orgId,
+    roles: ["worker"],
+    expiresAt: now + 3_600_000,
+    now,
+    vmId,
+  });
+  if (!created.ok) throw new Error(created.cause);
+  await store.registrationTokens.insert(created.value.record);
+  return created.value.token;
+};
+
+const existingVm = {
+  id: "11111111-2222-4333-8444-555555555555",
+  orgId: "org-1",
+  name: "vm-app-01",
+  roles: ["worker"],
+  state: "unreachable",
+  replicaBlock: "7",
+  wgIp: "10.200.0.9",
+  wgPublicKey: `${"C".repeat(43)}=`,
+} as const;
+
+test("a token bound to a VM re-enrolls it: a new certificate for the same id, and the VM keeps its name, block and address", async () => {
+  const store = createInMemoryStore();
+  await store.vms.put(existingVm);
+  const token = await seedBoundToken(store, existingVm.id);
+  await withPanel(store, async (base) => {
+    const response = await post(base, await registrationBody(token));
+    expect(response.status).toBe(200);
+    const reply = (await response.json()) as { certificatePem: string; vmId: string };
+    expect(reply.vmId).toBe(existingVm.id);
+    expect(new X509Certificate(reply.certificatePem).subject).toContain(`CN=vm-${existingVm.id}`);
+    expect((await store.vms.list()).length).toBe(1);
+    const vm = await store.vms.get(existingVm.id);
+    expect(vm).toMatchObject({
+      name: "vm-app-01",
+      replicaBlock: "7",
+      wgIp: "10.200.0.9",
+      roles: ["worker"],
+      state: "unreachable",
+      // The key the VM sent now (it may be new after a reinstall).
+      wgPublicKey: `${"B".repeat(43)}=`,
+    });
+  });
+});
+
+test("a bound token for a VM of another organization, a decommissioned VM or no VM is refused, and stays usable", async () => {
+  for (const [vm, tokenOrg] of [
+    [{ ...existingVm, orgId: "org-2" }, "org-1"],
+    [{ ...existingVm, state: "decommissioned" }, "org-1"],
+    [undefined, "org-1"],
+  ] as const) {
+    const store = createInMemoryStore();
+    if (vm !== undefined) await store.vms.put(vm);
+    const token = await seedBoundToken(store, existingVm.id, tokenOrg);
+    await withPanel(store, async (base) => {
+      const refused = await post(base, await registrationBody(token));
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { fix: string }).fix.length).toBeGreaterThan(0);
+      // Not claimed: the same token is refused for the same reason, not as used.
+      expect((await post(base, await registrationBody(token))).status).toBe(409);
+    });
+  }
+});

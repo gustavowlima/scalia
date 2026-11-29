@@ -239,7 +239,11 @@ export interface PanelClient {
   listVms(): Call<ReadonlyArray<Vm>>;
   getVm(input: { readonly vm: string }): Call<Vm>;
   // `roles` the VM registers with (worker, edge); the token lives 24 h.
-  issueVmToken(input: { readonly roles: ReadonlyArray<string> }): Call<VmToken>;
+  // vm: the name of an existing VM to enroll again (spec vm-reenroll); its roles are used and `roles` is ignored.
+  issueVmToken(input: {
+    readonly roles: ReadonlyArray<string>;
+    readonly vm?: string;
+  }): Call<VmToken>;
   uncordonVm(input: { readonly vm: string }): Call<Vm>;
   cordonVm(input: { readonly vm: string }): Call<Vm>;
   drainVm(input: { readonly vm: string }): Call<Vm>;

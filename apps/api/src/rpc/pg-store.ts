@@ -19,6 +19,7 @@ import {
   servicePlatformColumns,
   servicePlatformFromRow,
 } from "@/rpc/pg-platform-store";
+import { registrationTokensOf } from "@/rpc/pg-registration-tokens";
 import { toVm, vmFields } from "@/rpc/pg-vm";
 import type {
   ApiTokenRecord,
@@ -36,7 +37,6 @@ import type {
   StoredOperation,
 } from "@/rpc/store";
 import { secretBinding } from "@/rpc/store";
-import { VM_ROLES, type VmRole } from "@/vms/registration";
 
 type Db = Effect.Success<typeof makePanelDrizzle>;
 
@@ -108,9 +108,6 @@ const toEnvironment = (row: typeof schema.environment.$inferSelect): Environment
 });
 
 // A row without an environment is a scope-only service: the config columns stay NULL and are not returned.
-const isVmRole = (role: string): role is VmRole =>
-  (VM_ROLES as ReadonlyArray<string>).includes(role);
-
 // The two numbers are set only for resource class "custom"; a named class leaves both columns NULL.
 // ServiceRecord has no size fields yet, so the service record type here adds them.
 type SizedServiceRecord = ServiceRecord & {
@@ -884,28 +881,7 @@ export const createPostgresStore = (): Store => {
           await run((db) => db.select().from(schema.service).where(eq(schema.service.envId, envId)))
         ).map(toService),
     },
-    registrationTokens: {
-      // Only the SHA-256 hash is written (vms/registration.ts); the plain token never reaches the database.
-      insert: async (record) => {
-        await run((db) =>
-          db.insert(schema.registrationToken).values({
-            orgId: record.orgId,
-            roles: [...record.roles],
-            hash: record.tokenHash,
-            expiresAt: new Date(record.expiresAt),
-            usedAt: record.usedAt === null ? null : new Date(record.usedAt),
-          }),
-        );
-      },
-      list: async () =>
-        (await run((db) => db.select().from(schema.registrationToken))).map((row) => ({
-          orgId: row.orgId,
-          roles: row.roles.filter(isVmRole),
-          tokenHash: row.hash,
-          expiresAt: row.expiresAt.getTime(),
-          usedAt: row.usedAt === null ? null : row.usedAt.getTime(),
-        })),
-    },
+    registrationTokens: registrationTokensOf(run),
     domains: {
       insert: async (record) => {
         await run((db) =>
