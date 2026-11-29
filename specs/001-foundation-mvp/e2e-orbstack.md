@@ -1,0 +1,75 @@
+# Evidência end-to-end em várias máquinas (OrbStack)
+
+Data: 29/11/2026. Branch `feat/foundation-mvp`. Tudo pela CLI real (`scalia`) contra o painel real, com agentes reais (binários
+`agent-exec` e `agent-net` compilados do repositório) em máquinas OrbStack separadas.
+
+## Topologia
+
+| Máquina | Papel | Endereço | Malha (wg0) |
+|---|---|---|---|
+| scalia-ctl | painel + Postgres + proxy mTLS (Caddy) | 192.168.139.246 | — |
+| scalia-w1 | worker (VM 0ce7a9a1) | 192.168.139.152 | 10.200.0.1 |
+| scalia-w2 | worker (VM 098fd351) | 192.168.139.203 | 10.200.0.2 |
+| scalia-edge | edge (VM 9fe7065d) | 192.168.139.132 | 10.200.0.3 |
+| scalia-spike | infraestrutura de teste: registry TLS, S3 (SeaweedFS), Pebble (ACME) + challtestsrv (DNS), chave cosign | 192.168.139.108 | — |
+
+Réplicas de app sob gVisor (`runsc`), banco sob `crun`, imagens verificadas por cosign (digest), cofre LUKS por VM.
+
+## Diferenças do ambiente em relação à imagem bootc
+
+As máquinas são clones Ubuntu, não a imagem bootc. O que a imagem traz e foi posto à mão, igual ao que a imagem faz:
+usuário de sistema `caddy`; `tmpfiles.d/scalia-caddy.conf`; o gerador `lxc` do OrbStack desligado (ele injeta um drop-in
+em todo serviço, e o agente recusa, corretamente, unidades de réplica com drop-in); `bootc` substituído por um script que
+responde um digest fixo. A semelhança com a imagem não cobre SELinux nem bootc real (T006, T022–T026 seguem bloqueados).
+
+## Cenários e resultado
+
+Sonda de disponibilidade: um cliente em scalia-spike pede `https://app.scalia-e2e.test/` à borda a cada 0,5 s, com
+timeout de 3 s.
+
+| Cenário | Resultado | Pedidos (ok / falha) |
+|---|---|---|
+| `scalia init`, migrações, login por device flow com 2FA | ok | — |
+| Registro de 3 VMs (cofre LUKS por VM), estado `ready` | ok | — |
+| Malha WireGuard automática (pares, rotas; borda alcança os dois workers) | ok | — |
+| Deploy v1 → v2 → v1 (2 réplicas, gVisor, cosign) | ok; após os fixes, 0 falhas | 75/0, 71/0 |
+| Deploy de imagem ruim → rollback automático; a release anterior segue servindo | ok | 164/0 |
+| Domínio próprio: TXT, verificação, emissão ACME (Pebble) e HTTPS na borda com o certificado emitido | ok (T083) | — |
+| Cordon + drain de w2 → réplica recriada em w1, borda atualizada, w2 vazio (T074) | ok após os fixes | 70/0 |
+| Manutenção liga/desliga em VM drenada; cordon → uncordon | ok | — |
+| Deploy > 30 s pela CLI | ok após o fix | — |
+| Painel desligado + reboot de w1 e depois de w2 | ok após o fix: réplicas e malha voltam sem painel | 237/4 |
+| Banco gerenciado (ambiente preview, sem storage) + consumidor com `DATABASE_URL` | ok após os fixes: `consumer reached 10.96.0.34/32` | — |
+
+As 4 falhas no reboot são de perda não planejada de VM: 2 por VM, no instante em que ela cai (o Caddy espera 3 s de dial
+antes de tentar o outro upstream). Registrado em `docs/debt.md` (proposta: `dial_timeout` de 1 s).
+
+## Bugs encontrados e corrigidos (cada um com teste que falhava antes)
+
+| Bug (`.specify/bugs/`) | Efeito observado | Commit |
+|---|---|---|
+| edge-caddy-first-config | primeira config de uma borda nova não subia o Caddy | a93b04e |
+| edge-stale-upstreams | a borda roteava para réplicas paradas de releases antigas; timeouts no deploy | 98f6d60 |
+| placement-stacks-replicas | as réplicas de uma release caíam todas no mesmo worker; capacidade de classes nomeadas contava 0 | d8fb050, 3d3b4bc |
+| drain-stopped-replicas | todo drain era recusado ("has no release recorded") | 293d575 |
+| drain-cross-org-target | o drain escolhia VM de outra organização como destino | 293d575 |
+| drain-non-worker-target | o drain moveu a réplica para a VM de borda | 8d728d6 |
+| deploy-promotion-interrupted | deploy > 30 s: CLI dava timeout e a release ficava `deploying` com a operação `done` | 8aa9d4e |
+| replica-stop-keeps-unit | réplicas paradas voltariam no reboot, com IP reutilizado por réplica viva | ec5940d |
+| mesh-lost-on-reboot | VM reiniciada sem painel saía da malha; borda respondia 503 | 1607dc0 |
+| exec-mount-namespace | todo `db.create` falhava na prontidão (`podman exec` sem ver o container) | 1d87006 |
+| secrets-unreadable-userns | réplica não-root não lia os próprios segredos (inclusive `DATABASE_URL`) | 1d87006 |
+| deploy-failure-cause | CLI sempre culpava o health check num rollback | d35ab0e |
+| domain-txt-value | CLI mostrava a linha inteira do registro como valor do TXT | 14f419c |
+| preview-backup-alert | alerta de backup a cada minuto para banco preview sem storage | 4b28734 |
+
+Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
+
+## O que não foi coberto aqui
+
+- PITR pelo agente nas máquinas OrbStack: o certificado do S3 de teste só vale para o IP interno do spike. O PITR foi
+  validado na VM de teste Magalu (T068); repetir no fim do portão T089.
+- `database.delete` só apaga a linha; a instância segue na VM (registrado em `docs/debt.md`: falta decidir o destino dos
+  dados).
+- O vínculo consumidor ↔ banco foi gravado direto no banco do painel (a CLI não tem esse comando; a web tem), e o ambiente
+  `pr-1` foi marcado `preview` direto no banco (a CLI não cria ambiente preview).
