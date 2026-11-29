@@ -72,12 +72,21 @@ export const mfaAtOf = (session: {
   readonly session: { readonly createdAt: Date };
 }): Date | null => (session.user.twoFactorEnabled === true ? session.session.createdAt : null);
 
+// FR-002: a person works only with a second factor on. A session of a user without 2FA is refused for every procedure, with the
+// place to turn it on; Better Auth's own routes (sign-in, the 2FA set-up) are outside RPC and stay open to that session.
+export const NO_SECOND_FACTOR = {
+  cause: "this account has no second factor, and the panel requires one for every person",
+  fix: "Open Account > Security in the panel and set up two-factor authentication, then sign in again",
+} as const;
+
 // Resolves the caller of an RPC request from the Better Auth session: a bearer session token (bearer plugin) or the
 // browser's Cookie header. The bearer value is never read as a cookie.
 export const sessionAuthenticator = (auth: ReturnType<typeof createAuth>) => {
   const userOf = async (headers: Headers) => {
     const session = await auth.api.getSession({ headers });
-    return session === null ? null : { userId: session.user.id, recentMfaAt: mfaAtOf(session) };
+    if (session === null) return null;
+    if (session.user.twoFactorEnabled !== true) return NO_SECOND_FACTOR;
+    return { userId: session.user.id, recentMfaAt: mfaAtOf(session) };
   };
   return {
     bearer: (token: string) => userOf(new Headers({ authorization: `Bearer ${token}` })),

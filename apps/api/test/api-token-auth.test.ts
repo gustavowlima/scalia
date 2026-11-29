@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { Exit } from "effect";
 import { mockAudit } from "evlog";
 import type { createAuth } from "@/auth";
-import { panelAuthenticator } from "@/auth";
+import { NO_SECOND_FACTOR, panelAuthenticator } from "@/auth";
 import { mintApiToken } from "@/auth/api-token";
 import { authorizeProcedure, type Grant } from "@/authz/procedures";
 import { hashApiToken } from "@/members/rules";
@@ -63,18 +63,31 @@ const countedReads = (base: AuthenticatorShape) => {
   return { authenticator, reads };
 };
 
+const SESSION_AT = new Date("2026-11-29T03:00:00.000Z");
+
 // Stands in for Better Auth: a session cookie or bearer session token of usr_owner is a session, anything else is not.
 const fakeAuth = {
   api: {
     getSession: async ({ headers }: { headers: Headers }) =>
       headers.get("authorization") === "Bearer sess-owner" ||
       headers.get("cookie")?.includes("session_token=live")
-        ? { user: { id: "usr_owner" }, session: { id: "ses_1" } }
-        : null,
+        ? // FR-002: every person has 2FA on; a session without it is refused (test below).
+          {
+            user: { id: "usr_owner", twoFactorEnabled: true },
+            session: { id: "ses_1", createdAt: SESSION_AT },
+          }
+        : headers.get("authorization") === "Bearer sess-no-2fa"
+          ? { user: { id: "usr_new" }, session: { id: "ses_2", createdAt: new Date() } }
+          : null,
   },
 } as unknown as ReturnType<typeof createAuth>;
 
 describe("token authentication", () => {
+  test("a session of a person without a second factor is refused with where to turn it on @FR-002", async () => {
+    const panel = panelAuthenticator(await seededStore(), fakeAuth);
+    expect(await panel.authenticate("sess-no-2fa")).toEqual(NO_SECOND_FACTOR);
+  });
+
   test("a valid token resolves to its owner, with the token's role and scope @002-web @FR-030 @FR-043", async () => {
     const store = await seededStore();
     const { token } = await issue(store);
@@ -146,13 +159,14 @@ describe("token authentication", () => {
   test("a session request keeps working: bearer session token and cookie @002-web", async () => {
     const store = await seededStore();
     const panel = panelAuthenticator(store, fakeAuth);
+    // With 2FA on, the session's creation is when its second factor was checked (mfaAtOf).
     expect(await panel.authenticate("sess-owner")).toEqual({
       userId: "usr_owner",
-      recentMfaAt: null,
+      recentMfaAt: SESSION_AT,
     });
     expect(await panel.authenticateCookie?.("session_token=live")).toEqual({
       userId: "usr_owner",
-      recentMfaAt: null,
+      recentMfaAt: SESSION_AT,
     });
     expect(await panel.authenticate("sess-nobody")).toBeNull();
   });
