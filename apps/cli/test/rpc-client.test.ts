@@ -8,7 +8,7 @@ import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "e
 import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import { PlatError } from "@/client";
 import { readConfig, writeConfig } from "@/config";
-import { callPanel } from "@/rpc-client";
+import { callPanel } from "@/rpc-call";
 
 const TOKEN = "config-token-123";
 
