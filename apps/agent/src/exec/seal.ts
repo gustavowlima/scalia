@@ -276,7 +276,18 @@ export class SealVault extends Context.Service<SealVault>()("agent/SealVault", {
         "--mountpoint",
         SEALED_DIR,
       ]);
-      if (mounted.exitCode === 0 && mounted.output === volumeSource) return;
+      // One line per mount entry: inside a unit's mount namespace the volume's entry is listed twice (bug vault-mount-namespace).
+      // Every line must be the volume; any other source is a filesystem stacked on it, which would take the writes.
+      const sources = mounted.output
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+      if (
+        mounted.exitCode === 0 &&
+        sources.length > 0 &&
+        sources.every((source) => source === volumeSource)
+      )
+        return;
       if (mounted.exitCode === 0)
         return yield* Effect.fail(
           notInVolume(

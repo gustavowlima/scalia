@@ -65,11 +65,16 @@ test("boot applies the saved state: secrets first, then starts before stops", as
   });
 });
 
-test("boot with no saved state reports it and does nothing", async () => {
+// Bug boot-secrets-no-state: the panel drives replicas through its event log, so no desired state is saved, and the sealed
+// secrets must still come back at boot (the mounts live under /run). With no saved state no replica is started or stopped.
+test("boot with no saved state restores the sealed secrets and starts or stops no replica", async () => {
   const { executor, sealed, calls } = fakeRuntime([replica("web-1")]);
   const result = await bootRecovery(store, executor, sealed, 0);
-  expect(result).toEqual({ ok: true, value: { kind: "no-saved-state" } });
-  expect(calls).toEqual([]);
+  expect(result).toEqual({
+    ok: true,
+    value: { kind: "no-saved-state", secrets: { name: "sealed-secrets", status: "applied" } },
+  });
+  expect(calls).toEqual(["secrets"]);
 });
 
 test("boot refuses a saved state older than the last applied version and acts on nothing", async () => {

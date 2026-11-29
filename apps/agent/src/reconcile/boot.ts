@@ -42,7 +42,7 @@ export type BootStep = {
 };
 
 export type BootReport =
-  | { readonly kind: "no-saved-state" }
+  | { readonly kind: "no-saved-state"; readonly secrets: BootStep }
   | {
       readonly kind: "applied";
       readonly version: number;
@@ -136,7 +136,13 @@ export const bootRecovery = async (
         ),
     );
   if (!loaded.ok) {
-    if (loaded.error.kind === "no-state") return { ok: true, value: { kind: "no-saved-state" } };
+    // The sealed secrets do not depend on a desired state: the panel drives replicas through its event log, so no state is saved,
+    // and the secret mounts under /run are gone after a reboot. They are restored either way (bug boot-secrets-no-state).
+    if (loaded.error.kind === "no-state")
+      return {
+        ok: true,
+        value: { kind: "no-saved-state", secrets: await applySecrets(sealedSecrets) },
+      };
     return loaded;
   }
   const desired = loaded.value;

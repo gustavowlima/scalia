@@ -276,8 +276,18 @@ export const runAgent = (
             "error",
             `boot could not use the saved state: ${booted.error.cause}. Fix: ${booted.error.fix}`,
           );
-        if (booted.value.kind === "no-saved-state")
-          return say("info", "boot: no saved state; the panel will send the desired state");
+        if (booted.value.kind === "no-saved-state") {
+          const secrets = booted.value.secrets;
+          return secrets.status === "failed"
+            ? say(
+                "warn",
+                `boot: no saved state, and the sealed secrets were not restored: ${secrets.cause}. Fix: ${secrets.fix}`,
+              )
+            : say(
+                "info",
+                "boot: no saved state; sealed secrets restored; the panel sends the replicas",
+              );
+        }
         const failed = booted.value.steps.filter((step) => step.status === "failed");
         const reports = failed.map((step) =>
           say("warn", `boot step ${step.name} failed: ${step.cause}. Fix: ${step.fix}`),

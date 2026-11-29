@@ -379,6 +379,33 @@ test("a sealed directory mounted from another device is not the state volume, an
   expect(host.files).toEqual([]);
 });
 
+// Bug vault-mount-namespace: inside the unit's mount namespace findmnt lists the volume's mount twice. Both lines are the
+// state volume, so the seal lands in it.
+test("the volume listed twice by findmnt, as inside a service mount namespace, is the state volume", async () => {
+  const host = fakeHost(mountAnswer(`${VOLUME_SOURCE}\n${VOLUME_SOURCE}`, ok), {
+    ...recordedLuks,
+    [STATE_VOLUME_FILE]: "",
+  });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const vault = yield* SealVault;
+      yield* vault.seal("secrets", "payload");
+    }).pipe(Effect.provide(Layer.provide(SealVault.layer, host.layer))),
+  );
+  expect(host.files).toEqual([[`${SEALED_DIR}/secrets.sealed.tmp`, "payload"]]);
+});
+
+test("the volume with another filesystem stacked on it is refused: the writes would land in the top one", async () => {
+  const host = fakeHost(mountAnswer(`${VOLUME_SOURCE}\ntmpfs`, ok), {
+    ...recordedLuks,
+    [STATE_VOLUME_FILE]: "",
+  });
+  const refusal = await refusedBy(host, (vault) => vault.seal("secrets", "payload"));
+  expect(refusal).toMatchObject({ kind: "volume-missing" });
+  expect(refusal.cause).toContain("tmpfs");
+  expect(host.files).toEqual([]);
+});
+
 test("a findmnt that cannot be run is a layout refusal, never read as an unmounted volume", async () => {
   const host = fakeHost(
     (args) => (args[0] === "findmnt" ? { exitCode: -1, output: "spawn failed" } : ok()),
