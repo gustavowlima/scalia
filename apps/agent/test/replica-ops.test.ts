@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { AgentOperation, OPERATION_NAMES, renderReplicaUnit } from "@scalia/contracts";
+import {
+  AgentOperation,
+  EDGE_CERT_DIR,
+  OPERATION_NAMES,
+  renderReplicaUnit,
+} from "@scalia/contracts";
 import { Effect, ManagedRuntime, Schema } from "effect";
 import { decodeRequest, handleLine } from "@/exec/agent-exec";
 import { STATE_VOLUME_FILE, TPM_KEY_FILE, VAULT_RECORD_FILE } from "@/exec/luks";
@@ -554,6 +559,8 @@ test("disk.wipe removes the state and the replica units once no replica runs and
   // instead of falling back to the root disk. The key files are removed one by one.
   const [keysDir, edgeDir, agentNetDir] = STATE_DIRS;
   expect(host.removed).toContain(edgeDir);
+  // Bug wipe-keeps-edge-keys: the certificate pairs Caddy serves (with their private keys) go too.
+  expect(host.removed).toContain(EDGE_CERT_DIR);
   expect(host.removed).not.toContain(keysDir);
   expect(host.removed).toContain(TPM_KEY_FILE);
   expect(host.removed).toContain(UNIT_FILE);

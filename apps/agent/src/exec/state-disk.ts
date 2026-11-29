@@ -3,7 +3,7 @@
 // removes the state in an order that keeps the certificate evidence until the keys are gone. The confirm word is part of
 // the operation's schema (contracts), so a wipe without it never reaches this module.
 
-import { SECRETS_ROOT } from "@scalia/contracts";
+import { EDGE_CERT_DIR, SECRETS_ROOT } from "@scalia/contracts";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { CommandRunner } from "@/exec/command";
 import {
@@ -327,6 +327,8 @@ export const wipeState: Effect.Effect<void, WipeRefusal, Services> = Effect.gen(
   yield* removeState(STATE_VOLUME_FILE);
   yield* removeState(SEALED_DIR);
   yield* removeState(edgeDir);
+  // The certificate pairs Caddy serves, with their private keys (bug wipe-keeps-edge-keys); tmpfiles recreates the directory.
+  yield* removeState(EDGE_CERT_DIR);
   // Replica secrets in /run/scalia/secrets are removed with the rest of the state: a later quadlet.apply could mount them.
   yield* removeState(SECRETS_ROOT);
   for (const name of units) yield* removeState(`${QUADLET_DIR}/${name}${SUFFIX}`);
