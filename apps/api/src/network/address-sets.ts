@@ -28,11 +28,9 @@ export const addressSetsFor = (
   for (const row of live) {
     const key = keyOf(row);
     if (!hosted.has(key)) continue;
-    (sets[key] ??= []).push({
-      service: row.serviceName,
-      ip: row.ip,
-      healthy: row.status === "running",
-    });
+    const records = sets[key] ?? [];
+    records.push({ service: row.serviceName, ip: row.ip, healthy: row.status === "running" });
+    sets[key] = records;
   }
   return sets;
 };
