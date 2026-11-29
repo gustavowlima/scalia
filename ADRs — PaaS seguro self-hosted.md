@@ -939,6 +939,9 @@ Um ADR aceito só muda por outro ADR que o substitua, com referência ao número
 - ❌ Sem histórico: ao reiniciar um container, o log anterior se perde a menos que a aplicação o envie.
 - ❌ Sem redação de segredos em logs de aplicações: é responsabilidade da aplicação.
 - ❌ Um app com volume alto de logs pode saturar o buffer ao vivo e perder linhas antigas (o stream mostra o aviso de descarte).
+- ❌ A janela de logs do painel existe só na memória. Reiniciar o painel a esvazia, e o agente envia só as linhas novas depois disso.
+- ❌ Reiniciar o agente zera a numeração das linhas que ele envia (`fromSeq` e a numeração por réplica começam de novo). O painel numera as linhas que guarda por réplica e não muda com o agente; essa numeração, que é o cursor do `logs.tail`, zera só quando o painel reinicia.
+- ❌ Linhas que a janela do agente corta antes do envio, e leituras que o seguidor não consegue mostrar, aparecem no painel como um marcador (`[N log lines are missing before this point ...]`). O número é exato para linhas cortadas; para leituras perdidas é uma contagem de eventos, porque o exec não tem limite superior (`until`) para contar.
 
 **Revisar quando:** clientes pedirem histórico de logs de aplicações como recurso (com retenção configurável e redação), ou o modelo de responsabilidade mudar.
 

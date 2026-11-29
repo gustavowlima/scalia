@@ -1,0 +1,20 @@
+# Extensions the Core de Dados may create in a Scalia database. Anything not listed here is refused at CREATE EXTENSION.
+# One name per line; the image build checks that each one is installed. Contrib extensions ship in the server package;
+# vector (pgvector) is added in the Containerfile.
+# Not approved: anything that reaches outside the database (dblink, postgres_fdw, file_fdw), runs untrusted languages
+# (plpython3u, plperlu), or changes server behaviour globally (auto_explain, adminpack).
+pg_stat_statements
+pgcrypto
+uuid-ossp
+citext
+hstore
+pg_trgm
+unaccent
+btree_gin
+btree_gist
+fuzzystrmatch
+pgstattuple
+pg_buffercache
+intarray
+tablefunc
+vector

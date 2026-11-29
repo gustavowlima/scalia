@@ -34,8 +34,12 @@ test("wireguard config carries no private key and limits AllowedIPs", () => {
 });
 
 test("nftables drops by default and accepts same-pair traffic before private drops", () => {
-  const text = renderNftables([{ name: "prod_app", addresses: ["10.96.0.34", "10.96.0.35"] }]);
+  const text = renderNftables([
+    { name: "prod_app", bridge: "scalia-0a1b2c3d", addresses: ["10.96.0.34", "10.96.0.35"] },
+  ]);
   expect(text).toContain("policy drop");
   expect(text.indexOf("accept")).toBeLessThan(text.indexOf("169.254.0.0/16 } drop"));
-  expect(() => renderNftables([{ name: "x; flush", addresses: [] }])).toThrow();
+  expect(() =>
+    renderNftables([{ name: "x; flush", bridge: "scalia-0a1b2c3d", addresses: [] }]),
+  ).toThrow();
 });

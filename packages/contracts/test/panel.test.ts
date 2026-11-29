@@ -34,7 +34,11 @@ describe("PanelRpc", () => {
     const decode = Schema.decodeUnknownSync(DeployStartRequest);
     expect(() => decode({ serviceId: "s1", imageDigest: "registry.example/app:latest" })).toThrow();
     expect(() => decode({ serviceId: "s1", imageDigest: "sha256:abc" })).toThrow();
-    expect(() => decode({ serviceId: "s1", imageDigest: DIGEST })).not.toThrow();
+    expect(() =>
+      decode({ serviceId: "s1", imageDigest: DIGEST, repository: "registry.example/app" }),
+    ).not.toThrow();
+    // spec 003 (FR-001): a release without its repository is refused by the contract.
+    expect(() => decode({ serviceId: "s1", imageDigest: DIGEST })).toThrow();
   });
 
   test("idempotencyKey is optional on mutations", () => {

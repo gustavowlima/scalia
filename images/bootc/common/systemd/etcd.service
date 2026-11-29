@@ -1,0 +1,30 @@
+# etcd member of the control-plane DCS (ADR-029). Used by the control and witness images.
+# The member configuration is /etc/etcd/etcd.yaml, rendered by provisioning from the template in config/etcd/.
+[Unit]
+Description=etcd member (Scalia control-plane DCS)
+Documentation=ADR-029
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+ConditionPathExists=/etc/etcd/etcd.yaml
+
+[Service]
+Type=notify
+User=etcd
+Group=etcd
+ExecStart=/usr/bin/etcd --config-file=/etc/etcd/etcd.yaml
+Restart=always
+RestartSec=5
+LimitNOFILE=40000
+StateDirectory=etcd
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/etcd
+
+[Install]
+WantedBy=multi-user.target

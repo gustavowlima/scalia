@@ -10,8 +10,8 @@
     "format": "biome format --write .",
     "check": "biome check --write .",
     "ci:biome": "biome ci .",
-    "typecheck": "tsc -p packages/contracts && tsc -p packages/delivery && tsc -p packages/domain && tsc -p packages/edge && tsc -p packages/testkit && tsc -p apps/api && tsc -p apps/agent && tsc -p apps/cli",
-    "test": "bun test --pass-with-no-tests"
+    "typecheck": "tsc -p packages/contracts && tsc -p packages/delivery && tsc -p packages/domain && tsc -p packages/edge && tsc -p packages/testkit && tsc -p apps/api && tsc -p apps/agent && tsc -p apps/cli && tsc -p apps/web",
+    "test": "bun test --pass-with-no-tests && bun run --cwd apps/web test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

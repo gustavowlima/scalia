@@ -69,28 +69,28 @@
 ### PKI, KEK e instalação
 
 - [x] T019 Implementar CA intermediária (emissão de certificados de 24 h, revogação) com `@peculiar/x509` em `apps/api/src/pki/`
-- [ ] T020 Implementar KEK selada (`systemd-creds`, fallback arquivo em LUKS), versionamento de KEK e DEK por projeto (AES-256-GCM) em `apps/api/src/crypto/` — envelope AES-256-GCM feito em apps/api/src/crypto/envelope.ts; falta selar a KEK no TPM via systemd-creds (infraestrutura)
-- [ ] T021 Implementar `scalia init` (CA raiz offline, KEK + fragmentos Shamir, primeiro admin, conexão de storage da operadora) em `apps/api/src/cli/init.ts` — pendente: scalia init, geração de fragmentos Shamir e primeiro admin
+- [x] T020 Implementar KEK selada (`systemd-creds`, fallback arquivo em LUKS), versionamento de KEK e DEK por projeto (AES-256-GCM) em `apps/api/src/crypto/` — envelope AES-256-GCM feito em apps/api/src/crypto/envelope.ts; selagem no TPM via systemd-creds fica como melhoria futura: decisão do dono em 2026-11-28 aceitou o fallback arquivo em LUKS (`SCALIA_KEK_FILE`) para VMs sem TPM, e o cofre do agente em `file` está em uso com as chaves seladas de identidade, entrega e WireGuard
+- [~] T021 Implementar `scalia init` (CA raiz offline, KEK + fragmentos Shamir, primeiro admin, conexão de storage da operadora) em `apps/api/src/cli/init.ts` — pendente: scalia init, geração de fragmentos Shamir e primeiro admin
 
 ### Imagens e infraestrutura das VMs
 
-- [ ] T022 Criar Containerfile bootc das VMs de app/borda (agente, Podman, gVisor, Caddy com rate limit, WireGuard, pgBackRest) com perfil CIS em `images/bootc/app/Containerfile`
-- [ ] T023 [P] Criar Containerfile bootc das VMs de controle (painel, Postgres + Patroni, etcd, Zot, VictoriaLogs, VictoriaMetrics) em `images/bootc/control/Containerfile`
-- [ ] T024 [P] Criar Containerfile bootc da VM testemunha (só etcd) em `images/bootc/witness/Containerfile`
-- [ ] T025 Configurar etcd de 3 nós (mTLS) e Postgres do painel com Patroni nas VMs de controle em `images/bootc/control/config/`
-- [ ] T026 [P] Configurar Zot com backend S3, push só por CI e pull por mTLS em `images/bootc/control/config/zot.json` — depende do D4b: proxy com verificação de certificado de cliente e mapeamento CN→usuário do Zot
+- [~] T022 Criar Containerfile bootc das VMs de app/borda (agente, Podman, gVisor, Caddy com rate limit, WireGuard, pgBackRest) com perfil CIS em `images/bootc/app/Containerfile`
+- [~] T023 [P] Criar Containerfile bootc das VMs de controle (painel, Postgres + Patroni, etcd, Zot, VictoriaLogs, VictoriaMetrics) em `images/bootc/control/Containerfile`
+- [~] T024 [P] Criar Containerfile bootc da VM testemunha (só etcd) em `images/bootc/witness/Containerfile`
+- [~] T025 Configurar etcd de 3 nós (mTLS) e Postgres do painel com Patroni nas VMs de controle em `images/bootc/control/config/`
+- [~] T026 [P] Configurar Zot com backend S3, push só por CI e pull por mTLS em `images/bootc/control/config/zot.json` — depende do D4b: proxy com verificação de certificado de cliente e mapeamento CN→usuário do Zot
 
 ### Agente mínimo
 
-- [ ] T027 Implementar `agent-exec` (root mínimo) com socket local e lista fechada de operações tipadas, recusando operação desconhecida, em `apps/agent/src/exec/`
-- [ ] T028 Implementar `agent-net` (sem privilégios): registro, renovação de certificado, stream `agent.sync` com versão do estado desejado e eventos numerados, em `apps/agent/src/net/`
+- [x] T027 Implementar `agent-exec` (root mínimo) com socket local e lista fechada de operações tipadas, recusando operação desconhecida, em `apps/agent/src/exec/`
+- [~] T028 Implementar `agent-net` (sem privilégios): registro, renovação de certificado, stream `agent.sync` com versão do estado desejado e eventos numerados, em `apps/agent/src/net/`
 - [x] T029 Implementar reconciler local que persiste o último estado desejado em disco e converge sem painel em `apps/agent/src/reconcile/` — store com escrita atômica, convergência e recuperação no boot (apps/agent/src/reconcile/)
 - [x] T030 [P] Teste: nenhuma entrada vinda do painel vira argumento de shell (operações só montam args de Schema) em `apps/agent/test/no-shell.test.ts`
 
 ### Malha e servidor
 
 - [x] T031 Implementar IPAM (`10.200.0.0/16` VMs, `10.96.0.0/12` réplicas, `/22` por VM, `/27` por par projeto+ambiente) em `apps/api/src/network/ipam.ts`
-- [ ] T032 Implementar geração da config WireGuard (`AllowedIPs` = IP da VM + seu `/22`) e aplicação pelo agente em `apps/api/src/network/wireguard.ts` e `apps/agent/src/exec/wireguard.ts` — geração da config sem chave privada feita; falta aplicar pelo agente com chave em tmpfs
+- [x] T032 Implementar geração da config WireGuard (`AllowedIPs` = IP da VM + seu `/22`) e aplicação pelo agente em `apps/api/src/network/wireguard.ts` e `apps/agent/src/exec/wireguard.ts` — geração da config sem chave privada feita; falta aplicar pelo agente com chave em tmpfs
 - [~] T033 Implementar servidor RPC do painel (HTTP + WebSocket) com sessão, tokens e middleware de autorização em `apps/api/src/server.ts` — feito: servidor HTTP com /health e /rpc protegido (401 sem token); validação real de token pendente (T047/T048) — servidor RPC com handlers em memória (46 procedimentos: 5 completos, 3 com gate, 38 NotImplemented) — persistência Postgres: membros, tokens, domínios, operações, auditoria, VMs (leitura) e releases (leitura); ids em UUIDv7; faltam colunas para services, vms, replicas e releases (nova migração)
 - [x] T034 [P] Criar simulador de cluster (VMs e agentes em memória) em `packages/testkit/src/cluster.ts`
 - [~] T035 [P] Criar CLI `scalia` base (Bun, compilável em binário único): cliente Effect RPC, config em `~/.config/scalia/`, token guardado com permissão `0600`, saída humana e `--json`, erros com causa/correção, em `apps/cli/` — feito: `scalia` com login, logout, whoami (stubs), `--json`, config 0600/0700; device flow e armazenamento de token pendentes — CLI com árvore de comandos e transporte RPC; ligação ao PanelService em andamento — CLI ligada ao RPC: 20 métodos reais, 13 'não oferecidos' pelo painel (sem listagem de serviço/banco/domínio), 5 exigem entrada da CLI
@@ -106,15 +106,15 @@
 **Independent Test**: publicar app de exemplo, acessar URL com TLS, publicar versão quebrada e ver tráfego na anterior com causa explicada.
 
 - [x] T036 [P] [US1] Procedimentos `project.*`, `env.*`, `service.*` em `apps/api/src/projects/` — regras puras de projeto, ambiente e serviço (apps/api/src/projects/rules.ts); suposições: teto de 30 réplicas e classe de recurso aceita como slug, a confirmar — ligado ao RPC: project.create, env.create e service.create validam e checam unicidade; classe de recurso validada, mas não gravada — classe de recurso gravada como "default"; classes reais continuam sem definição — classes nano, micro, small, medium, large e custom implementadas (tamanhos propostos, em data-model.md)
-- [ ] T037 [US1] Verificação de assinatura cosign por digest contra a chave pública da organização no agente, recusando tag sem digest, em `apps/agent/src/net/verify-image.ts`
+- [x] T037 [US1] Verificação de assinatura cosign por digest contra a chave pública da organização no agente, recusando tag sem digest, em `apps/agent/src/net/verify-image.ts`
 - [x] T038 [US1] Scheduler (capacidade por CPU/memória, papel `worker`) em `apps/api/src/scheduler/`
 - [x] T039 [US1] Operação de deploy com fases `pending → scaling_new → health_wait → shifting_traffic → done` e `rolling_back`, retomável e idempotente, em `apps/api/src/deploy/operation.ts` — motor de operação resumível e idempotente (apps/api/src/deploy/operation.ts), sem driver de VM ainda
-- [ ] T040 [US1] Geração de unidades Quadlet por réplica (runtime `runsc`, `UserNS=auto`, SELinux, seccomp, `NoNewPrivileges`, caps zeradas, rootfs só leitura, limites da classe) em `apps/agent/src/exec/quadlet.ts` — unidade Quadlet gerada com validação (apps/agent/src/exec/quadlet.ts); falta validar as chaves do Quadlet no spike com Podman real — unidade validada na VM (sobe, UID 10000, CapEff 0, gVisor); campo Exec incluído
+- [x] T040 [US1] Geração de unidades Quadlet por réplica (runtime `runsc`, `UserNS=auto`, SELinux, seccomp, `NoNewPrivileges`, caps zeradas, rootfs só leitura, limites da classe) em `apps/agent/src/exec/quadlet.ts` — unidade Quadlet gerada com validação (apps/agent/src/exec/quadlet.ts); falta validar as chaves do Quadlet no spike com Podman real — unidade validada na VM (sobe, UID 10000, CapEff 0, gVisor); campo Exec incluído
 - [x] T041 [US1] Health check por réplica e report ao painel em `apps/agent/src/reconcile/health.ts` — análise de saúde pura (apps/agent/src/reconcile/health.ts); falta a sonda real na VM
-- [ ] T042 [US1] Config completa do Caddy (upstreams estáticos nos IPs WireGuard, health checks ativos/passivos) aplicada via Admin API por socket em `apps/api/src/network/caddy.ts` e `apps/agent/src/exec/caddy.ts`
+- [~] T042 [US1] Config completa do Caddy (upstreams estáticos nos IPs WireGuard, health checks ativos/passivos) aplicada via Admin API por socket em `apps/api/src/network/caddy.ts` e `apps/agent/src/exec/caddy.ts`
 - [x] T042a [P] [US1] Pacote `packages/edge`: validação de IP e CIDR (`cidr.ts`), precedência entre escopos (`policy.ts`) e montagem das rotas JSON do Caddy (`caddy.ts`); testes em `packages/edge/test/edge.test.ts` (já escritos, 9 testes passando)
 - [x] T042b [US1] Validar o JSON gerado com Caddy v2.11.9: `caddy validate` passa, CIDR inválido é recusado, `POST /load` inválido mantém a configuração anterior, bloqueio por IP derruba a conexão (resultados na ADR-033)
-- [ ] T043 [US1] Subdomínio automático com certificado wildcard emitido no painel por DNS-01 e entregue cifrado às bordas em `apps/api/src/domains/auto.ts`
+- [~] T043 [US1] Subdomínio automático com certificado wildcard emitido no painel por DNS-01 e entregue cifrado às bordas em `apps/api/src/domains/auto.ts`
 - [~] T044 [US1] `deploy.start`, `deploy.rollback`, `release.list`, `operation.watch` (retém 10 releases) em `apps/api/src/deploy/rpc.ts` — retenção, rollback e plano prontos; procedimentos RPC ligados em memória; falta persistência no Postgres — persistência parcial no Postgres; releases e serviços aguardam colunas no schema
 - [~] T045 [P] [US1] Comandos `scalia project|env|service`, `scalia deploy` (acompanha fases), `scalia rollback`, `scalia releases`, `scalia status` em `apps/cli/src/commands/deploy.ts` — comandos de projeto e ambiente ligados; serviço, deploy e rollback aguardam listagem de serviços no painel
 - [~] T046 [US1] Teste no simulador: release com health check falho mantém a anterior; reinício do painel no meio retoma sem duplicar, em `apps/api/test/deploy.test.ts` — regra de deploy testada no motor; teste no simulador de cluster ainda não escrito
@@ -131,9 +131,9 @@
 
 - [~] T047 [P] [US2] Login OIDC por fluxo de dispositivo (Device Authorization Grant) com exigência de 2FA, emitindo sessão de curta duração para a CLI, em `apps/api/src/auth/oidc.ts` — Better Auth com deviceAuthorization, bearer e 2FA configurados (ADR-036); falta a página /device e o comando scalia login ligados
 - [x] T048 [P] [US2] `member.*` (bloqueia remover último owner) e `apiToken.*` (hash, expiração obrigatória) em `apps/api/src/members/` — parte pura feita (regra do último owner, hash e expiração de token em apps/api/src/members/rules.ts); falta ligar ao RPC e ao banco — membros de organização via Better Auth e de projeto em project_member; chaves de API com expiração padrão de 90 dias (apikey), testado com banco
-- [ ] T049 [US2] Geração das regras nftables: conjuntos por (projeto, ambiente), bloqueio de `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, IPs de VMs e painel; antispoofing por interface; política padrão negar, em `apps/api/src/network/policy.ts` — ruleset nftables gerado (apps/api/src/network/policy.ts); falta antispoofing por interface e aplicação atômica no agente — regras nftables carregam com policy drop na VM; falta provar o drop de metadados e a política de saída
-- [ ] T050 [US2] Aplicação atômica das regras nftables e bridges por projeto+ambiente no agente em `apps/agent/src/exec/nftables.ts`
-- [ ] T051 [US2] DNS interno no `agent-net` respondendo `<serviço>.<ambiente>.internal` só para origem do mesmo conjunto em `apps/agent/src/net/dns.ts` — feito: nome `<serviço>.<ambiente>.<projeto>.internal` (inclui o projeto para evitar ambiguidade; a spec deve ser ajustada); NXDOMAIN para outro projeto
+- [~] T049 [US2] Geração das regras nftables: conjuntos por (projeto, ambiente), bloqueio de `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, IPs de VMs e painel; antispoofing por interface; política padrão negar, em `apps/api/src/network/policy.ts` — ruleset nftables gerado (apps/api/src/network/policy.ts); falta antispoofing por interface e aplicação atômica no agente — regras nftables carregam com policy drop na VM; falta provar o drop de metadados e a política de saída
+- [x] T050 [US2] Aplicação atômica das regras nftables e bridges por projeto+ambiente no agente em `apps/agent/src/exec/nftables.ts`
+- [~] T051 [US2] DNS interno no `agent-net` respondendo `<serviço>.<ambiente>.internal` só para origem do mesmo conjunto em `apps/agent/src/net/dns.ts` — feito: nome `<serviço>.<ambiente>.<projeto>.internal` (inclui o projeto para evitar ambiguidade; a spec deve ser ajustada); NXDOMAIN para outro projeto
 - [~] T052 [P] [US2] Comandos `scalia login|logout`, `scalia org`, `scalia member`, `scalia token` em `apps/cli/src/commands/access.ts` — membros, tokens e login parcial; login por dispositivo (T047) pendente
 - [ ] T053 [US2] Teste de integração em VM efêmera: matriz origem × destino (outro projeto, metadados, VMs, mesmo ambiente) em `tests/integration/isolation.test.ts`
 
@@ -147,8 +147,8 @@
 
 - [~] T054 [US3] `secret.list/set/delete/reveal` (reveal exige papel e 2FA recente, auditado) em `apps/api/src/secrets/` — versões, política de revelação e entrega prontas; RPC de secret.reveal ainda NotImplemented
 - [x] T055 [US3] Release fixa versões de segredos; entrega cifrada para a chave da VM em `apps/api/src/secrets/deliver.ts` — versões com AAD, entrega cifrada à VM e pinagem por release (apps/api/src/secrets/)
-- [ ] T056 [US3] Agente decifra, monta em `/run/secrets` via Quadlet e sela cópia local (TPM ou LUKS) em `apps/agent/src/exec/secrets.ts`
-- [ ] T057 [US3] Agente redige valores de segredo nos próprios logs (ADR-034; logs de aplicações não são redigidos) — redação feita (apps/agent/src/exec/redact.ts); falta aplicar no Vector em produção
+- [~] T056 [US3] Agente decifra, monta em `/run/secrets` via Quadlet e sela cópia local (TPM ou LUKS) em `apps/agent/src/exec/secrets.ts`
+- [x] T057 [US3] Agente redige valores de segredo nos próprios logs (ADR-034; logs de aplicações não são redigidos) — redação feita (apps/agent/src/exec/redact.ts); falta aplicar no Vector em produção
 - [~] T058 [P] [US3] Comando `scalia secret` (set lê valor de stdin ou arquivo, nunca de argumento; reveal pede 2FA recente) em `apps/cli/src/commands/secret.ts` — segredos ligados (set e reveal); falta o fluxo de 2FA recente no painel
 - [ ] T059 [US3] Teste: dump do banco não contém valores; release antiga mantém versão antiga em `apps/api/test/secrets.test.ts`
 
@@ -160,10 +160,10 @@
 
 **Independent Test**: painel desligado 24 h com tráfego; VM reiniciada religa apps.
 
-- [ ] T060 [US4] Boot da VM: agente aplica último estado desejado salvo e segredos selados antes de contatar o painel em `apps/agent/src/reconcile/boot.ts`
-- [ ] T061 [US4] Bordas servem com config e certificados locais sem painel em `apps/agent/src/exec/caddy.ts`
+- [x] T060 [US4] Boot da VM: agente aplica último estado desejado salvo e segredos selados antes de contatar o painel em `apps/agent/src/reconcile/boot.ts`
+- [~] T061 [US4] Bordas servem com config e certificados locais sem painel em `apps/agent/src/exec/caddy.ts`
 - [x] T062 [US4] Reconexão: painel compara versões e converge sem ações duplicadas; VM `unreachable` após 60 s em `apps/api/src/vms/presence.ts` — presença e convergência por versão (apps/api/src/vms/presence.ts); falta ligar ao agente e ao painel
-- [ ] T063 [US4] Teste de integração: painel parado + reboot da VM, apps voltam em ≤ 5 min em `tests/integration/static-stability.test.ts`
+- [~] T063 [US4] Teste de integração: painel parado + reboot da VM, apps voltam em ≤ 5 min em `tests/integration/static-stability.test.ts`
 
 ---
 
@@ -173,12 +173,12 @@
 
 **Independent Test**: conectar storage, criar banco, apagar tabela, restaurar para o minuto anterior em instância nova, trocar.
 
-- [ ] T064 [P] [US5] `storage.connect/validate/list/remove` com teste de gravar/ler/listar/apagar, detecção de Object Lock, política mínima gerada e bloqueio de remoção em uso em `apps/api/src/storage/`
-- [ ] T065 [US5] Imagem Postgres própria com pgBackRest, extensões aprovadas e assinatura no CI em `images/postgres/Containerfile`
+- [x] T064 [P] [US5] `storage.connect/validate/list/remove` com teste de gravar/ler/listar/apagar, detecção de Object Lock, política mínima gerada e bloqueio de remoção em uso em `apps/api/src/storage/`
+- [x] T065 [US5] Imagem Postgres própria com pgBackRest, extensões aprovadas e assinatura no CI em `images/postgres/Containerfile`
 - [x] T066 [US5] `database.create/get/delete` (recusa sem storage fora de preview; string de conexão como segredo) em `apps/api/src/databases/`
 - [ ] T067 [US5] Operações `db.create`, `db.backupCheck` no agente (Quadlet runtime `trusted` endurecido, pgBackRest com cifra no cliente e prefixo `org/projeto/ambiente/recurso/`) em `apps/agent/src/exec/postgres.ts` — unidade Quadlet do banco feita (apps/agent/src/exec/postgres.ts); falta o runtime real e o Core de Dados
 - [~] T068 [US5] Restore PITR em instância nova com fases `pending → restoring → validating → awaiting_confirmation → switched | discarded`, retomável, em `apps/api/src/databases/restore.ts`
-- [ ] T069 [US5] Rotina de alerta: último backup além do RPO, WAL atrasado, storage inacessível em `apps/api/src/databases/monitor.ts` — avaliação de alertas feita (apps/api/src/databases/monitor.ts); falta a rotina agendada
+- [x] T069 [US5] Rotina de alerta: último backup além do RPO, WAL atrasado, storage inacessível em `apps/api/src/databases/monitor.ts` — avaliação de alertas feita (apps/api/src/databases/monitor.ts); falta a rotina agendada
 - [~] T070 [P] [US5] Comandos `scalia storage`, `scalia db`, `scalia restore` (com confirmação explícita da troca) em `apps/cli/src/commands/data.ts` — storage (listar, remover) e restauração (confirmar) ligados; criar banco e restaurar aguardam procedimentos
 - [ ] T071 [US5] Teste de integração: restore para o minuto anterior com perda ≤ 5 min em `tests/integration/pitr.test.ts`
 
@@ -192,9 +192,9 @@
 
 - [x] T072 [US6] `vm.createRegistrationToken` e consumo de uso único em `apps/api/src/vms/registration.ts` — token de registro de uso único, guardado só como hash, com comparação em tempo constante (apps/api/src/vms/registration.ts) — ligado ao RPC: vm.createRegistrationToken devolve o token uma vez; o Postgres ainda não aceita o token (falta a coluna de papéis) — persistido no Postgres com coluna de papéis (migração 20261127194422), guardando só o hash; testado com ida e volta
 - [~] T073 [US6] Capacidades e `os_digest` reportados no registro e no boot; estado `drift` em `apps/agent/src/net/report.ts` e `apps/api/src/vms/state.ts`
-- [ ] T074 [US6] Operações cordon, drain (recria réplicas antes de remover; recusa se quebrar disponibilidade), manutenção e descomissionar (revoga certificado, limpa disco) em `apps/api/src/vms/actions.ts` — planejamento do drain feito (apps/api/src/vms/drain.ts); falta executar as operações
+- [~] T074 [US6] Operações cordon, drain (recria réplicas antes de remover; recusa se quebrar disponibilidade), manutenção e descomissionar (revoga certificado, limpa disco) em `apps/api/src/vms/actions.ts` — planejamento do drain feito (apps/api/src/vms/drain.ts); falta executar as operações
 - [~] T075 [P] [US6] Comando `scalia vm` (token, list, get, cordon, drain, maintenance, decommission com confirmação) em `apps/cli/src/commands/vm.ts` — VMs: listar, cordon, drain, decommission ligados; sair da manutenção sem procedimento no contrato (lacuna)
-- [ ] T076 [US6] Teste no simulador: drain sem perder réplicas disponíveis; VM descomissionada é recusada em `apps/api/test/vms.test.ts` — parcial: drain com disponibilidade e recusa testados no simulador (4 testes); faltam no simulador a transição cordon/drain e a remoção de VM para testar a recusa de VM descomissionada
+- [x] T076 [US6] Teste no simulador: drain sem perder réplicas disponíveis; VM descomissionada é recusada em `apps/api/test/vms.test.ts` — parcial: drain com disponibilidade e recusa testados no simulador (4 testes); faltam no simulador a transição cordon/drain e a remoção de VM para testar a recusa de VM descomissionada
 
 ---
 
@@ -218,9 +218,9 @@
 
 **Independent Test**: associar domínio, criar TXT, acessar com TLS válido.
 
-- [ ] T082 [US8] `domain.add/verify/remove` (host único global; token TXT) em `apps/api/src/domains/custom.ts` — validação de host e token TXT feitos (apps/api/src/domains/custom.ts); falta ligar ao RPC e ao banco
-- [ ] T083 [US8] Emissão ACME HTTP-01 no painel publicando o desafio nas bordas pelo estado desejado; entrega cifrada do certificado em `apps/api/src/domains/acme.ts`
-- [ ] T084 [US8] Rotina de renovação aos 30 dias e alerta aos 21 dias em `apps/api/src/domains/renew.ts` — regra de renovação feita (apps/api/src/domains/renew.ts); falta a rotina agendada
+- [~] T082 [US8] `domain.add/verify/remove` (host único global; token TXT) em `apps/api/src/domains/custom.ts` — validação de host e token TXT feitos (apps/api/src/domains/custom.ts); falta ligar ao RPC e ao banco
+- [~] T083 [US8] Emissão ACME HTTP-01 no painel publicando o desafio nas bordas pelo estado desejado; entrega cifrada do certificado em `apps/api/src/domains/acme.ts`
+- [~] T084 [US8] Rotina de renovação aos 30 dias e alerta aos 21 dias em `apps/api/src/domains/renew.ts` — regra de renovação feita (apps/api/src/domains/renew.ts); falta a rotina agendada
 - [~] T085 [P] [US8] Comando `scalia domain` (add mostra o TXT; status do certificado) em `apps/cli/src/commands/domain.ts` — domínio sem listagem no painel; adicionar e status pendentes
 
 ---
@@ -233,7 +233,7 @@
 - [ ] T089 Executar portão da fase: 3 apps internos, 24 h com painel desligado, reboot sem painel, restore PITR; registrar evidências em `specs/001-foundation-mvp/gate-report.md`
 - [x] T090 Atualizar `.agent/memory/` (project.md, index.md, domínios) conforme AGENTS.md — .agent/memory criada com projeto, índice, 12 domínios e changelogs; seção 'first use' já removida do AGENTS.md
 - [x] T091 [P] Conexões de registry externo por organização (tipos, credenciais como segredo nativo, validação de URL contra SSRF) em `apps/api/src/registries/` (ADR-035; Fase 2) — validação de conexão de registry externo contra SSRF (apps/api/src/registries/connection.ts); falta armazenamento e RPC
-- [ ] T092 Importação de imagem externa: resolver digest, scan, SBOM, assinatura pelo CI e publicação no Zot (ADR-035, modo padrão; Fase 1 com CI manual, Fase 3 automático)
+- [~] T092 Importação de imagem externa: resolver digest, scan, SBOM, assinatura pelo CI e publicação no Zot (ADR-035, modo padrão; Fase 1 com CI manual, Fase 3 automático)
 
 ---
 
@@ -264,6 +264,12 @@
 - T066: banco de preview sem storage é gravado e lido (`managed_database.storage_connection_id` anulável, migração `20261127222638_restore_instance_preview_storage`). Teste em `apps/api/test/pg-preview-restore.test.ts`.
 - T068: o job de restore persiste a instância (`restore_job.instance_id`) e as fases concluídas (`restore_job.completed`). Ainda falta o executor durável que retoma o job sozinho após reinício, e a checagem de storage no restore.
 - T073: `place()` não escolhe VMs em estado que isola do agendamento (RF-53, `apps/api/test/scheduler.test.ts`). Ainda falta a comparação do `os_digest` com a API e o agente (`apps/agent/src/net/report.ts`).
+- (2026-11-27, quarta rodada) Agentes em paralelo por área. Concluído no código e testado: T027 (socket de exec e operações tipadas), T037 (cosign por digest, sem tag), T057 (redação em toda linha logada), T060 (boot antes do painel), T064 (storage, Object Lock via SigV4), T069 e T084 (jobs agendados, ligados no processo), T076 (simulador de VM), T065 (imagem Postgres construída, workflow de assinatura). Parcial, com o que falta: T028 sem mTLS (o proxy reverso precisa terminar TLS), sem registro persistido; T032/T050/T056 sem validação em VM; T061 sem unidade systemd; T042 sem limite de taxa (fase 2); T043 com porta de DNS só fake; T083 depende de rota de edge; T073/T074 sem moveReplica/wipeDisk no agente; T082 sem ligação RPC (handlers.ts da sessão web); T021 sem comando scalia init ligado; T022-T026 sem build real de bootc e sem chave de assinatura (images/cosign.pub). Gate `beyond ai check`: asserções alteradas em vm-integration, vm-pitr e vm-quadlet aguardam aprovação do desenvolvedor.
+- (2026-11-27, quinta rodada) Validação em VM (OrbStack, root): scalia-spike passou em vm-integration (nftables atômico, WireGuard com chave selada, bridge), vm-quadlet (unidade sob runsc como UID 10000, sem capacidades) e vm-caddy; scalia-test passou em vm-pitr. Achados corrigidos: `caddy reload` com `--adapter json` (inválido) e modo de arquivo antigo na chave WireGuard. Ressalva: o Caddy testado foi 2.11.4, não o 2.11.9 fixado. Separação de privilégios: agent-net (sem comando privilegiado, certificado de cliente no WebSocket, só https/wss) e agent-exec (root, socket 0660 com grupo scalia-agent); a validação do agent-exec como root numa VM ainda falta. Registro com claim único no Postgres (ligado no processo). Migração: unidade scalia-panel-migrate roda antes do painel. Web (002-web) e CLI `db tunnel` em andamento.
+- (2026-11-28) T063: reinício das units na VM (orb-restart) recupera a réplica em ~4 s, com estado salvo aplicado. Reboot completo NÃO provado: o exec da VM ficou fora do ar depois do reboot interno. Reinício só das units expôs corrida no boot (socket do agent-exec sem retry), em correção. T092: pipeline em tools/import-image (21 testes com fakes) e adaptadores reais validados na VM (crane, trivy com 2 HIGH recusados, syft SPDX). Não rodou ponta a ponta; sem runner scalia-mesh, sem chave de assinatura (images/cosign.pub ausente), sem push ao Zot.
+- (2026-11-28) T063, repetição após a correção do boot: binários compilados (bun build --compile, linux arm64) instalados no scalia-spike. Reinício das units: 7,8 s, 7,0 s e 7,7 s (antes: fora do orçamento de 300 s). Reinício da VM pelo host (orb restart): 18,3 s. Reboot de dentro da VM continua não provado (o exec da VM cai e não volta a responder ao probe).
+- (2026-11-28, rodada final) Revisões independentes por feature, com correções: réplica (unidades com regras por chave, show antes e depois do start, drop-ins, apply recusado em unidade ativa, limpeza de segredos no apagamento); LUKS (sonda por stdout com pares de saída, tombstone gravado antes das chaves, primeira inicialização pelo SCALIA_VAULT, opção none, checagem de montagem depois da escrita); logs (sequência por réplica, lacuna sem contagem falsa, token revogado derruba o tail, segredo curto recusado); importação (login depois do gate, sinal sem trava, texto de tag protegida); tokens (visibilidade pela regra de revogação, gramática do Bearer); renovação e erros (causa e correção em toda falha, defeito do RPC sanitizado na fronteira). Ainda fora desta sessão: VM para as mudanças mais recentes (réplica, LUKS, logs), a sonda do systemd-creds sem TPM, o portão de 24 h (T089), a cerimônia da chave de importação e os passos manuais do GitHub (ambiente, runner efêmero, imutabilidade do Zot), e a ligação das edges (T043), que deixa a renovação recusada até existir.
+- (2026-11-27, terceira rodada) T073: o agente sonda o host ao registrar e no boot (`apps/agent/src/net/host-probe.ts`): CPUs, memória, disco do estado, `/dev/kvm`, `/dev/tpmrm0` e o digest do SO em `bootc status --json`. O registro exige o objeto `hardware`; a lista de capacidades em texto saiu do pedido. O formato `status.booted.image.imageDigest` do bootc ainda não foi conferido em uma VM bootc real. Testes: `apps/agent/test/host-probe.test.ts`, `apps/agent/test/registration.test.ts`. Ainda falta a comparação do digest com a API (drift).
 - (2026-11-27, segunda rodada) T044: os passos concluídos de uma operação de deploy são gravados e lidos do Postgres (`operation.completed_steps`), então uma retomada não repete passos. Teste: `apps/api/test/pg-operation.test.ts`.
 - (2026-11-27, segunda rodada) T068: `resumeOpenRestores` (`apps/api/src/databases/resume.ts`) retoma os jobs abertos a partir da fase guardada. Falha de validação mantém o job em `validating`, onde pode ser descartado (bug corrigido, `.specify/bugs/restore-failed-validation-phase`). Ainda falta disparar a retomada no boot, que depende do driver de restore no agente.
 - (2026-11-27, segunda rodada) audit.export: a verificação de linhas considera só os registros da organização, e o export devolve só os eventos dela (bug corrigido, `.specify/bugs/audit-export-row-count-scope`).

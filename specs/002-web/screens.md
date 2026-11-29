@@ -61,6 +61,17 @@ Total: 31 telas. Fase 1: 18. Fase 2: 9. Fase 3: 3. Fase 4: 1.
 | S30 | Volumes | `{e}/volumes` | Criar volume gerenciado com backup e ver último backup | nenhum (G-27) | `admin+` (a definir) | 3 | RF-46, ADR-030 |
 | S31 | Escala | `{s}/scale` | Réplicas mínimas, `min_available` e autoscaling por CPU, requisições, latência ou fila | `service.update` (só réplicas); autoscaling: nenhum (G-28) | `deployer+` (a definir) | 4 | RF-23, RF-24, RNF-24 |
 
+### 2.1 Telas do protótipo fora de S01 a S31
+
+O protótipo tem telas que a lista acima não cobre (frames no canvas `tAq7hTzYlC`):
+
+- Dashboard (`9xI28jo4cm`), Settings · General (`Hr8iJ__xT7`), Project · Overview (`voQ3RaajeS`), Server · Overview (`RNa8cYeYcG`) e Server · Services (`9MrOHcyenO`): cobertas pela spec (FR-031 a FR-033, FR-061), sem S-number próprio.
+- Monitors (`7gSNKhmA4v`): fora da fase 1 pela spec (FR-034 "em breve"); ver C-07.
+- Assistente de novo projeto (3 passos) e drawers de serviço e de banco: estados nas seções 3.2 (S06, S07, S13, S14).
+- Drawer de deploy (`46jL4UPz6C`) e deploy falho (`qeQzqb1auM`): fluxo de S07.
+- Fluxo 1 a 11 (faixas de rótulo) e Logo · Scalia (F1): referência, sem tela.
+- Faltam no canvas: a página S13 (o id `wONGdO0nMi` citado na spec não existe) e a tela S23 (Conexões). Ver spec.md, Conflicts C-16.
+
 ## 3. Estados por tela
 
 ### 3.1 Valem para todas as telas
@@ -193,7 +204,7 @@ Cada lacuna está numerada para referência. Total: 32.
 
 ### 5.4 Decisões em aberto
 
-- D-1: fonte de design. O repositório não tem `DESIGN.md`, arquivo `.pen` nem frames. Escolher a fonte antes das telas.
+- D-1: fonte de design. Agora o protótipo Doop "Design System" (canvas `tAq7hTzYlC`, https://design.beyondthebytes.com.br/c/tAq7hTzYlC) é a fonte: 46 frames de componente, temas claro e escuro e as telas S01 a S31 mais os fluxos. Status: a confirmar por um humano. A spec já lista D-1 como fechada e diz 26 componentes (spec.md, Conflicts C-01).
 - D-2: entrada da web no MVP. O PRD põe RF-60 e RNF-07 no MVP (fase 1). A spec 001 e `docs/debt.md` adiam a interface e as proteções de navegador para a próxima etapa. Este mapa segue o PRD. Confirmar.
 - D-3: idioma. A spec diz inglês para a interface. Confirmar.
 - D-4: escopo de segredo. O contrato aceita só `org` e `project`. Ou o contrato ganha `environment` e `service`, ou a tela fica no projeto (S11; G-13).

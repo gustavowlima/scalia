@@ -1,73 +1,92 @@
+import type { RestoreOperation } from "@scalia/contracts";
+import { Data, Effect, Schedule } from "effect";
 import type { RestoreDriver } from "@/databases/restore";
 
-// The operations the agent accepts for a point-in-time restore (apps/agent/src/exec/agent-exec.ts). The API sends them over
-// the agent link. The types are repeated here because the agent's schema lives in an app, and apps do not import apps; a
-// shared package for the operation contract is the follow-up (see the restore spec).
-export type RestoreOperation =
-  | {
-      readonly op: "pitr.restore";
-      readonly instance: string;
-      readonly stanza: string;
-      readonly pointInTime: string;
-    }
-  | { readonly op: "pitr.start"; readonly instance: string; readonly port: number }
-  | { readonly op: "pitr.check"; readonly instance: string; readonly port: number }
-  | { readonly op: "pitr.discard"; readonly instance: string };
-
+// The link to the agent of the VM that runs the restore. It is an Effect port: the agent link itself is task T028.
 export type AgentReply = { readonly ok: true } | { readonly ok: false; readonly cause: string };
+export type AgentTransport = (operation: RestoreOperation) => Effect.Effect<AgentReply>;
 
-// The link to the agent of the VM that runs the restore. It is a port: the agent link itself is task T028.
-export type AgentTransport = (operation: RestoreOperation) => Promise<AgentReply>;
+// A step the agent refused. The restore job records it as the step's failure.
+export class AgentRefused extends Data.TaggedError("AgentRefused")<{
+  readonly step: string;
+  readonly cause: string;
+}> {}
+
+// The check is retried while the restored server rejects connections (it has not finished replaying its WAL and
+// promoting). A minute at one second a try, unless the caller says otherwise.
+export const DEFAULT_CHECK_SCHEDULE = Schedule.spaced("1 second").pipe(
+  Schedule.upTo({ times: 59 }),
+);
 
 export type AgentRestoreOptions = {
   readonly stanza: string;
   readonly send: AgentTransport;
   // The port the restored server listens on. The caller picks a free one per instance on the VM.
   readonly portFor: (instanceId: string) => number;
-  // The check is retried: a restored server rejects connections until it has replayed its WAL and been promoted.
-  readonly checkAttempts?: number;
-  readonly pause?: (milliseconds: number) => Promise<void>;
+  readonly checkSchedule?: Schedule.Schedule<unknown, AgentRefused>;
 };
 
 // The restore's wire time is ISO 8601 in UTC, to the second: pgBackRest reads a target without a zone as local time.
 const toPointInTime = (value: Date): string => value.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-const expectOk = (reply: AgentReply, step: string): void => {
-  if (!reply.ok) throw new Error(`${step} refused by the agent: ${reply.cause}`);
-};
+// Sends one operation and turns a refusal into the typed failure of the named step.
+const step = (
+  send: AgentTransport,
+  name: string,
+  operation: RestoreOperation,
+): Effect.Effect<void, AgentRefused> =>
+  send(operation).pipe(
+    Effect.flatMap((reply) =>
+      reply.ok ? Effect.void : Effect.fail(new AgentRefused({ step: name, cause: reply.cause })),
+    ),
+  );
+
+// The RestoreDriver is a Promise port: the restore job awaits it. Each method runs its Effect at that boundary, and a
+// refusal reaches the job as an Error that names the step and carries the agent's cause.
+const toPromise = <A>(program: Effect.Effect<A, AgentRefused>): Promise<A> =>
+  Effect.runPromise(
+    program.pipe(
+      Effect.mapError((error) => new Error(`${error.step} refused by the agent: ${error.cause}`)),
+    ),
+  );
 
 // Maps the restore phases to agent operations. switchTo sends nothing: the restored copy is already promoted and
 // running, and pointing the environment at it is the panel's routing change, not a VM operation.
-export const agentRestoreDriver = (options: AgentRestoreOptions): RestoreDriver => ({
-  restore: async (instanceId, pointInTime) => {
-    const port = options.portFor(instanceId);
-    expectOk(
-      await options.send({
-        op: "pitr.restore",
-        instance: instanceId,
-        stanza: options.stanza,
-        pointInTime: toPointInTime(pointInTime),
-      }),
-      "pitr.restore",
-    );
-    expectOk(await options.send({ op: "pitr.start", instance: instanceId, port }), "pitr.start");
-  },
-  validate: async (instanceId) => {
-    const attempts = options.checkAttempts ?? 60;
-    const pause = options.pause ?? ((milliseconds: number) => Bun.sleep(milliseconds));
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      const reply = await options.send({
-        op: "pitr.check",
-        instance: instanceId,
-        port: options.portFor(instanceId),
-      });
-      if (reply.ok) return true;
-      if (attempt < attempts) await pause(1000);
-    }
-    return false;
-  },
-  switchTo: async () => {},
-  discard: async (instanceId) => {
-    expectOk(await options.send({ op: "pitr.discard", instance: instanceId }), "pitr.discard");
-  },
-});
+export const agentRestoreDriver = (options: AgentRestoreOptions): RestoreDriver => {
+  const { send } = options;
+  const checkSchedule = options.checkSchedule ?? DEFAULT_CHECK_SCHEDULE;
+  return {
+    restore: (instanceId, pointInTime) =>
+      toPromise(
+        step(send, "pitr.restore", {
+          op: "pitr.restore",
+          instance: instanceId,
+          stanza: options.stanza,
+          pointInTime: toPointInTime(pointInTime),
+        }).pipe(
+          Effect.andThen(
+            step(send, "pitr.start", {
+              op: "pitr.start",
+              instance: instanceId,
+              port: options.portFor(instanceId),
+            }),
+          ),
+        ),
+      ),
+    validate: (instanceId) =>
+      toPromise(
+        step(send, "pitr.check", {
+          op: "pitr.check",
+          instance: instanceId,
+          port: options.portFor(instanceId),
+        }).pipe(
+          Effect.retry(checkSchedule),
+          Effect.as(true),
+          Effect.catch(() => Effect.succeed(false)),
+        ),
+      ),
+    switchTo: async () => {},
+    discard: (instanceId) =>
+      toPromise(step(send, "pitr.discard", { op: "pitr.discard", instance: instanceId })),
+  };
+};

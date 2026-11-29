@@ -1,2 +1,6 @@
 [install]
 exact = true
+
+[test]
+# apps/web tests need a DOM (happy-dom), which must not leak into the API suites; they run from apps/web.
+pathIgnorePatterns = ["apps/web/**"]

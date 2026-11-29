@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5c1d7e2a-3b4f-4a6e-9d8c-7f0e1a2b3c4d",
+  "prevIds": [
+    "0981efd5-132a-4378-8191-2d2e6f9cd48c"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "replica",
+        "id"
+      ],
+      "writes": [
+        "s|col|public.replica.id",
+        "n|col|public.replica.id",
+        "e|col|public.replica.id"
+      ],
+      "reads": [
+        "n|tbl|public.replica",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"replica\",\"id\"]",
+      "set": {
+        "type": "text"
+      }
+    }
+  ]
+}

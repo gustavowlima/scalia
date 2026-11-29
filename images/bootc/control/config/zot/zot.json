@@ -1,0 +1,47 @@
+{
+  "storage": {
+    "rootDirectory": "/var/cache/zot",
+    "dedupe": true,
+    "redirectBlobURL": false,
+    "storageDriver": {
+      "name": "s3",
+      "rootdirectory": "/zot",
+      "region": "__S3_REGION__",
+      "bucket": "__S3_BUCKET__",
+      "regionendpoint": "__S3_ENDPOINT__",
+      "forcepathstyle": true,
+      "secure": true,
+      "skipverify": false
+    }
+  },
+  "http": {
+    "address": "127.0.0.1",
+    "port": "5000",
+    "auth": {
+      "htpasswd": {
+        "path": "/etc/zot/htpasswd"
+      }
+    },
+    "accessControl": {
+      "repositories": {
+        "**": {
+          "policies": [
+            {
+              "users": ["ci-push"],
+              "actions": ["read", "create", "update"]
+            },
+            {
+              "users": ["agent-pull"],
+              "actions": ["read"]
+            }
+          ],
+          "defaultPolicy": [],
+          "anonymousPolicy": []
+        }
+      }
+    }
+  },
+  "log": {
+    "level": "info"
+  }
+}

@@ -1,0 +1,19 @@
+# Loads the per-VM nftables ruleset that agent-exec writes to /run/scalia/nftables.nft (ADR-023).
+# Isolation depends on this ruleset being in place before any replica starts. Replica units must order After= this unit.
+# /run is tmpfs: after a reboot the ruleset is written again by agent-net from its local state, so this unit only applies it.
+[Unit]
+Description=Scalia network isolation (nftables ruleset from the agent)
+Documentation=ADR-023
+Before=network-pre.target
+Wants=network-pre.target
+ConditionPathExists=/run/scalia/nftables.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -c -f /run/scalia/nftables.nft
+ExecStart=/usr/sbin/nft -f /run/scalia/nftables.nft
+ExecStop=/usr/sbin/nft delete table inet scalia
+
+[Install]
+WantedBy=multi-user.target

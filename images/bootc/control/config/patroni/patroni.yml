@@ -1,0 +1,80 @@
+# Patroni for the panel database (ADR-029). Two control VMs; the etcd cluster is the DCS.
+# TEMPLATE. Provisioning renders the __UPPER_CASE__ placeholders on the host (no secret in this file):
+#   __PATRONI_NAME__   member name, control-1 or control-2
+#   __WG_IP__          this VM's WireGuard address
+#   __ETCD_HOSTS__     YAML flow list of the 3 etcd members, e.g. ["10.200.0.11:2379", "10.200.0.12:2379", "10.200.0.13:2379"]
+# Passwords are never in this file. Patroni reads them from the environment (PATRONI_SUPERUSER_PASSWORD,
+# PATRONI_REPLICATION_PASSWORD, PATRONI_REWIND_PASSWORD, PATRONI_RESTAPI_PASSWORD, PATRONI_ETCD3_PASSWORD), loaded from
+# /etc/scalia/patroni.env (mode 0600) by the systemd unit.
+scope: scalia-panel
+namespace: /service/
+name: __PATRONI_NAME__
+
+restapi:
+  listen: __WG_IP__:8008
+  connect_address: __WG_IP__:8008
+  # Basic auth for unsafe REST calls (switchover, restart). The password is PATRONI_RESTAPI_PASSWORD.
+  authentication:
+    username: patroni-rest
+  # Patroni's own TLS: the REST API is reached only over the mesh by the other member and by patronictl.
+  certfile: /etc/patroni/tls/rest.crt
+  keyfile: /etc/patroni/tls/rest.key
+  cafile: /etc/patroni/tls/ca.crt
+  verify_client: required
+
+etcd3:
+  hosts: __ETCD_HOSTS__
+  protocol: https
+  cacert: /etc/patroni/tls/etcd-ca.crt
+  cert: /etc/patroni/tls/etcd-client.crt
+  key: /etc/patroni/tls/etcd-client.key
+  # Username and password (PATRONI_ETCD3_USERNAME / PATRONI_ETCD3_PASSWORD) are the etcd RBAC user for the /service/ prefix.
+
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    # ADR-029: if etcd is down, keep the current primary running and only suspend failover.
+    failsafe_mode: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        password_encryption: scram-sha-256
+        ssl: "on"
+        ssl_cert_file: /etc/postgresql/tls/server.crt
+        ssl_key_file: /etc/postgresql/tls/server.key
+        ssl_ca_file: /etc/postgresql/tls/ca.crt
+        wal_level: replica
+        max_wal_senders: 10
+        max_replication_slots: 10
+        hot_standby: "on"
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - hostssl replication replicator 10.200.0.0/16 scram-sha-256
+    - hostssl all rewinder 10.200.0.0/16 scram-sha-256
+    - hostssl all all 10.200.0.0/16 scram-sha-256
+    - local all all peer
+
+postgresql:
+  listen: __WG_IP__:5432
+  connect_address: __WG_IP__:5432
+  # The PGDG RPM installs PostgreSQL 18 here. The data directory is on the state partition, not in the image.
+  bin_dir: /usr/pgsql-18/bin
+  data_dir: /var/lib/scalia-panel/pg/data
+  pgpass: /run/patroni/pgpass
+  authentication:
+    superuser:
+      username: postgres
+    replication:
+      username: replicator
+    rewind:
+      username: rewinder
+  parameters:
+    unix_socket_directories: /run/postgresql
+  create_replica_methods:
+    - basebackup

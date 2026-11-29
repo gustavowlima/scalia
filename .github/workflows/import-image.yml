@@ -1,0 +1,260 @@
+name: Import image
+
+# Imports an external image into the organization's Zot registry (ADR-035, T092). Two jobs, in order:
+#   scan: resolves the tag to a digest, refuses an image index, scans the digest with Trivy. No secret, no environment.
+#   sign: in the image-signing environment (required reviewer, branch main only): scans the pinned digest again, writes an
+#         SBOM with Syft, copies it to Zot, signs the digest with cosign and verifies the signature.
+# The signature is made only after the scan passes, in the job that holds the key. The signing order is in
+# tools/import-image/src/run.ts (key check, then importImage); the gate that refuses before any copy or signature is in
+# tools/import-image/src/pipeline.ts.
+# Phase 1: started by hand. The decision and the open items: docs/operations/ci.md. The agent runs only images from Zot;
+# it never pulls an external one.
+#
+# Both jobs run only on main (the `if` below). They ask for a runner with the labels `scalia-mesh` and `ephemeral`. The
+# `ephemeral` label is only a request: GitHub does not check it, and a persistent runner that carries the label takes
+# both jobs, so RUNNER_TEMP survives between them. The label means a fresh runner only when the owner registers the
+# runner with --ephemeral (docs/operations/ci.md, manual step 6). GitHub's runner context has no field that shows it, so
+# this file cannot check it: the registration is the control. The `if` is a gate in this file, and a branch can edit this
+# file. The enforcement for the key is the environment's deployment-branch rule (main only), which GitHub applies whatever
+# the file says.
+#
+# Every action is pinned by its full commit SHA, and every downloaded tool by its release and its SHA-256 (set below).
+
+on:
+  workflow_dispatch:
+    inputs:
+      reference:
+        description: "Source image with a tag, for example docker.io/library/alpine:3.20"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One group for every ref: two imports of the same tag would race on the target check and the copy.
+  group: import-image
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    # Main only: a branch's code never runs here. No secret and no environment: this job cannot reach the registry login
+    # or the key.
+    # Zot is inside the WireGuard mesh and GitHub-hosted runners are outside it, so the job needs a self-hosted runner
+    # in the mesh with the labels scalia-mesh and ephemeral. Without one the job waits in the queue; nothing is pushed
+    # from outside. The runner is fresh for this job only when it is registered with --ephemeral: the label alone does
+    # not make it so (see the header). Then no tool or file from another run is left on it.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, scalia-mesh, ephemeral]
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.scan.outputs.digest }}
+    env:
+      # Passed as env, never interpolated into a run: script lines must not contain the input text.
+      REFERENCE: ${{ inputs.reference }}
+      ZOT_TARGET: ${{ vars.ZOT_TARGET }}
+      RESULT_FILE: ${{ runner.temp }}/scan-result.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Install crane, Trivy and Syft
+        run: |
+          set -euo pipefail
+          # Each tool is the release asset for this runner's architecture, checked against the SHA-256 pinned here
+          # (from the release's checksum file). Trivy is also checked against its Sigstore bundle (advisory
+          # GHSA-69fq-xp46-6x23: the March 2026 compromise hit v0.69.4 and the trivy-action tags, not v0.76.2).
+          case "$(uname -m)" in
+            x86_64)
+              crane_asset=go-containerregistry_Linux_x86_64.tar.gz
+              crane_sha=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+              trivy_asset=trivy_0.76.2_Linux-64bit.tar.gz
+              trivy_sha=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+              syft_asset=syft_1.57.2_linux_amd64.tar.gz
+              syft_sha=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+              ;;
+            aarch64|arm64)
+              crane_asset=go-containerregistry_Linux_arm64.tar.gz
+              crane_sha=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+              trivy_asset=trivy_0.76.2_Linux-ARM64.tar.gz
+              trivy_sha=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
+              syft_asset=syft_1.57.2_linux_arm64.tar.gz
+              syft_sha=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+              ;;
+            *)
+              echo "unsupported runner architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          dl="$RUNNER_TEMP/download"
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$dl" "$bin"
+          fetch() {
+            curl --fail --silent --show-error --location --output "$dl/$2" "$1"
+            echo "$3  $dl/$2" | sha256sum --check --status
+          }
+          fetch "https://github.com/google/go-containerregistry/releases/download/v0.22.1/$crane_asset" "$crane_asset" "$crane_sha"
+          fetch "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/$trivy_asset" "$trivy_asset" "$trivy_sha"
+          fetch "https://github.com/anchore/syft/releases/download/v1.57.2/$syft_asset" "$syft_asset" "$syft_sha"
+          curl --fail --silent --show-error --location --output "$dl/$trivy_asset.sigstore.json" \
+            "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/$trivy_asset.sigstore.json"
+          cosign verify-blob \
+            --bundle "$dl/$trivy_asset.sigstore.json" \
+            --certificate-identity-regexp 'https://github\.com/aquasecurity/' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$dl/$trivy_asset" > /dev/null
+          tar -xzf "$dl/$crane_asset" -C "$bin" crane
+          tar -xzf "$dl/$trivy_asset" -C "$bin" trivy
+          tar -xzf "$dl/$syft_asset" -C "$bin" syft
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Scan the reference
+        id: scan
+        run: |
+          set -euo pipefail
+          : "${ZOT_TARGET:?set the repository variable ZOT_TARGET to <zot-host>/<organization>}"
+          # The result goes to a file by redirection, then is printed: no pipe, so no second process starts.
+          status=0
+          bun run tools/import-image/src/main.ts "$REFERENCE" --target "$ZOT_TARGET" --scan-only > "$RESULT_FILE" || status=$?
+          cat "$RESULT_FILE"
+          [ "$status" -eq 0 ] || exit "$status"
+          echo "digest=$(jq -r '.digest' "$RESULT_FILE")" >> "$GITHUB_OUTPUT"
+          echo "Scanned ${REFERENCE}: $(jq -r '.digest' "$RESULT_FILE"), packages $(jq -r '.packages' "$RESULT_FILE"), findings $(jq -r '.findings' "$RESULT_FILE")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the run directory
+        # Same as the sign job. The scan writes no login, but the tool's run directory is created first, so the same
+        # cleanup covers a SIGKILL. The path is fixed in tools/import-image/src/run-dir.ts (RUN_DIR_NAME).
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP}/import-image-run"
+
+  sign:
+    needs: scan
+    # Main only, as the scan job. Skipped when the scan is skipped (needs without always()).
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, scalia-mesh, ephemeral]
+    timeout-minutes: 60
+    # The registry login and the signing key are environment secrets of image-signing. The environment requires a
+    # reviewer and runs only from main (set in the repository settings: docs/operations/ci.md). The scan job cannot read them.
+    environment: image-signing
+    env:
+      REFERENCE: ${{ inputs.reference }}
+      # The digest the scan job passed: the copy and the signature name this digest, never the tag.
+      DIGEST: ${{ needs.scan.outputs.digest }}
+      ZOT_TARGET: ${{ vars.ZOT_TARGET }}
+      SBOM_DIR: ${{ runner.temp }}/sbom
+      RESULT_FILE: ${{ runner.temp }}/import-result.json
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Install crane, Trivy and Syft
+        run: |
+          set -euo pipefail
+          # Same pins and checks as the scan job (see that job for the advisory and the Sigstore bundle).
+          case "$(uname -m)" in
+            x86_64)
+              crane_asset=go-containerregistry_Linux_x86_64.tar.gz
+              crane_sha=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+              trivy_asset=trivy_0.76.2_Linux-64bit.tar.gz
+              trivy_sha=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+              syft_asset=syft_1.57.2_linux_amd64.tar.gz
+              syft_sha=ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+              ;;
+            aarch64|arm64)
+              crane_asset=go-containerregistry_Linux_arm64.tar.gz
+              crane_sha=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
+              trivy_asset=trivy_0.76.2_Linux-ARM64.tar.gz
+              trivy_sha=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
+              syft_asset=syft_1.57.2_linux_arm64.tar.gz
+              syft_sha=8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+              ;;
+            *)
+              echo "unsupported runner architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          dl="$RUNNER_TEMP/download"
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$dl" "$bin"
+          fetch() {
+            curl --fail --silent --show-error --location --output "$dl/$2" "$1"
+            echo "$3  $dl/$2" | sha256sum --check --status
+          }
+          fetch "https://github.com/google/go-containerregistry/releases/download/v0.22.1/$crane_asset" "$crane_asset" "$crane_sha"
+          fetch "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/$trivy_asset" "$trivy_asset" "$trivy_sha"
+          fetch "https://github.com/anchore/syft/releases/download/v1.57.2/$syft_asset" "$syft_asset" "$syft_sha"
+          curl --fail --silent --show-error --location --output "$dl/$trivy_asset.sigstore.json" \
+            "https://github.com/aquasecurity/trivy/releases/download/v0.76.2/$trivy_asset.sigstore.json"
+          cosign verify-blob \
+            --bundle "$dl/$trivy_asset.sigstore.json" \
+            --certificate-identity-regexp 'https://github\.com/aquasecurity/' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$dl/$trivy_asset" > /dev/null
+          tar -xzf "$dl/$crane_asset" -C "$bin" crane
+          tar -xzf "$dl/$trivy_asset" -C "$bin" trivy
+          tar -xzf "$dl/$syft_asset" -C "$bin" syft
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Copy, sign and verify
+        env:
+          # Environment secrets of image-signing. The step's environment reaches the shell and every program the step
+          # starts (bun, cat), so they all hold these values. Only cosign receives the key: the tool passes it to cosign
+          # alone (tools/import-image/src/adapters.ts, signEnv), never in argv and never printed. The output goes to a
+          # file by redirection, not through a pipe.
+          ZOT_USERNAME: ${{ secrets.ZOT_USERNAME }}
+          ZOT_PASSWORD: ${{ secrets.ZOT_PASSWORD }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ZOT_TARGET:?set the repository variable ZOT_TARGET to <zot-host>/<organization>}"
+          : "${DIGEST:?the scan job did not pass a digest}"
+          # The tag is kept for the target name; the digest pins the source. The tool refuses if the tag moved since the scan.
+          pinned="${REFERENCE%%@*}@${DIGEST}"
+          mkdir -p "$SBOM_DIR"
+          status=0
+          bun run tools/import-image/src/main.ts "$pinned" --target "$ZOT_TARGET" --sbom-dir "$SBOM_DIR" > "$RESULT_FILE" || status=$?
+          cat "$RESULT_FILE"
+          [ "$status" -eq 0 ] || exit "$status"
+
+      - name: Remove the run directory
+        # The tool removes its run directory on exit and on SIGINT or SIGTERM. This step covers a SIGKILL, which the tool
+        # cannot catch. The path is fixed in tools/import-image/src/run-dir.ts (RUN_DIR_NAME).
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP}/import-image-run"
+
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.run_id }}
+          path: ${{ env.SBOM_DIR }}
+          retention-days: 30
+
+      - name: Record the digest
+        run: |
+          set -euo pipefail
+          echo "Imported ${REFERENCE} as $(jq -r '.targetDigestRef' "$RESULT_FILE")" >> "$GITHUB_STEP_SUMMARY"

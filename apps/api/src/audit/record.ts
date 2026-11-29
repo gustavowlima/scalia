@@ -62,8 +62,13 @@ const emit = (
   );
 };
 
-export const recordSuccess = (action: PanelAuditAction, subject: AuditSubject): void =>
-  emit(action, subject, "success");
+// detail is optional and written as the event's reason on a success (spec 003: the field and the values of a change). It
+// goes through the same secret-shape check as any reason, so it must never carry a credential.
+export const recordSuccess = (
+  action: PanelAuditAction,
+  subject: AuditSubject,
+  detail?: string,
+): void => emit(action, subject, "success", detail);
 
 // A denial always carries a reason, so the trail says why access was refused.
 export const recordDenial = (

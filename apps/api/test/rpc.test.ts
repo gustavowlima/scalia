@@ -126,6 +126,8 @@ test("a viewer calling deploy.start gets Forbidden and the denial is recorded", 
     const exit = await callAs(url, "tok-viewer", "deploy.start", {
       serviceId: "svc_web",
       imageDigest: `sha256:${"a".repeat(64)}`,
+      // spec 003 (FR-001): the repository is required by the contract; the authorization check is what this test covers.
+      repository: "registry.example/web",
     });
     expect(failureTag(exit)).toBe("Forbidden");
     captured.assertAudit({ action: "deploy.start", outcome: "denied" });
@@ -184,7 +186,7 @@ test("a procedure with no backing module dies with NotImplemented that names the
   try {
     const exit = await callAs(url, "tok-owner", "org.get", { orgId: "org_acme" });
     expect(Exit.isFailure(exit)).toBe(true);
-    // The wire carries the defect name only; cause and fix stay in the server log.
+    // The wire carries the defect's class name and the fixed cause (rpc/defects.ts); the NotImplemented text stays in the server log.
     expect(JSON.stringify(exit)).toContain('"name":"NotImplemented"');
   } finally {
     await dispose();
@@ -211,6 +213,126 @@ test("an admin creates an API token that expires in the requested number of days
     captured.assertAudit({ action: "apiToken.create", outcome: "success" });
   } finally {
     captured.restore();
+    await dispose();
+  }
+});
+
+// spec 003 over the RPC: platform values are set by the owner, refused for a viewer, and each change is audited (FR-002,
+// FR-004, FR-005, FR-009, FR-010). The service is a full one (name, port, health check), so service.update can read it back.
+const fullService = async (store: Store) => {
+  await store.services.put({
+    id: "svc_full",
+    envId: "env_prod",
+    name: "api",
+    port: 8080,
+    replicas: 1,
+    exposed: false,
+    healthCheck: { path: "/health", intervalSeconds: 10, timeoutSeconds: 2, threshold: 3 },
+    scope: { scopeType: "project", scopeId: "prj_web" },
+  });
+};
+
+test("the owner sets the platform values, and each change is one audited event with its previous value", async () => {
+  const store = await seededStore();
+  await fullService(store);
+  const { url, dispose } = await serve(store);
+  const captured = mockAudit();
+  try {
+    const exit = await callAs(url, "tok-owner", "service.update", {
+      serviceId: "svc_full",
+      command: ["node", "server.js"],
+      runUser: 10001,
+      pidsLimit: 256,
+      idempotencyKey: "k-platform-1",
+    });
+    expect(Exit.isSuccess(exit)).toBe(true);
+    const back = await store.services.get("svc_full");
+    expect(back?.runUser).toBe(10001);
+    expect(back?.pidsLimit).toBe(256);
+    expect(back?.command).toEqual(["node", "server.js"]);
+    const changes = captured.events.filter((event) => event.action === "platform.value.set");
+    // command (value not recorded), runUser, pidsLimit: one event each.
+    expect(changes.length).toBe(3);
+    const reasons = changes.map((event) => String(event.reason ?? ""));
+    expect(reasons.some((text) => text.includes("field=runUser from=none to=10001"))).toBe(true);
+    expect(reasons.some((text) => text.includes("field=command changed"))).toBe(true);
+    // The command's argv is never written to the trail.
+    expect(reasons.some((text) => text.includes("node"))).toBe(false);
+  } finally {
+    captured.restore();
+    await dispose();
+  }
+});
+
+test("a viewer cannot set the platform values: Forbidden, and the denial is recorded", async () => {
+  const store = await seededStore();
+  await fullService(store);
+  const { url, dispose } = await serve(store);
+  const captured = mockAudit();
+  try {
+    const exit = await callAs(url, "tok-viewer", "service.update", {
+      serviceId: "svc_full",
+      runUser: 10001,
+      idempotencyKey: "k-platform-2",
+    });
+    expect(failureTag(exit)).toBe("Forbidden");
+    expect((await store.services.get("svc_full"))?.runUser).toBeUndefined();
+    captured.assertAudit({ action: "service.update", outcome: "denied" });
+  } finally {
+    captured.restore();
+    await dispose();
+  }
+});
+
+test("service.update with a field this feature does not implement keeps NotImplemented", async () => {
+  const store = await seededStore();
+  await fullService(store);
+  const { url, dispose } = await serve(store);
+  try {
+    const exit = await callAs(url, "tok-owner", "service.update", {
+      serviceId: "svc_full",
+      port: 9090,
+      runUser: 10001,
+      idempotencyKey: "k-platform-3",
+    });
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect((await store.services.get("svc_full"))?.runUser).toBeUndefined();
+  } finally {
+    await dispose();
+  }
+});
+
+test("a command longer than 4096 characters in total is refused by name, and nothing is written", async () => {
+  const store = await seededStore();
+  await fullService(store);
+  const { url, dispose } = await serve(store);
+  try {
+    const long = "x".repeat(1000);
+    const exit = await callAs(url, "tok-owner", "service.update", {
+      serviceId: "svc_full",
+      command: [long, long, long, long, long],
+      idempotencyKey: "k-platform-4",
+    });
+    expect(failureTag(exit)).toBe("ValidationError");
+    expect((await store.services.get("svc_full"))?.command).toBeUndefined();
+  } finally {
+    await dispose();
+  }
+});
+
+test("deploy.start records the repository on the new release (FR-001)", async () => {
+  const store = await seededStore();
+  const { url, dispose } = await serve(store);
+  try {
+    await callAs(url, "tok-owner", "deploy.start", {
+      serviceId: "svc_web",
+      imageDigest: `sha256:${"d".repeat(64)}`,
+      repository: "registry.example/web",
+      idempotencyKey: "k-deploy-repo",
+    });
+    const releases = await store.releases.list("svc_web");
+    expect(releases.at(-1)?.imageRepository).toBe("registry.example/web");
+  } finally {
     await dispose();
   }
 });

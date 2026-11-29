@@ -1,0 +1,75 @@
+// The database side of the firewall apply (deploy/vm-firewall.ts): the replicas of every VM with the service port and the
+// environment they belong to, and the VMs with their roles and WireGuard address. The ruleset is computed from these rows
+// (network/vm-firewall.ts). A database failure is a defect (orDie), like replica-rows.ts.
+import { and, eq, isNotNull } from "drizzle-orm";
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { makePanelDrizzle } from "@/db/client";
+import { release, replica, service, vm } from "@/db/schema";
+import type { FirewallReplica, FirewallVm } from "@/network/vm-firewall";
+
+export class FirewallRows extends Context.Service<
+  FirewallRows,
+  {
+    // Every replica with an address and an environment, as the ruleset reads it. A stopped replica has live false.
+    readonly replicas: Effect.Effect<ReadonlyArray<FirewallReplica>>;
+    readonly vms: Effect.Effect<ReadonlyArray<FirewallVm>>;
+  }
+>()("api/deploy/FirewallRows") {}
+
+const LIVE = ["placed", "running"];
+const decodeRoles = Schema.decodeUnknownOption(Schema.Array(Schema.String));
+
+export const firewallRowsPostgres = Layer.effect(
+  FirewallRows,
+  Effect.gen(function* () {
+    const db = yield* makePanelDrizzle;
+    return FirewallRows.of({
+      replicas: db
+        .select({
+          vmId: replica.vmId,
+          ip: replica.ip,
+          status: replica.status,
+          envId: service.envId,
+          port: service.port,
+        })
+        .from(replica)
+        .innerJoin(release, eq(replica.releaseId, release.id))
+        .innerJoin(service, eq(release.serviceId, service.id))
+        .where(and(isNotNull(replica.ip), isNotNull(service.envId)))
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) =>
+            rows.flatMap(
+              (row): Array<FirewallReplica> =>
+                row.ip === null || row.envId === null
+                  ? []
+                  : [
+                      {
+                        vmId: row.vmId,
+                        envId: row.envId,
+                        ip: row.ip,
+                        port: row.port,
+                        live: row.status !== null && LIVE.includes(row.status),
+                      },
+                    ],
+            ),
+          ),
+        ),
+      vms: db
+        .select({ id: vm.id, roles: vm.roles, wgIp: vm.wgIp })
+        .from(vm)
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) =>
+            rows.map(
+              (row): FirewallVm => ({
+                id: row.id,
+                roles: Option.getOrElse(decodeRoles(row.roles), (): ReadonlyArray<string> => []),
+                wgIp: row.wgIp,
+              }),
+            ),
+          ),
+        ),
+    });
+  }),
+);

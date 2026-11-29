@@ -1,4 +1,4 @@
-import type { AuditEvent, Member, Vm } from "@scalia/contracts";
+import type { AuditEvent, BackupSchedule, Capabilities, Member, Vm } from "@scalia/contracts";
 import type { VmState } from "@scalia/domain";
 import { Context } from "effect";
 import type { DrainContext } from "evlog";
@@ -15,11 +15,24 @@ import type { RegistrationTokenRecord } from "@/vms/registration";
 
 // ponytail: in-memory only. The Postgres store replaces createInMemoryStore behind this same interface; handlers do not change.
 
-export type Scope = { readonly scopeType: "org" | "project"; readonly scopeId: string };
+// "service" scopes secrets (spec 002-web D-4): scopeId is the service id. Members and API tokens stay org or project.
+export type Scope = {
+  readonly scopeType: "org" | "project" | "service";
+  readonly scopeId: string;
+};
 
 export type MemberRecord = typeof Member.Type;
 export type VmStateName = keyof typeof VmState;
-export type VmRecord = Omit<typeof Vm.Type, "state"> & { readonly state: VmStateName };
+// The hardware the VM reported in its last boot report (kvm, vtpm, cpus, memoryMb, diskMb). Absent until a report arrives.
+// The scheduler reads these, so a VM without them has no capacity.
+export type VmRecord = Omit<typeof Vm.Type, "state"> & {
+  readonly state: VmStateName;
+  readonly capabilities?: typeof Capabilities.Type;
+  // The VM's /22 block index as text (vm.replica_block): assigned at registration, distinct per VM.
+  readonly replicaBlock?: string;
+  // The VM's WireGuard address (vm.wg_ip, ipam.nextVmWgIp): assigned at registration; an edge VM is reached at it (FR-008).
+  readonly wgIp?: string;
+};
 
 export type ApiTokenRecord = {
   readonly id: string;
@@ -28,6 +41,10 @@ export type ApiTokenRecord = {
   readonly role: Role;
   readonly tokenHash: string;
   readonly expiresAt: string;
+  // Set by apiToken.revoke; a revoked token is refused on its next request (FR-004). Absent while the token is active.
+  readonly revokedAt?: string;
+  // The person who created the token (spec 002-web FR-043). Absent when the store does not know.
+  readonly ownerUserId?: string;
 };
 
 export type ProjectRecord = {
@@ -41,6 +58,8 @@ export type EnvironmentRecord = {
   readonly id: string;
   readonly projectId: string;
   readonly name: string;
+  // The environment's pair index on each VM's /22 block (environment.subnet_alloc): assigned at creation, distinct per environment.
+  readonly subnetAlloc?: number;
   readonly kind: "standard" | "preview";
 };
 
@@ -59,6 +78,11 @@ export type ServiceRecord = {
   // Set only for the custom class: CPU in millicores and memory in MiB.
   readonly cpuMillicores?: number;
   readonly memoryMb?: number;
+  // Spec 003 (FR-002, FR-004, FR-005): platform values of a replica, absent until recorded. Written as one piece by
+  // the platform procedures; the network is not stored (it is the environment's pair).
+  readonly command?: readonly string[];
+  readonly runUser?: number;
+  readonly pidsLimit?: number;
 };
 
 export type DomainRecord = {
@@ -69,6 +93,8 @@ export type DomainRecord = {
   readonly status: string;
   readonly verificationToken: string;
   readonly expectedTxt: string;
+  // Expiry of the issued certificate (spec 002-web FR-024). Absent or null until one is issued.
+  readonly certExpiresAt?: string | null;
 };
 
 export type ReleaseRecord = {
@@ -77,6 +103,8 @@ export type ReleaseRecord = {
   readonly number: number;
   readonly imageDigest: string;
   readonly status: ReleaseStatus;
+  // Spec 003 (FR-001): the repository the digest belongs to; absent for releases created before the column.
+  readonly imageRepository?: string;
 };
 
 export type StoredOperation = OperationRecord & {
@@ -88,7 +116,7 @@ export type StoredOperation = OperationRecord & {
 
 // A secret is one name inside one org or project. Versions are sealed and never edited (secrets/versions.ts).
 export type SecretRecord = {
-  readonly scopeType: "org" | "project";
+  readonly scopeType: "org" | "project" | "service";
   readonly scopeId: string;
   readonly name: string;
   readonly deleted: boolean;
@@ -102,6 +130,8 @@ export type StorageRecord = {
   readonly name: string;
   readonly declared: StorageConnectionInput;
   readonly connection: StorageConnection;
+  // When the connection was last probed (spec 002-web FR-026). Absent until the first test.
+  readonly lastTested?: string | null;
 };
 
 export type DatabaseRecord = {
@@ -111,7 +141,18 @@ export type DatabaseRecord = {
   readonly sizeClass: string;
   readonly storageId: string | null;
   readonly status: string;
+  // Set by the backup monitor; absent until the first backup (spec 002-web FR-051).
+  readonly lastBackupAt?: string | null;
+  readonly walLagS?: number | null;
+  // Backup schedule and CLI tunnel switch (spec 002-web FR-027, FR-056). Absent means the schema defaults.
+  readonly backup?: typeof BackupSchedule.Type;
+  readonly tunnel?: boolean;
+  // Services that receive DATABASE_URL, all in the database's project (spec 002-web FR-027).
+  readonly consumers?: ReadonlyArray<string>;
 };
+
+// A person as Better Auth stores them, for member search by e-mail (spec 002-web FR-050).
+export type PersonRecord = { readonly id: string; readonly name: string; readonly email: string };
 
 export type RestoreRecord = {
   readonly id: string;
@@ -128,8 +169,21 @@ export type Store = {
     readonly list: (scope: Scope) => Promise<ReadonlyArray<MemberRecord>>;
     readonly find: (scope: Scope, userId: string) => Promise<MemberRecord | undefined>;
     readonly remove: (memberId: string) => Promise<void>;
+    // Every org and project membership of one person.
+    readonly ofUser: (userId: string) => Promise<ReadonlyArray<MemberRecord>>;
   };
-  readonly apiTokens: { readonly insert: (record: ApiTokenRecord) => Promise<void> };
+  readonly people: {
+    readonly byEmail: (email: string) => Promise<PersonRecord | undefined>;
+    readonly byId: (userId: string) => Promise<PersonRecord | undefined>;
+  };
+  readonly apiTokens: {
+    readonly insert: (record: ApiTokenRecord) => Promise<void>;
+    readonly list: () => Promise<ReadonlyArray<ApiTokenRecord>>;
+    readonly get: (id: string) => Promise<ApiTokenRecord | undefined>;
+    // The authenticator's lookup: the hash is unique, so at most one token matches.
+    readonly byHash: (tokenHash: string) => Promise<ApiTokenRecord | undefined>;
+    readonly revoke: (id: string, revokedAt: string) => Promise<void>;
+  };
   // Holds the hash only (vms/registration.ts). The handler returns the plain token once and never passes it here.
   readonly registrationTokens: {
     readonly insert: (record: RegistrationTokenRecord) => Promise<void>;
@@ -144,6 +198,8 @@ export type Store = {
     readonly put: (environment: EnvironmentRecord) => Promise<void>;
     readonly get: (environmentId: string) => Promise<EnvironmentRecord | undefined>;
     readonly list: (projectId: string) => Promise<ReadonlyArray<EnvironmentRecord>>;
+    // The pair indexes every environment holds, across all projects (they share VM blocks).
+    readonly subnetAllocs: () => Promise<ReadonlyArray<number>>;
   };
   readonly services: {
     readonly put: (service: ServiceRecord) => Promise<void>;
@@ -155,6 +211,7 @@ export type Store = {
     readonly update: (record: DomainRecord) => Promise<void>;
     readonly remove: (domainId: string) => Promise<void>;
     readonly byHost: (host: string) => Promise<DomainRecord | undefined>;
+    readonly list: (serviceId: string) => Promise<ReadonlyArray<DomainRecord>>;
   };
   readonly secrets: {
     readonly get: (scope: Scope, name: string) => Promise<SecretRecord | undefined>;
@@ -171,6 +228,7 @@ export type Store = {
     readonly put: (record: DatabaseRecord) => Promise<void>;
     readonly get: (databaseId: string) => Promise<DatabaseRecord | undefined>;
     readonly usingStorage: (storageId: string) => Promise<ReadonlyArray<DatabaseRecord>>;
+    readonly list: (envId: string) => Promise<ReadonlyArray<DatabaseRecord>>;
     readonly remove: (databaseId: string) => Promise<void>;
   };
   readonly restores: {
@@ -178,11 +236,14 @@ export type Store = {
     readonly get: (restoreId: string) => Promise<RestoreRecord | undefined>;
     // Jobs not yet switched or discarded: what a restart resumes (databases/resume.ts).
     readonly open: () => Promise<ReadonlyArray<RestoreRecord>>;
+    readonly list: (databaseId: string) => Promise<ReadonlyArray<RestoreRecord>>;
   };
   readonly vms: {
     readonly put: (vm: VmRecord) => Promise<void>;
     readonly get: (vmId: string) => Promise<VmRecord | undefined>;
     readonly list: () => Promise<ReadonlyArray<VmRecord>>;
+    // The replica blocks every VM holds, as indexes.
+    readonly replicaBlocks: () => Promise<ReadonlyArray<number>>;
   };
   readonly replicas: {
     readonly put: (replica: ReplicaRef) => Promise<void>;
@@ -195,6 +256,7 @@ export type Store = {
   readonly operations: {
     readonly put: (record: StoredOperation) => Promise<void>;
     readonly get: (operationId: string) => Promise<StoredOperation | undefined>;
+    readonly list: (targetId: string) => Promise<ReadonlyArray<StoredOperation>>;
   };
   readonly audit: {
     readonly append: (record: AuditRecord) => Promise<void>;
@@ -248,10 +310,21 @@ export const createInMemoryStore = (): Store => {
       remove: async (memberId) => {
         members.delete(memberId);
       },
+      ofUser: async (userId) => [...members.values()].filter((m) => m.userId === userId),
     },
+    // People live in Better Auth; the in-memory store has none.
+    // ponytail: the in-memory store has no Better Auth users; tests supply byId when they need names.
+    people: { byEmail: async () => undefined, byId: async () => undefined },
     apiTokens: {
       insert: async (record) => {
         apiTokens.set(record.id, record);
+      },
+      list: async () => [...apiTokens.values()],
+      get: async (id) => apiTokens.get(id),
+      byHash: async (tokenHash) => [...apiTokens.values()].find((t) => t.tokenHash === tokenHash),
+      revoke: async (id, revokedAt) => {
+        const token = apiTokens.get(id);
+        if (token !== undefined) apiTokens.set(id, { ...token, revokedAt });
       },
     },
     projects: {
@@ -268,6 +341,10 @@ export const createInMemoryStore = (): Store => {
       get: async (environmentId) => environments.get(environmentId),
       list: async (projectId) =>
         [...environments.values()].filter((e) => e.projectId === projectId),
+      subnetAllocs: async () =>
+        [...environments.values()].flatMap((e) =>
+          e.subnetAlloc === undefined ? [] : [e.subnetAlloc],
+        ),
     },
     services: {
       put: async (service) => {
@@ -293,6 +370,7 @@ export const createInMemoryStore = (): Store => {
         for (const [host, record] of domains) if (record.id === domainId) domains.delete(host);
       },
       byHost: async (host) => domains.get(host),
+      list: async (serviceId) => [...domains.values()].filter((d) => d.serviceId === serviceId),
     },
     secrets: {
       get: async (scope, name) => secrets.get(secretKey(scope, name)),
@@ -321,6 +399,7 @@ export const createInMemoryStore = (): Store => {
       get: async (databaseId) => databases.get(databaseId),
       usingStorage: async (storageId) =>
         [...databases.values()].filter((d) => d.storageId === storageId),
+      list: async (envId) => [...databases.values()].filter((d) => d.envId === envId),
       remove: async (databaseId) => {
         databases.delete(databaseId);
       },
@@ -334,6 +413,8 @@ export const createInMemoryStore = (): Store => {
         [...restores.values()].filter(
           (record) => record.job.phase !== "switched" && record.job.phase !== "discarded",
         ),
+      list: async (databaseId) =>
+        [...restores.values()].filter((record) => record.databaseId === databaseId),
     },
     vms: {
       put: async (vm) => {
@@ -341,6 +422,10 @@ export const createInMemoryStore = (): Store => {
       },
       get: async (vmId) => vms.get(vmId),
       list: async () => [...vms.values()],
+      replicaBlocks: async () =>
+        [...vms.values()].flatMap((vm) =>
+          vm.replicaBlock === undefined ? [] : [Number(vm.replicaBlock)],
+        ),
     },
     replicas: {
       put: async (replica) => {
@@ -359,6 +444,7 @@ export const createInMemoryStore = (): Store => {
         operations.set(record.id, record);
       },
       get: async (operationId) => operations.get(operationId),
+      list: async (targetId) => [...operations.values()].filter((o) => o.targetId === targetId),
     },
     audit: {
       append: async (record) => {

@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+#
+# Scalia PostgreSQL image (ADR-014, ADR-029): PostgreSQL 18 with pgBackRest for PITR, Patroni for clusters with a
+# replica, and the approved extensions only. Built and signed in CI (.github/workflows/postgres-image.yml, ADR-008).
+# Base: the official image, pinned by digest (tag 18.7-trixie).
+#
+# Build (context is this directory):
+#   podman build -f images/postgres/Containerfile -t scalia-postgres images/postgres
+#
+# No secret is baked in. pgBackRest needs a rendered config with the S3 key and the cipher passphrase. That file is
+# written at run time to a tmpfs path by the agent from the platform secret store. The template is in pgbackrest/.
+
+ARG PG_BASE=docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+
+FROM ${PG_BASE}
+
+LABEL org.opencontainers.image.title="scalia-postgres" \
+      org.opencontainers.image.description="PostgreSQL 18 with pgBackRest, Patroni and the approved extension list"
+
+USER root
+
+# The base image already configures the PGDG apt source (trixie-pgdg, signed by the PGDG key). Adding a second source
+# with another signed-by fails apt, so the Containerfile uses the base's source as it is. Trust in that key comes from
+# the pinned base digest. Versions are pinned below and match the VM images (pgBackRest 2.60, Patroni 4.1.5).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      pgbackrest=2.60.0-1.pgdg13+1 \
+      patroni=4.1.5-2.pgdg13+1 \
+      postgresql-18-pgvector=0.8.7-1.pgdg13+2 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Approved extensions: the only ones the Core de Dados may create (CREATE EXTENSION). The build fails if one is missing.
+COPY extensions.approved /etc/scalia/postgres/extensions.approved
+RUN set -eu; \
+    ext_dir=/usr/share/postgresql/18/extension; \
+    while read -r ext; do \
+      case "$ext" in ''|'#'*) continue ;; esac; \
+      test -f "$ext_dir/$ext.control" || { echo "approved extension $ext is not installed" >&2; exit 1; }; \
+    done < /etc/scalia/postgres/extensions.approved
+
+COPY pgbackrest/pgbackrest.conf.tmpl /etc/pgbackrest/pgbackrest.conf.tmpl
+
+RUN /usr/bin/pgbackrest version && /usr/bin/patroni --version
+
+# The image keeps the official entrypoint, which starts as root and drops to the postgres user itself.

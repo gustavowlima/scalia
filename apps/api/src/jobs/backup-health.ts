@@ -1,0 +1,70 @@
+// The BackupHealth adapter (T069): reads the databases and their backup facts from the store and sends each alert to
+// the log. The store port has no list of all organizations, so the walk starts from the organizations that own a VM:
+// a managed database runs on a VM, so an organization without a VM has no database to watch.
+// The storage probe is a port the caller may supply. The process has no data key to sign storage requests, so it
+// supplies none, and the storage check then reports reachable (the other checks still run). See index.ts.
+import { Clock, Effect, Layer } from "effect";
+import type { BackupHealthShape, MonitoredDatabase } from "@/databases/monitor";
+import { BackupHealth } from "@/databases/monitor";
+import { type DatabaseRecord, PanelStore, type StorageRecord, type Store } from "@/rpc/store";
+
+export type StorageProbe = (storage: StorageRecord) => Effect.Effect<boolean>;
+
+// Every database of every organization that owns a VM, through the store's project, environment and database lists.
+const allDatabases = (store: Store): Effect.Effect<ReadonlyArray<DatabaseRecord>> =>
+  Effect.promise(async () => {
+    const orgs = [...new Set((await store.vms.list()).map((vm) => vm.orgId))];
+    const projects = (await Promise.all(orgs.map((orgId) => store.projects.list(orgId)))).flat();
+    const environments = (
+      await Promise.all(projects.map((project) => store.environments.list(project.id)))
+    ).flat();
+    return (
+      await Promise.all(environments.map((environment) => store.databases.list(environment.id)))
+    ).flat();
+  });
+
+// A database's facts: the store's fields, and storage reachability from the probe when one is given.
+const toMonitored = (
+  store: Store,
+  probe: StorageProbe | undefined,
+  database: DatabaseRecord,
+): Effect.Effect<MonitoredDatabase> =>
+  Effect.gen(function* () {
+    const storageId = database.storageId;
+    const storage =
+      storageId === null ? undefined : yield* Effect.promise(() => store.storage.get(storageId));
+    const storageReachable =
+      storage === undefined || probe === undefined ? true : yield* probe(storage);
+    return {
+      id: database.id,
+      state: {
+        lastBackupAt: database.lastBackupAt ? new Date(database.lastBackupAt) : null,
+        walLagSeconds: database.walLagS ?? 0,
+        storageReachable,
+      },
+    };
+  });
+
+export const storeBackupHealth = (options: { readonly storageProbe?: StorageProbe } = {}) =>
+  Layer.effect(
+    BackupHealth,
+    Effect.gen(function* () {
+      const store = yield* PanelStore;
+      const shape: BackupHealthShape = {
+        databases: allDatabases(store).pipe(
+          Effect.flatMap((databases) =>
+            Effect.all(
+              databases.map((database) => toMonitored(store, options.storageProbe, database)),
+              { concurrency: "unbounded" },
+            ),
+          ),
+        ),
+        now: Clock.currentTimeMillis.pipe(Effect.map((millis) => new Date(millis))),
+        alert: (databaseId, alert) =>
+          Effect.logWarning(
+            `backup alert on database ${databaseId}: ${alert.kind}: ${alert.cause}. Fix: ${alert.fix}`,
+          ),
+      };
+      return shape;
+    }),
+  );

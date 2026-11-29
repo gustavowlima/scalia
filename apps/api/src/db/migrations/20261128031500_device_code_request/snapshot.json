@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "dcb2eee7-350a-45e9-a8c4-b1f2f7272104",
+  "prevIds": [
+    "7c520ea6-2b36-4d1d-bc49-8860b7f06e46"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "device_code",
+        "device_name"
+      ],
+      "writes": [
+        "s|col|public.device_code.device_name",
+        "n|col|public.device_code.device_name",
+        "e|col|public.device_code.device_name"
+      ],
+      "reads": [
+        "n|tbl|public.device_code",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "device_code",
+        "requested_at"
+      ],
+      "writes": [
+        "s|col|public.device_code.requested_at",
+        "n|col|public.device_code.requested_at",
+        "e|col|public.device_code.requested_at"
+      ],
+      "reads": [
+        "n|tbl|public.device_code",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device_code",
+        "name": "device_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device_code",
+        "name": "requested_at",
+        "type": "timestamp",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

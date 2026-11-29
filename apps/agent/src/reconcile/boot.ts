@@ -2,14 +2,37 @@
 // and the sealed secrets come from local disk, so the replicas come back while the panel is unreachable.
 // Each step is reported. A failed step does not stop the other independent step (secrets vs convergence).
 
+import { Effect } from "effect";
+import type { ExecLinkService } from "@/net/exec-link";
 import type { Action } from "@/reconcile/converge";
 import { converge, planConverge } from "@/reconcile/converge";
 import type { DesiredStateStore, StoreRefusal } from "@/reconcile/store";
 import type { Executor, Refusal, Replica, Result } from "@/reconcile/types";
-import { fail, message } from "@/reconcile/types";
+import { asResult, fail, fixOf, message } from "@/reconcile/types";
 
-// Unseals the saved secrets to their runtime location. Throws when a secret cannot be read.
-export type SealedSecrets = { readonly apply: () => Promise<void> };
+// Unseals the saved secrets to their runtime location. Throws when a secret cannot be read; a thrown
+// SecretsRestoreError carries the fix the boot step reports.
+export type SealedSecrets = { readonly apply: () => Promise<unknown> };
+
+export class SecretsRestoreError extends Error {
+  constructor(
+    cause: string,
+    readonly fix: string,
+  ) {
+    super(cause);
+    this.name = "SecretsRestoreError";
+  }
+}
+
+// The live step: agent-exec restores the sealed secrets (the secrets.restore query). The values stay on the exec side, which
+// redacts them from every refusal it sends back, so agent-net never learns a secret value.
+export const sealedSecretsOver = (link: ExecLinkService): SealedSecrets => ({
+  // The Promise is the boundary the boot step awaits (SealedSecrets is a Promise port); the Effect runs inside it.
+  apply: async () => {
+    const restored = await Effect.runPromise(asResult(link.secretsRestore()));
+    if (!restored.ok) throw new SecretsRestoreError(restored.error.cause, restored.error.fix);
+  },
+});
 
 export type BootStep = {
   readonly name: string;
@@ -45,7 +68,10 @@ const applySecrets = async (sealed: SealedSecrets): Promise<BootStep> => {
       name: "sealed-secrets",
       status: "failed",
       cause: message(error),
-      fix: "check the sealed secrets are readable by the agent; replicas that need them fail until fixed",
+      fix:
+        error instanceof SecretsRestoreError
+          ? error.fix
+          : "check the sealed secrets are readable by the agent; replicas that need them fail until fixed",
     };
   }
 };
@@ -61,12 +87,16 @@ const convergeSteps = async (
   try {
     actual = await executor.list();
   } catch (error) {
+    // The executor's own cause and fix come through (an unreachable exec socket names its path and the service to check).
     return [
       {
         name: "list-running",
         status: "failed",
         cause: message(error),
-        fix: "check the runtime is reachable; boot recovery retries on the next start",
+        fix: fixOf(
+          error,
+          "check the runtime is reachable; boot recovery retries on the next start",
+        ),
       },
     ];
   }
@@ -94,7 +124,17 @@ export const bootRecovery = async (
   sealedSecrets: SealedSecrets,
   lastAppliedVersion: number,
 ): Promise<Result<BootReport, StoreRefusal | BootRefusal>> => {
-  const loaded = await store.load();
+  // A store that throws is a damaged state, not a reason to skip the rest of boot: the panel link must still start.
+  const loaded = await store
+    .load()
+    .catch(
+      (error): Result<never, StoreRefusal> =>
+        fail(
+          "io",
+          `could not load the saved state: ${message(error)}`,
+          "check the state directory exists and is readable by the agent; the panel sends a fresh state",
+        ),
+    );
   if (!loaded.ok) {
     if (loaded.error.kind === "no-state") return { ok: true, value: { kind: "no-saved-state" } };
     return loaded;

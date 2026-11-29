@@ -1,0 +1,57 @@
+# mTLS front for the panel (T028, ADR-007, ADR-022). The agent link and the registration are served here, on the
+# WireGuard address, and nowhere else. The panel listens on loopback only and cannot read the client certificate (Bun
+# does not expose the peer certificate), so this proxy does the check and passes the verified subject on.
+# Decision and the registration flow: docs/operations/panel-proxy.md.
+#
+# Behaviour, per request:
+#   /agent/sync      no client certificate -> 401 here; a certificate not issued by the agent CA fails in the handshake
+#   /agent/register  no client certificate is needed: the VM has none before it registers. The panel checks the
+#                    single-use registration token (apps/api/src/agent/register.ts). A verified certificate is passed too.
+#   everything else  forwarded to the panel with the same header rules
+# X-Client-Cert-Subject is removed from every request the client sends, then set from the verified certificate only.
+# The panel reads that header and accepts only "CN=vm-<id>" (apps/api/src/agent/rpc.ts).
+#
+# Environment (from /etc/scalia/panel-proxy.env, mode 0600, rendered by provisioning):
+#   PANEL_HOST       the panel's name, the one in SCALIA_PANEL_URL on the agents. It must be a name, not an IP: TLS SNI
+#                    is not sent for an IP, and the site then answers 421 to every request (checked in the T028 test).
+#   WG_IP            address to listen on (the control VM's WireGuard address)
+#
+# Files (rendered by provisioning, not in the image):
+#   /etc/panel-proxy/tls/server.crt, server.key   TLS certificate for PANEL_HOST (its SAN must name PANEL_HOST)
+#   /etc/panel-proxy/tls/scalia-agent-ca.crt      trust pool: intermediate agent CA and root CA certificates (public, no keys)
+#
+# Port 8443 is the agent's default SCALIA_PANEL_URL port (apps/agent/src/main.ts).
+{
+	admin off
+	# No listener on port 80: the unit runs without the bind capability, and the agent only uses https.
+	auto_https disable_redirects
+}
+
+https://{$PANEL_HOST}:8443 {
+	bind {$WG_IP}
+
+	tls /etc/panel-proxy/tls/server.crt /etc/panel-proxy/tls/server.key {
+		client_auth {
+			mode verify_if_given
+			trust_pool file /etc/panel-proxy/tls/scalia-agent-ca.crt
+		}
+	}
+
+	log {
+		output stderr
+	}
+
+	# The client's own copy of the header never reaches the panel.
+	request_header -X-Client-Cert-Subject
+	# With verify_if_given, a certificate that is presented has been verified by the handshake; no certificate leaves the
+	# header empty, which the panel refuses.
+	request_header X-Client-Cert-Subject "{http.request.tls.client.subject}"
+
+	@agent_sync {
+		path /agent/sync
+		expression {http.request.tls.client.subject} == ""
+	}
+	respond @agent_sync 401
+
+	reverse_proxy 127.0.0.1:8080
+}

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createManagedDatabase } from "@/databases/create";
 import {
   applyRestoreStep,
@@ -206,7 +206,10 @@ test("a failed step keeps the phase, so the next call resumes it", async () => {
   expect(failed.ok).toBe(false);
   if (!failed.ok) {
     expect(failed.job.phase).toBe("pending");
-    expect(failed.cause).toContain("pgBackRest exit 1");
+    // The raw text is kept for the operator in detail; the cause names the step only.
+    expect(failed.cause).toBe("step restoring failed");
+    expect(failed.cause).not.toContain("pgBackRest exit 1");
+    expect(failed.detail).toContain("pgBackRest exit 1");
   }
   const resumed = await step(job, "restoring", flaky);
   expect(resumed.phase).toBe("restoring");
@@ -245,4 +248,29 @@ test("a failed validation can be discarded straight away, without validating aga
   expect(discarded.ok).toBe(true);
   expect(discarded.job.phase).toBe("discarded");
   expect(calls).toContain("discard:shop-prod-restore-1");
+});
+
+test("the raw error of a failed restore step is logged through Effect, and the outcome keeps it", async () => {
+  const { driver } = fakeDriver();
+  const throwing: RestoreDriver = {
+    ...driver,
+    restore: async () => {
+      throw new Error("pgBackRest exit 9");
+    },
+  };
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+  let failed: Awaited<ReturnType<typeof applyRestoreStep>>;
+  try {
+    failed = await applyRestoreStep(newJob(), "restoring", throwing);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(failed.ok).toBe(false);
+  if (!failed.ok) expect(failed.detail).toContain("pgBackRest exit 9");
+  // The log names the error class only (telemetry-safe); the raw text stays in the outcome detail.
+  expect(lines.some((line) => line.includes("pgBackRest exit 9"))).toBe(false);
+  expect(lines.some((line) => line.includes("stopped with an error (Error)"))).toBe(true);
 });

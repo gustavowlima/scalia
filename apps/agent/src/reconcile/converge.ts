@@ -3,7 +3,7 @@
 
 import type { DesiredStateStore, StoreRefusal } from "@/reconcile/store";
 import type { Executor, Refusal, Replica, Result } from "@/reconcile/types";
-import { message } from "@/reconcile/types";
+import { fixOf, message } from "@/reconcile/types";
 
 export type Action = { readonly kind: "start" | "stop"; readonly replica: Replica };
 
@@ -52,7 +52,10 @@ export const converge = async (
         error: {
           kind: "executor",
           cause: `${action.kind} ${keyOf(action.replica)} failed: ${message(error)}`,
-          fix: "check the runtime for this replica; the next converge run plans the rest from the actual state",
+          fix: fixOf(
+            error,
+            "check the runtime for this replica; the next converge run plans the rest from the actual state",
+          ),
           done,
         },
       };
@@ -80,7 +83,10 @@ export const bootRecovery = async (
       error: {
         kind: "executor",
         cause: `could not list running replicas: ${message(error)}`,
-        fix: "check the runtime is reachable; boot recovery retries on the next start",
+        fix: fixOf(
+          error,
+          "check the runtime is reachable; boot recovery retries on the next start",
+        ),
         done: [],
       },
     };

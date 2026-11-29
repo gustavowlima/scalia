@@ -1,0 +1,36 @@
+# Schema step of the panel: apps/api/src/db/migrate.ts, compiled to /usr/libexec/scalia/scalia-migrate in the image build.
+# Runs before scalia-panel.service on every panel start. It exits 0 when the database is up to date, and exits 1 with the
+# cause and the fix when a migration cannot apply. The migrations are in /usr/share/scalia/migrations.
+# Settings: /etc/scalia/migrate.env (SCALIA_DB_URL only, mode 0600, rendered by provisioning). It does not read panel.env, so
+# the Better Auth secret and the agent CA are not in this process. No privilege beyond the scalia-panel user.
+[Unit]
+Description=Scalia panel database migrations
+Documentation=ADR-032
+After=network-online.target scalia-patroni.service
+Wants=network-online.target
+Requires=scalia-patroni.service
+ConditionPathExists=/etc/scalia/migrate.env
+
+[Service]
+Type=oneshot
+User=scalia-panel
+Group=scalia-panel
+EnvironmentFile=/etc/scalia/migrate.env
+Environment=SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations
+ExecStart=/usr/libexec/scalia/scalia-migrate
+# Postgres can still be electing its primary when Patroni is up: retry, so the panel does not stay down for that.
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+AmbientCapabilities=
+CapabilityBoundingSet=
+
+# No [Install] section: scalia-panel.service pulls this unit in through Requires=.

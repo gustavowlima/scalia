@@ -86,3 +86,41 @@ export const issueAgentCert = (
       new x509.ExtendedKeyUsageExtension([CLIENT_AUTH], false),
     ],
   });
+
+// Loads an intermediate CA the panel already holds: its PEM certificate and its PKCS#8 PEM private key (both from the
+// environment or a secret file, never from the repo). The public key is read from the certificate, so the caller
+// passes no second copy of it.
+export const loadIntermediateCa = async (
+  certificatePem: string,
+  privateKeyPem: string,
+): Promise<{ cert: x509.X509Certificate; keys: CaKeys }> => {
+  const cert = new x509.X509Certificate(certificatePem);
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    pemBody(privateKeyPem, "PRIVATE KEY"),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+  const publicKey = await cert.publicKey.export({ name: "ECDSA", namedCurve: "P-256" }, ["verify"]);
+  return { cert, keys: { publicKey, privateKey } };
+};
+
+// Imports the public key of an agent's CSR (SubjectPublicKeyInfo PEM). Only P-256 is accepted: the agent's keys are P-256.
+export const importAgentPublicKey = (spkiPem: string): Promise<CryptoKey> =>
+  crypto.subtle.importKey(
+    "spki",
+    pemBody(spkiPem, "PUBLIC KEY"),
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["verify"],
+  );
+
+// The DER bytes between the PEM armour lines. The label is checked, so a key of another kind is refused here.
+const pemBody = (pem: string, label: string): ArrayBuffer => {
+  const lines = pem.trim().split(/\r?\n/);
+  if (lines[0] !== `-----BEGIN ${label}-----` || lines.at(-1) !== `-----END ${label}-----`)
+    throw new Error(`expected a PEM block labelled ${label}`);
+  const bytes = Buffer.from(lines.slice(1, -1).join(""), "base64");
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+};

@@ -1,6 +1,6 @@
 # Runbook: VMs
 
-Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. Cordon, uncordon, drain planning, decommission checks and enrollment-token issuing are wired in the API. Some operations still do not run end to end (T028, T062, T073, T074, T075). Each section says what exists.
+Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. Cordon, uncordon, drain planning, decommission checks and enrollment-token issuing are wired in the API. Enrollment is wired in the agent (registration, then the link with the VM's certificate). Some operations still do not run end to end (T028 on a control VM, T062, T073, T074, T075). Each section says what exists.
 
 ## 1. Enroll a VM
 
@@ -10,7 +10,8 @@ Status: **partial**. The rules are in pure functions under `apps/api/src/vms/`. 
    - the token is shown once; the panel stores only its SHA-256 hash;
    - the token is single use: once used, it no longer works; an expired token is refused.
 3. On the VM, the agent sends the token, the CSR public key, the capabilities (`kvm`, `vtpm`, `cpus`, `memoryMb`, `diskMb`), and the OS image digest, in the form `sha256:` followed by 64 lowercase hex characters. The panel answers with the certificate, the `vmId`, and the panel version (`apps/agent/src/net/registration.ts`, `apps/agent/src/net/report.ts`).
-4. Pending: the single-use consumption function exists, but no endpoint calls it. Agent enrollment is not wired yet (T028).
+4. The panel takes the registration at `POST /agent/register` (`apps/api/src/agent/register.ts`) and claims the token only after the certificate is signed. The claim is one row in the `registration_claim` table, keyed by the token hash, so a restart does not make a used token usable again (`apps/api/src/agent/registration-claims.ts`). On the VM, the agent takes the token from `SCALIA_REGISTRATION_TOKEN` and the panel URL from `SCALIA_PANEL_URL`, both in `/etc/scalia/agent.env` (see [processes.md](processes.md#2-agent)). Remove the token line from that file after the VM has registered, then restart `scalia-agent-net.service`. The panel link starts after registration, with the VM's certificate. The end-to-end run on a control VM is still pending (T028).
+5. Enrollment needs the exec group. `agent-net` reaches the root `agent-exec` only through its socket, `/run/scalia/agent-exec.sock`, which is `root:scalia-agent` with mode `0660`. The group comes from `images/bootc/common/sysusers.d/scalia.conf`; `agent-exec` refuses to start when `SCALIA_EXEC_GROUP` (default `scalia-agent`) does not exist. Check with `getent group scalia-agent` and `ls -l /run/scalia/agent-exec.sock` before the first registration, and see [processes.md](processes.md#settings-agent-exec).
 
 ## 2. States
 

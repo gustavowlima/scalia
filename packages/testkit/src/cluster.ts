@@ -18,7 +18,8 @@ export type ClusterErrorCode =
   | "invalid_desired"
   | "disconnected"
   | "crashed"
-  | "illegal_transition";
+  | "illegal_transition"
+  | "decommissioned";
 
 // Every refusal says what happened (cause) and what to do next (fix).
 export class ClusterError extends Error {
@@ -98,6 +99,10 @@ export interface Cluster {
   reportActual(vmId: string): ReadonlyArray<Replica>;
   disconnect(vmId: string): void;
   reconnect(vmId: string): void;
+  // Moves a VM through the lifecycle of packages/domain/src/states.ts; an illegal move throws illegal_transition.
+  setState(vmId: string, to: VmStatus): void;
+  // The replicas the VM's desired state asks for. Pure: unlike reportActual it changes no state.
+  desiredReplicas(vmId: string): ReadonlyArray<Replica>;
   classify(now: number): ReadonlyArray<VmView>;
 }
 
@@ -225,6 +230,14 @@ export const createCluster = (options: ClusterOptions = {}): Cluster => {
 
   const reportActual = (vmId: string): ReadonlyArray<Replica> => {
     const vm = requireVm(vms, vmId);
+    // Checked first: a decommissioned VM's connection is refused whatever else it is doing.
+    if (vm.state === "decommissioned") {
+      throw new ClusterError(
+        "decommissioned",
+        `VM ${vmId} is decommissioned and its connection is refused`,
+        "a decommissioned VM cannot reconnect; register a new VM under a new id",
+      );
+    }
     if (vm.crashed) {
       throw new ClusterError(
         "crashed",
@@ -258,6 +271,15 @@ export const createCluster = (options: ClusterOptions = {}): Cluster => {
     requireVm(vms, vmId).connected = true;
   };
 
+  const setState = (vmId: string, to: VmStatus): void => {
+    transition(requireVm(vms, vmId), to);
+  };
+
+  const desiredReplicas = (vmId: string): ReadonlyArray<Replica> => {
+    const vm = requireVm(vms, vmId);
+    return vm.desired === null ? [] : expand(vm, vm.desired);
+  };
+
   const classify = (at: number): ReadonlyArray<VmView> => {
     for (const vm of vms.values()) {
       const silent = at - vm.lastSeen > SILENCE_LIMIT_MS;
@@ -276,6 +298,8 @@ export const createCluster = (options: ClusterOptions = {}): Cluster => {
     reportActual,
     disconnect,
     reconnect,
+    setState,
+    desiredReplicas,
     classify,
   };
 };

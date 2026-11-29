@@ -1,0 +1,33 @@
+# Scalia panel (apps/api), stateless, active-active on both control VMs (ADR-024).
+# The binary is compiled in the image build from PANEL_ENTRY; the built web app is in /usr/share/scalia/web.
+[Unit]
+Description=Scalia panel
+Documentation=ADR-024
+After=network-online.target scalia-patroni.service scalia-panel-migrate.service
+Wants=network-online.target
+Requires=scalia-panel-migrate.service
+ConditionPathExists=/etc/scalia/panel.env
+
+[Service]
+Type=simple
+User=scalia-panel
+Group=scalia-panel
+# Non-secret and secret settings (database URL, Better Auth secret, agent CA paths) are in panel.env, mode 0600, rendered by provisioning.
+# The KEK file (SCALIA_KEK_FILE, /etc/scalia/kek) is written once by `scalia init --kek-file /etc/scalia/kek`, run as root, not by
+# provisioning. The panel refuses to start while it is missing, or not mode 0400 and owned by this unit's user.
+EnvironmentFile=/etc/scalia/panel.env
+Environment=SCALIA_WEB_DIST=/usr/share/scalia/web
+# The preflight checks the database against these migrations and refuses to serve while any is pending.
+Environment=SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations
+ExecStart=/usr/libexec/scalia/scalia-api
+Restart=always
+RestartSec=5
+StateDirectory=scalia-panel
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/scalia-panel
+
+[Install]
+WantedBy=multi-user.target

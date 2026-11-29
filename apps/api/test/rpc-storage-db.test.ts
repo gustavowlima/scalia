@@ -100,7 +100,9 @@ test("storage.connect with a failing write step is refused and the write step is
     const exit = await callAs(handlers, "storage.connect", connectInput);
     expect(failureOf(exit)?._tag).toBe("StorageTestFailed");
     expect(failureOf(exit)?.cause).toContain("write step failed");
-    expect(failureOf(exit)?.cause).toContain("AccessDenied");
+    // The provider's AccessDenied text stays out of the response; the fixed cause names the step.
+    expect(failureOf(exit)?.cause).toContain("the object store did not accept the request");
+    expect(failureOf(exit)?.cause).not.toContain("AccessDenied");
     captured.assertAudit({ action: "storage.connect", outcome: "denied" });
   } finally {
     captured.restore();

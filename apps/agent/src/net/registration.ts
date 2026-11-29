@@ -1,45 +1,51 @@
-// Agent registration (T028, FR-060, RF-50). The VM sends its one-time registration token, a CSR public key,
-// its capabilities and the OS image digest. This module keeps no state: the token appears only in the request
-// body it returns, and no refusal message echoes it.
+// Agent registration (T028, FR-060, RF-50). The VM sends its one-time registration token, the public half of its CSR key,
+// its capabilities, the OS image digest, and the two public keys the panel needs (the P-256 delivery key and the WireGuard
+// key). The shapes are the contract's (packages/contracts/src/agent.ts): the panel decodes the same schema. This module
+// keeps no state: the token appears only in the request body, and no refusal message echoes it.
 
+import {
+  AGENT_REGISTER_PATH,
+  type AgentRegistrationRequest,
+  type AgentRegistrationResponse,
+  DeliveryPublicKey,
+  WireguardPublicKey,
+} from "@scalia/contracts";
+import { Effect, Schema } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { ExecLinkError, ExecLinkService } from "@/net/exec-link";
+import { buildBootReport, type Capabilities, OS_DIGEST } from "@/net/report";
 import type { Refusal, Result } from "@/reconcile/types";
-import { fail } from "@/reconcile/types";
+import { fail, message } from "@/reconcile/types";
 
 export const MAX_TOKEN_CHARS = 256;
 
-export type RegistrationRequest = {
-  readonly token: string;
-  readonly csrPublicKeyPem: string;
-  readonly capabilities: ReadonlyArray<string>;
-  readonly osDigest: string;
-};
-
-export type RegistrationResponse = {
-  readonly certificatePem: string;
-  readonly vmId: string;
-  readonly panelVersion: string;
-};
+export type RegistrationRequest = AgentRegistrationRequest;
+export type RegistrationResponse = AgentRegistrationResponse;
 
 export type RegistrationRefusal = Refusal<
   | "empty-token"
   | "token-too-long"
   | "invalid-csr"
+  | "invalid-keys"
   | "missing-os-digest"
-  | "missing-certificate"
+  | "invalid-report"
+  | "keys"
+  | "transport"
   | "invalid-response"
+  | "missing-certificate"
 >;
 
 const PUBLIC_KEY_PEM = /^-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----\s*$/;
-const CERTIFICATE_PEM =
-  /^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/;
 
 export const buildRegistrationRequest = (input: {
   readonly registrationToken: string;
   readonly csrPublicKeyPem: string;
-  readonly capabilities: ReadonlyArray<string>;
+  readonly hardware: Capabilities;
   readonly osDigest: string | undefined;
+  readonly deliveryPublicKey: string;
+  readonly wireguardPublicKey: string;
 }): Result<RegistrationRequest, RegistrationRefusal> => {
-  const { registrationToken: token, csrPublicKeyPem, capabilities, osDigest } = input;
+  const { registrationToken: token, csrPublicKeyPem, osDigest } = input;
   if (token.trim() === "")
     return fail(
       "empty-token",
@@ -58,16 +64,50 @@ export const buildRegistrationRequest = (input: {
       "the CSR public key is not a PEM public key",
       "generate the key pair on the VM and send the public half in PEM form",
     );
+  if (!Schema.is(DeliveryPublicKey)(input.deliveryPublicKey))
+    return fail(
+      "invalid-keys",
+      "the delivery public key is not a base64 P-256 point (65 bytes)",
+      "send the raw uncompressed P-256 public key of the VM delivery key, base64-encoded",
+    );
+  if (!Schema.is(WireguardPublicKey)(input.wireguardPublicKey))
+    return fail(
+      "invalid-keys",
+      "the WireGuard public key is not a base64 32-byte key",
+      "run wg pubkey on the VM key and send its output",
+    );
   if (typeof osDigest !== "string" || osDigest.trim() === "")
     return fail(
       "missing-os-digest",
       "the OS image digest is missing",
       "send the digest of the booted OS image with the registration",
     );
-  return { ok: true, value: { token, csrPublicKeyPem, capabilities: [...capabilities], osDigest } };
+  if (!OS_DIGEST.test(osDigest))
+    return fail(
+      "invalid-report",
+      "osDigest is not 'sha256:' followed by 64 lowercase hex characters",
+      "send the digest of the booted OS image as sha256:<64 lowercase hex>",
+    );
+  // The boot report checks the hardware values and copies only its own fields.
+  const report = buildBootReport({ osDigest, capabilities: input.hardware });
+  if (!report.ok) return fail("invalid-report", report.cause, report.fix);
+  return {
+    ok: true,
+    value: {
+      token,
+      csrPublicKeyPem,
+      osDigest,
+      hardware: report.value.capabilities,
+      deliveryPublicKey: input.deliveryPublicKey,
+      wireguardPublicKey: input.wireguardPublicKey,
+    },
+  };
 };
 
-// Validates the panel's reply. Anything outside the three expected fields is refused, never passed on.
+const CERTIFICATE_PEM =
+  /^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/;
+
+// Validates the panel's reply against the contract. Anything outside the three expected fields is refused, never passed on.
 export const parseRegistrationResponse = (
   raw: unknown,
 ): Result<RegistrationResponse, RegistrationRefusal> => {
@@ -105,3 +145,62 @@ export const parseRegistrationResponse = (
     );
   return { ok: true, value: { certificatePem, vmId, panelVersion } };
 };
+
+// A refusal of agent-exec while it provisions the keys or reads the host: the registration cannot be sent without them.
+const linkRefusal = (error: ExecLinkError): RegistrationRefusal => ({
+  kind: "keys",
+  cause: error.cause,
+  fix: error.fix,
+});
+
+// Registers this VM with the panel. agent-exec makes the keys (WireGuard, delivery, identity) and reads the host; agent-net
+// only sends their public halves. The request goes to `<panelUrl>/agent/register` with no client certificate: the single-use
+// token protects this path (docs/operations/panel-proxy.md). The reply is the certificate and the VM id, which the caller stores.
+export const registerVm = (input: {
+  readonly panelUrl: string;
+  readonly token: string;
+  readonly link: ExecLinkService;
+}): Effect.Effect<RegistrationResponse, RegistrationRefusal, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const [keys, host] = yield* Effect.all(
+      [
+        input.link.keysProvision().pipe(Effect.mapError(linkRefusal)),
+        input.link.hostProbe().pipe(Effect.mapError(linkRefusal)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const built = buildRegistrationRequest({
+      registrationToken: input.token,
+      csrPublicKeyPem: keys.identityPublicPem,
+      hardware: host.hardware,
+      osDigest: host.osDigest,
+      deliveryPublicKey: keys.deliveryPublicKey,
+      wireguardPublicKey: keys.wireguardPublicKey,
+    });
+    if (!built.ok) return yield* Effect.fail(built.error);
+    const request = yield* HttpClientRequest.post(`${input.panelUrl}${AGENT_REGISTER_PATH}`).pipe(
+      HttpClientRequest.bodyJson(built.value),
+      Effect.mapError(
+        (error): RegistrationRefusal => ({
+          kind: "transport",
+          cause: `the registration could not be encoded: ${message(error)}`,
+          fix: "report this as an agent bug; the request shape is fixed by the contract",
+        }),
+      ),
+    );
+    const client = yield* HttpClient.HttpClient;
+    const reply = yield* client.execute(request).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((response) => response.json),
+      Effect.mapError(
+        (error): RegistrationRefusal => ({
+          kind: "transport",
+          cause: `the panel did not accept the registration: ${message(error)}`,
+          fix: "check the panel URL, that the registration token is unused and not expired (24 h), then start the agent again",
+        }),
+      ),
+    );
+    const parsed = parseRegistrationResponse(reply);
+    if (!parsed.ok) return yield* Effect.fail(parsed.error);
+    return parsed.value;
+  });

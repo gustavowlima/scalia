@@ -100,7 +100,9 @@ describe("loadTelemetryConfig", () => {
         SCALIA_ENVIRONMENT: "production",
       }),
     );
-    expect(error.cause).toContain('"production"');
+    // The refusal names the allowed values and does not echo the rejected value (it could be a secret typed by mistake).
+    expect(error.cause).not.toContain("production");
+    expect(error.cause).toContain("dev, staging, prod");
     expect(error.fix).toContain("dev, staging, prod");
   });
 });

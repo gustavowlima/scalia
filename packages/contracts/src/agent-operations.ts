@@ -1,0 +1,248 @@
+import { Schema } from "effect";
+
+// The closed list of operations the panel may ask an agent to run (ADR-007). One wire contract for both sides: the
+// agent decodes every request with it, and the API builds its requests from the same types, so the two cannot drift.
+
+const NUL = String.fromCharCode(0);
+const noNul = Schema.makeFilter<string>((text) => !text.includes(NUL));
+
+// The OS and image digest: sha256 and 64 lowercase hex characters. agent.ts re-exports it, so both sides use one pattern.
+export const OS_DIGEST = /^sha256:[0-9a-f]{64}$/;
+const DigestRef = Schema.String.check(Schema.isPattern(OS_DIGEST));
+// A replica id is the panel's id: a UUID or a UUIDv7 string. Refused by the agent when it is not a single path segment.
+const ReplicaId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9-]{1,64}$/), noNul);
+
+// Make-before-break, first half: start the replica's copy on this VM. The agent refuses when the digest is not in its
+// image store, when the signature check (cosign by digest, FR-037) fails, or when the replica already runs here.
+export const ReplicaStartOperation = Schema.Struct({
+  op: Schema.Literal("replica.start"),
+  replicaId: ReplicaId,
+  imageDigest: DigestRef,
+  desiredVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+});
+export type ReplicaStartOperation = typeof ReplicaStartOperation.Type;
+
+// Make-before-break, second half: stop the source copy once the target copy reports running. The agent refuses when the
+// replica does not run on this VM, so a retry after success is an explicit refusal, not a silent no-op.
+export const ReplicaStopOperation = Schema.Struct({
+  op: Schema.Literal("replica.stop"),
+  replicaId: ReplicaId,
+});
+export type ReplicaStopOperation = typeof ReplicaStopOperation.Type;
+
+// Decommission: erase the VM's state disk. The agent refuses while any replica runs on the VM or while the VM's
+// certificate is still valid (the panel revokes it first), and refuses without the exact confirm word.
+export const DiskWipeOperation = Schema.Struct({
+  op: Schema.Literal("disk.wipe"),
+  confirm: Schema.Literal("erase-state-disk"),
+});
+export type DiskWipeOperation = typeof DiskWipeOperation.Type;
+
+// The sealed vault's one provisioning (ADR-019, spike D6). The operator names the backend and the agent writes it to the
+// vault record. "luks" makes the LUKS state volume, keyed to the TPM; it needs a usable TPM. "tpm2" seals the copies to the
+// TPM with no volume, and needs a usable TPM. "file" keeps 0400 files on the root disk, so it is taken only with its confirm
+// word. "none" records that the VM has no vault: no volume and no copies, and every vault operation is refused. The agent
+// refuses a second provisioning that names another backend; the same option again is answered with the record.
+export const VaultProvisionOperation = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("vault.provision"),
+    option: Schema.Literals(["luks", "tpm2", "none"]),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("vault.provision"),
+    option: Schema.Literal("file"),
+    confirm: Schema.Literal("root-disk-file-vault"),
+  }),
+]);
+export type VaultProvisionOperation = typeof VaultProvisionOperation.Type;
+
+// The VM operations of the panel's lifecycle (vms/actions.ts), as one union.
+export const VmOperation = Schema.Union([
+  ReplicaStartOperation,
+  ReplicaStopOperation,
+  DiskWipeOperation,
+]);
+export type VmOperation = typeof VmOperation.Type;
+
+// Unit names are the quadlet unit names: lowercase letters, digits and dashes. No shell metacharacter,
+// space, slash or line break can match, so a name cannot change the argv it is placed in.
+const UnitName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/));
+// A quadlet unit as the replica renderer writes it: a [Unit] section followed by a [Container] section.
+const QuadletContents = Schema.String.check(
+  Schema.isPattern(/^\[Unit\]\n[\s\S]*\n\[Container\]\n[\s\S]*$/),
+  noNul,
+);
+// An nftables ruleset as the API renderer writes it: an optional delete line, then the inet scalia table.
+const NftRuleset = Schema.String.check(
+  Schema.isPattern(/^(delete table inet scalia\n)?table inet scalia \{/),
+  noNul,
+);
+
+const QuadletApply = Schema.Struct({
+  op: Schema.Literal("quadlet.apply"),
+  unit: UnitName,
+  contents: QuadletContents,
+});
+const NftablesApply = Schema.Struct({ op: Schema.Literal("nftables.apply"), ruleset: NftRuleset });
+// A WireGuard config as the API renderer writes it. wg syncconf rejects Address and MTU, so the agent strips them
+// from the file and applies them with ip; the schema requires both to be present.
+const WgAddress = /^Address = ([0-9a-fA-F.:/]+)$/m;
+const WgMtu = /^MTU = (\d{3,5})$/m;
+// The config never carries the private key: the agent adds it from its sealed copy (ADR-023), so a config that
+// names one is refused rather than applied.
+const WgConfig = Schema.String.check(
+  Schema.isPattern(/^\[Interface\]\n/),
+  noNul,
+  Schema.makeFilter((text: string) => WgAddress.test(text) && WgMtu.test(text)),
+  Schema.makeFilter((text: string) => !/^PrivateKey\s*=/m.test(text)),
+);
+const WireguardApply = Schema.Struct({ op: Schema.Literal("wireguard.apply"), config: WgConfig });
+const CaddyReload = Schema.Struct({
+  op: Schema.Literal("caddy.reload"),
+  config: Schema.Record(Schema.String, Schema.Unknown),
+});
+const ServiceStart = Schema.Struct({ op: Schema.Literal("service.start"), unit: UnitName });
+const ServiceStop = Schema.Struct({ op: Schema.Literal("service.stop"), unit: UnitName });
+
+// Point-in-time restore (T068, T071): a restored instance is a data directory under the agent's restore root, run as
+// the postgres user. Every field that reaches a path or an argv is pinned by pattern: an instance is a UUID, a stanza
+// is a pgBackRest name, and the point in time is an ISO 8601 instant in UTC (pgBackRest reads a target without a zone
+// as local time).
+const InstanceId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+const StanzaName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/));
+const PointInTime = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/));
+const InstancePort = Schema.Int.check(Schema.isBetween({ minimum: 1024, maximum: 65535 }));
+const PitrRestore = Schema.Struct({
+  op: Schema.Literal("pitr.restore"),
+  instance: InstanceId,
+  stanza: StanzaName,
+  pointInTime: PointInTime,
+});
+const PitrStart = Schema.Struct({
+  op: Schema.Literal("pitr.start"),
+  instance: InstanceId,
+  port: InstancePort,
+});
+const PitrCheck = Schema.Struct({
+  op: Schema.Literal("pitr.check"),
+  instance: InstanceId,
+  port: InstancePort,
+});
+const PitrStop = Schema.Struct({ op: Schema.Literal("pitr.stop"), instance: InstanceId });
+const PitrDiscard = Schema.Struct({ op: Schema.Literal("pitr.discard"), instance: InstanceId });
+
+// Per-project bridge (T050). The name is scalia- and 8 hex characters: 15 characters, the interface name limit.
+const BridgeName = Schema.String.check(Schema.isPattern(/^scalia-[0-9a-f]{8}$/));
+const Cidr = Schema.String.check(Schema.isPattern(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/));
+const BridgeMtu = Schema.Int.check(Schema.isBetween({ minimum: 576, maximum: 9000 }));
+const BridgeApply = Schema.Struct({
+  op: Schema.Literal("bridge.apply"),
+  name: BridgeName,
+  address: Cidr,
+  mtu: BridgeMtu,
+});
+
+// A host of a certificate: a DNS name, or a wildcard whose first label is *. The agent names its files from it (certificate-install.ts).
+const Host = Schema.String.check(
+  Schema.isPattern(/^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
+  noNul,
+);
+// A sealed value as packages/delivery seals it: AES-256-GCM, base64 ciphertext and nonce.
+const SealedValue = Schema.Struct({ ciphertext: Schema.String, nonce: Schema.String });
+// A delivery bundle as packages/delivery's deliverToVm seals it for one edge's delivery key. The panel's DeliveryBundle type
+// has this shape, so it is sent as it is; the bundle carries no field the agent does not open.
+const DeliveryBundleWire = Schema.Struct({
+  v: Schema.Literal(1),
+  ephemeralPublicKey: Schema.String,
+  items: Schema.Array(SealedValue),
+});
+// Installs one host's certificate and key on this edge (ADR-010, ADR-025). The bundle's items are tls-cert:<host> and
+// tls-key:<host>, both at this version. The agent refuses when this VM has no delivery key, when a value does not open, when
+// the certificate does not parse or the key does not belong to it, and when Caddy refuses the reload.
+const CertificateInstall = Schema.Struct({
+  op: Schema.Literal("certificate.install"),
+  host: Host,
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  bundle: DeliveryBundleWire,
+});
+export type CertificateInstallOperation = typeof CertificateInstall.Type;
+
+// Probes one replica once, from the VM, at its address on the pair bridge: the agent answers with the probe's result only.
+// The path is a plain URL path (no query, no shell character); the address is an IPv4 address without a scheme.
+const ProbeAddress = Schema.String.check(Schema.isPattern(/^(\d{1,3}\.){3}\d{1,3}$/));
+const ProbePort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
+const ProbePath = Schema.String.check(Schema.isPattern(/^\/[A-Za-z0-9._~/-]{0,200}$/));
+export const ReplicaHealthOperation = Schema.Struct({
+  op: Schema.Literal("replica.health"),
+  replicaId: ReplicaId,
+  address: ProbeAddress,
+  port: ProbePort,
+  path: ProbePath,
+});
+export type ReplicaHealthOperation = typeof ReplicaHealthOperation.Type;
+
+// Pulls one image into the VM's podman store, by digest. The agent only pulls it: replica.start verifies its signature there.
+const ImageReference = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$/),
+);
+const ImagePull = Schema.Struct({
+  op: Schema.Literal("image.pull"),
+  reference: ImageReference,
+});
+
+export const AgentOperation = Schema.Union([
+  QuadletApply,
+  NftablesApply,
+  WireguardApply,
+  CaddyReload,
+  ServiceStart,
+  ServiceStop,
+  PitrRestore,
+  PitrStart,
+  PitrCheck,
+  PitrStop,
+  PitrDiscard,
+  BridgeApply,
+  ImagePull,
+  ReplicaHealthOperation,
+  ReplicaStartOperation,
+  ReplicaStopOperation,
+  DiskWipeOperation,
+  VaultProvisionOperation,
+  CertificateInstall,
+]);
+export type AgentOperation = typeof AgentOperation.Type;
+
+// The WireGuard operation, as the API sends it (the config is built by apps/api/src/network/wireguard.ts).
+export type WireguardOperation = Extract<AgentOperation, { readonly op: "wireguard.apply" }>;
+
+// The operations of a point-in-time restore: what the API's restore driver sends.
+export type RestoreOperation = Extract<
+  AgentOperation,
+  { readonly op: "pitr.restore" | "pitr.start" | "pitr.check" | "pitr.discard" }
+>;
+
+// The closed list, in the order the union declares it. Kept beside the union so a new member is added in one place.
+export const OPERATION_NAMES = [
+  "quadlet.apply",
+  "nftables.apply",
+  "wireguard.apply",
+  "caddy.reload",
+  "service.start",
+  "service.stop",
+  "pitr.restore",
+  "pitr.start",
+  "pitr.check",
+  "pitr.stop",
+  "pitr.discard",
+  "bridge.apply",
+  "image.pull",
+  "replica.health",
+  "replica.start",
+  "replica.stop",
+  "disk.wipe",
+  "vault.provision",
+  "certificate.install",
+] as const;

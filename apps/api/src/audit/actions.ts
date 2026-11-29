@@ -14,6 +14,9 @@ export const domainAdd = defineAuditAction("domain.add");
 export const projectCreate = defineAuditAction("project.create");
 export const envCreate = defineAuditAction("env.create");
 export const serviceCreate = defineAuditAction("service.create");
+// Spec 003 (FR-009): one event per changed platform value of a service. Detail: the field and the previous and new value.
+export const platformValueSet = defineAuditAction("platform.value.set");
+export const serviceUpdate = defineAuditAction("service.update");
 export const vmRegistrationTokenCreate = defineAuditAction("vm.createRegistrationToken");
 
 export const panelAuditActions = {
@@ -30,6 +33,8 @@ export const panelAuditActions = {
   projectCreate,
   envCreate,
   serviceCreate,
+  serviceUpdate,
+  platformValueSet,
   vmRegistrationTokenCreate,
 } as const;
 
@@ -43,6 +48,7 @@ export const localAuditActions = {
   storageConnect: defineAuditAction("storage.connect"),
   storageRemove: defineAuditAction("storage.remove"),
   databaseCreate: defineAuditAction("database.create"),
+  databaseUpdate: defineAuditAction("database.update"),
   databaseDelete: defineAuditAction("database.delete"),
   restoreConfirm: defineAuditAction("restore.confirm"),
   restoreDiscard: defineAuditAction("restore.discard"),
@@ -50,6 +56,7 @@ export const localAuditActions = {
   domainRemove: defineAuditAction("domain.remove"),
   vmCordon: defineAuditAction("vm.cordon"),
   vmUncordon: defineAuditAction("vm.uncordon"),
+  vmMaintenance: defineAuditAction("vm.maintenance"),
   auditQuery: defineAuditAction("audit.query"),
   auditExport: defineAuditAction("audit.export"),
 } as const;

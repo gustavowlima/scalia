@@ -1,0 +1,145 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "79eafa39-874c-4b22-a511-831a82196ffa",
+  "prevIds": [
+    "4d388d57-4b3d-4d65-9c1c-85beefc98b25"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "registration_claim"
+      ],
+      "writes": [
+        "s|tbl|public.registration_claim",
+        "n|tbl|public.registration_claim",
+        "e|tbl|public.registration_claim",
+        "n|rel|public.registration_claim",
+        "n|type|public.registration_claim",
+        "n|rel|public.registration_claim_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "registration_claim"
+      ],
+      "writes": [
+        "s|fk|public.registration_claim.registration_claim_token_hash_registration_token_hash_fkey",
+        "n|fk|public.registration_claim.registration_claim_token_hash_registration_token_hash_fkey",
+        "e|fk|public.registration_claim.registration_claim_token_hash_registration_token_hash_fkey",
+        "n|con|public.registration_claim.registration_claim_token_hash_registration_token_hash_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.registration_claim",
+        "n|sch|public",
+        "n|tbl|public.registration_token",
+        "n|sch|public",
+        "n|col|public.registration_claim.token_hash",
+        "n|col|public.registration_token.hash",
+        "e|uniqueness|public.registration_token.hash"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "registration_claim",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_claim",
+        "name": "token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_claim",
+        "name": "vm_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_claim",
+        "name": "claimed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_claim",
+        "name": "registration_claim_token_hash_registration_token_hash_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "token_hash"
+        ],
+        "schemaTo": "public",
+        "tableTo": "registration_token",
+        "columnsTo": [
+          "hash"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "registration_claim",
+        "name": "registration_claim_pkey",
+        "columns": [
+          "token_hash"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

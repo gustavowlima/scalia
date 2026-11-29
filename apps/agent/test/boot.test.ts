@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SealedSecrets } from "@/reconcile/boot";
-import { bootRecovery } from "@/reconcile/boot";
+import { bootRecovery, SecretsRestoreError } from "@/reconcile/boot";
 import type { DesiredStateStore } from "@/reconcile/store";
 import { createDesiredStateStore } from "@/reconcile/store";
 import type { Executor, Replica } from "@/reconcile/types";
@@ -119,4 +119,46 @@ test("a failing secret step is reported and the replicas are still converged", a
   } else {
     throw new Error("expected an applied report");
   }
+});
+
+test("a sealed-secrets refusal is reported with the fix the restore gave, and the replicas still converge", async () => {
+  await store.save({ version: 2, replicas: [replica("web-2")] });
+  const { executor, calls } = fakeRuntime([]);
+  const sealed: SealedSecrets = {
+    apply: async () => {
+      throw new SecretsRestoreError(
+        "the sealed copy does not decode",
+        "deliver the secrets again from the panel",
+      );
+    },
+  };
+  const result = await bootRecovery(store, executor, sealed, 0);
+  expect(calls).toEqual(["start web-2"]);
+  if (result.ok && result.value.kind === "applied") {
+    expect(result.value.steps[0]).toEqual({
+      name: "sealed-secrets",
+      status: "failed",
+      cause: "the sealed copy does not decode",
+      fix: "deliver the secrets again from the panel",
+    });
+  } else {
+    throw new Error("expected an applied report");
+  }
+});
+
+test("a saved state that cannot be read is a refusal, not a crash: boot still returns", async () => {
+  const broken: DesiredStateStore = {
+    load: async () => {
+      throw new Error("disk gone");
+    },
+    save: store.save,
+  };
+  const { executor, sealed, calls } = fakeRuntime([]);
+  const result = await bootRecovery(broken, executor, sealed, 0);
+  expect(result.ok).toBe(false);
+  if (!result.ok) {
+    expect(result.error.kind).toBe("io");
+    expect(result.error.cause).toContain("disk gone");
+  }
+  expect(calls).toEqual([]);
 });

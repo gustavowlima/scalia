@@ -1,0 +1,18 @@
+# Tasks: Firewall por VM aplicado pelo painel
+
+Plan: [plan.md](./plan.md). Spec: [spec.md](./spec.md). Verify each task with `bun test <file>` (in `apps/api`), `bun run typecheck` and `bunx biome ci .` before moving on.
+
+- [x] T001 [P] Write `apps/api/test/vm-address.test.ts`: `nextVmWgIp` gives 10.200.0.1 for no held addresses, skips held ones, and refuses when the range is full (FR-008)
+- [x] T002 Implement `nextVmWgIp(held: ReadonlyArray<string>)` in `apps/api/src/network/ipam.ts` on top of `vmWgIp` and `firstFreeIndex` (FR-008) — verify: `bun test test/vm-address.test.ts`
+- [x] T003 [P] Write `apps/api/test/vm-firewall.test.ts`: the builder groups live replicas per environment into one pair with the bridge name, the replica addresses and the union of service ports; a stopped replica is absent; edges are the wgIp of edge VMs only; a VM with no edge opens no port (FR-001, FR-002, FR-004, FR-009)
+- [x] T004 Implement `vmRuleset` in `apps/api/src/network/vm-firewall.ts` (pure, returns a `Result` with the renderer's text) — verify: `bun test test/vm-firewall.test.ts`
+- [x] T005 Add `wgIp?: string` to `VmRecord` in `apps/api/src/rpc/store.ts` and to the in-memory `vms.put`; write it in `apps/api/src/rpc/pg-store.ts` into `vm.wg_ip` and read it back in `toVm` — verify: `bun test test/rpc-storage-db.test.ts test/rpc-wiring.test.ts`
+- [x] T006 Assign `wgIp` at registration in `apps/api/src/agent/register.ts` with `nextVmWgIp` over the stored VMs' addresses; refuse with 409 when the range is full (FR-008) — verify: `bun test test/agent-register.test.ts`
+- [x] T007 [P] Write `apps/api/test/vm-firewall-apply.test.ts` with fake `FirewallRows` and a fake agent: `applyVmFirewall` sends one `nftables.apply` with the rendered text; an agent refusal is a `Conflict` naming the VM, the cause and the fix; the fake records the text (FR-003, FR-006, FR-007)
+- [x] T008 Implement `FirewallRows` port and Postgres layer in `apps/api/src/deploy/firewall-rows.ts` (replicas of a VM with status placed or running, service port, environment; VMs with edge role and wgIp), following `apps/api/src/deploy/replica-rows.ts`
+- [x] T009 Implement `applyVmFirewall(vmId)` in `apps/api/src/deploy/vm-firewall.ts` — verify: `bun test test/vm-firewall-apply.test.ts`
+- [x] T010 Change `createReplica` in `apps/api/src/deploy/replica-start.ts` to call `applyVmFirewall(placed.vmId)` right after `bridge.apply`, refusing the placement with its cause on failure (FR-001, FR-006); update the operation-order expectations in `apps/api/test/deploy-replicas.test.ts` for the new `nftables.apply` (plan decision 1) — verify: `bun test test/deploy-replicas.test.ts`
+- [x] T011 Change the superseded stop and the rollback in `apps/api/src/deploy/replica-start.ts` to re-apply the VM's ruleset after a replica is marked stopped (FR-004); add tests in `apps/api/test/deploy-replicas.test.ts` — verify: `bun test test/deploy-replicas.test.ts`
+- [x] T012 (done: a hook passed through the server options, `onEdgeRegistered`, instead of widening the route) Re-apply rulesets on edge registration in `apps/api/src/agent/register.ts` to every VM with a live replica (FR-004); if the route cannot take `AgentHub` without a wider change, record the gap in `docs/debt.md` instead — verify: `bun test test/agent-register.test.ts`
+- [x] T013 Run `bun run typecheck`, `bunx biome ci .` and `bun test` in `apps/api`; report the counts
+- [x] T014 Mesh check on the test VM with the panel-built ruleset (two namespaces, edge in one VM, replica of another project in the other): the declared port is reachable only from the edge; record the output in `specs/vm-firewall-ruleset/verification.md`

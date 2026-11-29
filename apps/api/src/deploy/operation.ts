@@ -1,8 +1,10 @@
 // Deploy operation engine (T039). A deploy moves through DeployPhase one step at a time.
 // Each step is keyed for idempotency and each phase change is persisted, so a restarted panel
 // resumes from the stored record without repeating a finished step.
-// Plain TypeScript, no Effect: the flow is a short sequence of injected async calls.
+// Plain TypeScript: the flow is a short sequence of injected async calls. The one Effect call is the log of a step's raw
+// error (runOnce), which runs at that Promise boundary.
 import { canTransition, DeployPhase as DeployPhaseMachine } from "@scalia/domain";
+import { Effect } from "effect";
 
 // Phases and transitions come from the domain state machine (packages/domain/src/states.ts).
 export type DeployPhase = keyof typeof DeployPhaseMachine;
@@ -15,9 +17,11 @@ export type OperationRecord = {
   readonly completedSteps: ReadonlyArray<ForwardStep>;
 };
 
+// detail is the raw error text of a step that threw. It stays on the stored outcome for the operator and is never part
+// of cause or fix, which are the only texts a screen shows.
 export type StepOutcome =
   | { readonly ok: true }
-  | { readonly ok: false; readonly cause: string; readonly fix: string };
+  | { readonly ok: false; readonly cause: string; readonly fix: string; readonly detail?: string };
 
 export type Steps = Readonly<Record<ForwardStep | "rollback", () => Promise<StepOutcome>>>;
 
@@ -84,10 +88,19 @@ export const runOnce = async (
   try {
     outcome = await effect();
   } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    // Promise boundary: the engine is async, so the Effect log runs here. The log names the error class only; the raw text stays in the outcome detail.
+    const name = error instanceof Error ? error.name : "non-Error value";
+    await Effect.runPromise(
+      Effect.logError(
+        `deploy step ${key} stopped with an error (${name}); the outcome detail has the text`,
+      ),
+    );
     outcome = {
       ok: false,
-      cause: `Step ${key} threw: ${error instanceof Error ? error.message : String(error)}`,
-      fix: "Read the step's error on the panel, then start a new deploy.",
+      cause: "the step stopped with an error before it reported an outcome",
+      fix: "Check the replicas and the live route for this service, then start a new deploy.",
+      detail,
     };
   }
   ledger.set(key, outcome);

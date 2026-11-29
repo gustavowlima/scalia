@@ -31,3 +31,8 @@ export const authorize = (role: Role, action: Action): Forbidden | null =>
         cause: `role "${role}" is not allowed to "${action}"`,
         fix: "Ask an owner or admin of the organization or project for a role that includes this action",
       });
+
+// A token's role applies only while its owner's role covers every action the token's role grants (FR-043): demoting the
+// owner also narrows the tokens the owner created.
+export const coversRole = (ownerRole: Role, tokenRole: Role): boolean =>
+  ACTIONS.every((action) => !can(tokenRole, action) || can(ownerRole, action));

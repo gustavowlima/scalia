@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { redact } from "@/exec/redact";
+import { Effect } from "effect";
+import { Redactor, redact } from "@/exec/redact";
 
 test("exact secret values are replaced wherever they appear", () => {
   const result = redact("user=alice pass=hunter22hunter22 again hunter22hunter22", [
@@ -64,4 +65,19 @@ test("a line with nothing to redact is returned unchanged", () => {
 test("regex metacharacters in a secret are matched literally", () => {
   const result = redact("v=a.*b+(c)[d]", ["a.*b+(c)[d]"]);
   expect(result.text).toBe("v=[REDACTED]");
+});
+
+// The Redactor holds the exact values this agent was given and applies the same rule to every line it returns.
+test("a value remembered by the redactor is hidden from every later line, and tokens are hidden without a value", async () => {
+  const text = await Effect.runPromise(
+    Effect.gen(function* () {
+      const redactor = yield* Redactor;
+      yield* redactor.remember(["hunter22hunter22"]);
+      return [
+        yield* redactor.text("pass=hunter22hunter22"),
+        yield* redactor.text("key AKIAIOSFODNN7EXAMPLE"),
+      ];
+    }).pipe(Effect.provide(Redactor.layer)),
+  );
+  expect(text).toEqual(["pass=[REDACTED]", "key [REDACTED]"]);
 });

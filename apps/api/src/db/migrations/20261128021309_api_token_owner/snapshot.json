@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "dbbf6de6-a07f-492a-ae67-e97d648c8332",
+  "prevIds": [
+    "79eafa39-874c-4b22-a511-831a82196ffa"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "api_token",
+        "owner_user_id"
+      ],
+      "writes": [
+        "s|col|public.api_token.owner_user_id",
+        "n|col|public.api_token.owner_user_id",
+        "e|col|public.api_token.owner_user_id"
+      ],
+      "reads": [
+        "n|tbl|public.api_token",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "api_token",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+# syntax=docker/dockerfile:1
+#
+# Witness VM image (ADR-029): a third etcd voter, so the control-plane DCS keeps quorum when one control VM is lost.
+# It runs etcd and WireGuard only. No panel, no PostgreSQL, no registry, no containers.
+# Base: CentOS Stream 10 bootc (ADR-006). Pins: base by digest, RPMs by exact NEVRA, binaries by sha256.
+#
+# Build from the repository root:
+#   podman build --ignorefile images/containerignore -f images/bootc/witness/Containerfile -t scalia-witness .
+#
+# No secret is baked in. Provisioning writes /etc/wireguard/wg0.conf, /etc/etcd/etcd.yaml (from config/etcd/) and
+# /etc/etcd/tls/* at install time.
+
+ARG BOOTC_BASE=quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87
+
+FROM ${BOOTC_BASE}
+
+ARG ETCD_VERSION=v3.7.4
+ARG ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
+
+LABEL org.opencontainers.image.title="scalia-witness" \
+      org.opencontainers.image.description="Scalia witness VM: third etcd member of the control-plane DCS"
+STOPSIGNAL SIGRTMIN+3
+
+RUN dnf -y install --setopt=install_weak_deps=False \
+      wireguard-tools-1.0.20250521-1.el10 \
+      nftables-1.1.7-1.el10 \
+      openscap-scanner-1.4.6-1.el10 \
+      scap-security-guide-0.1.82-1.el10 \
+ && dnf clean all \
+ && rm -rf /var/cache/dnf /var/lib/dnf
+
+RUN set -eu; \
+    [ "$(uname -m)" = x86_64 ] || { echo "no checksum pinned for $(uname -m)" >&2; exit 1; }; \
+    work="$(mktemp -d)"; cd "$work"; \
+    curl -fsSLO "https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-amd64.tar.gz"; \
+    echo "${ETCD_SHA256}  etcd-${ETCD_VERSION}-linux-amd64.tar.gz" | sha256sum -c -; \
+    tar -xzf "etcd-${ETCD_VERSION}-linux-amd64.tar.gz"; \
+    install -m 0755 "etcd-${ETCD_VERSION}-linux-amd64/etcd" "etcd-${ETCD_VERSION}-linux-amd64/etcdctl" /usr/bin/; \
+    cd /; rm -rf "$work"
+
+COPY images/bootc/common/sysusers.d/ /usr/lib/sysusers.d/
+COPY images/bootc/common/cis/sysctl.d/ /usr/lib/sysctl.d/
+COPY images/bootc/common/cis/modprobe.d/ /usr/lib/modprobe.d/
+COPY images/bootc/common/cis/audit/scalia.rules /etc/audit/rules.d/scalia.rules
+COPY images/bootc/common/systemd/etcd.service /usr/lib/systemd/system/etcd.service
+COPY images/bootc/witness/config/etcd/etcd.yaml /etc/etcd/etcd.yaml
+
+RUN systemctl enable etcd.service wg-quick@wg0.service \
+ && systemctl mask sshd.service sshd.socket
+
+# CIS baseline as a report only (see the control Containerfile, step 6).
+RUN mkdir -p /usr/share/scalia/cis \
+ && (oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_server_l1 \
+       --results /usr/share/scalia/cis/results.xml --report /usr/share/scalia/cis/report.html \
+       /usr/share/xml/scap/ssg/content/ssg-cs10-ds.xml || echo "oscap exit $? (CIS findings recorded in report.html)")
+
+RUN bootc container lint

@@ -1,0 +1,99 @@
+name: Postgres image
+
+# Builds the Scalia PostgreSQL image with Buildah (Podman's builder): no Docker and no runtime socket (specs/001-foundation-mvp/plan.md, ADR-020).
+# It signs the image digest with cosign (ADR-008, ADR-022: the signing key lives in CI in phase 1) and pushes it to GHCR.
+# The image is then copied to the Zot registry from inside the WireGuard mesh (T092). GitHub runners are outside the mesh,
+# so they cannot push to Zot directly. The decision and what it changed: docs/operations/ci.md.
+#
+# Every action is pinned by its full commit SHA; the release it was checked against is in the comment after it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "images/postgres/**"
+      - ".github/workflows/postgres-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-sign-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # GHCR needs a lowercase name. The repository owner is lowercase for the current account.
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+      IMAGE_NAME: scalia-postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GitHub's ubuntu images include buildah. The action runs buildah, and falls back to podman if buildah is missing.
+      - name: Build
+        id: build
+        uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          tags: ${{ github.sha }}
+          containerfiles: images/postgres/Containerfile
+          context: images/postgres
+          # OCI image format: the cosign referrer mode below (oci-1-1) stores the signature next to an OCI manifest.
+          oci: "true"
+
+      - name: Log in to GHCR
+        uses: redhat-actions/podman-login@50c2d9a331bb67c8fdab99b86455fad05e2e3252 # v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        id: push
+        uses: redhat-actions/push-to-registry@94ade333c38ecc0e60e94785125d9a52ca423b37 # v3.0.0
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          tags: ${{ github.sha }}
+          registry: ${{ env.REGISTRY }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Sign the image digest
+        env:
+          # Repository secrets. The private key never leaves CI and is never written to disk in plain text by this step.
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          COSIGN_EXPERIMENTAL: "1"
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          # Sign the digest, never a tag. No transparency-log upload: the image name stays off the public Rekor log.
+          # The signature is stored as an OCI referrer (spike D4, cosign v3.1.6).
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
+            --tlog-upload=false --use-signing-config=false \
+            --registry-referrers-mode oci-1-1 \
+            "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+
+      - name: Verify the signature
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          # The public key is committed at images/cosign.pub (created once in the key ceremony; see the T065 report).
+          cosign verify --key images/cosign.pub --insecure-ignore-tlog=true "${REGISTRY}/${IMAGE_NAME}@${DIGEST}" > /dev/null
+          echo "Signature verified for ${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: echo "${REGISTRY}/${IMAGE_NAME}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"

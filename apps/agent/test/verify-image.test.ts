@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type SignatureCheck, verifyImageSignature } from "@/exec/verify-image";
+import { CosignFailure, type SignatureCheck, verifyImageSignature } from "@/exec/verify-image";
 
 const digest = `sha256:${"a".repeat(64)}`;
 const reference = `registry.internal/app@${digest}`;
@@ -102,4 +102,22 @@ test("the verifier is never called with a tag", async () => {
   });
   expect(seen.length).toBeGreaterThan(0);
   for (const value of seen) expect(value).toMatch(/@sha256:[a-f0-9]{64}$/);
+});
+
+test("a check that fails for a reason of its own keeps that reason's fix, not the generic one", async () => {
+  const registryFix = "check that this VM can reach the registry, then send the operation again";
+  const outcome = await verifyImageSignature({
+    digestReference: reference,
+    signatureEvidence: ["sig-trusted"],
+    organizationKeys: [trusted],
+    verifier: () => {
+      throw new CosignFailure("cosign could not read the signatures", registryFix);
+    },
+  });
+  expect(outcome.ok).toBe(false);
+  if (!outcome.ok) {
+    expect(outcome.error.kind).toBe("verifier_failed");
+    expect(outcome.error.cause).toContain("cosign could not read the signatures");
+    expect(outcome.error.fix).toBe(registryFix);
+  }
 });

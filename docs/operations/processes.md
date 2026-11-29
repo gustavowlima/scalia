@@ -1,0 +1,185 @@
+# Processes: panel and agent
+
+Status: **partial**. This page is the reference for the processes an operator runs: the panel (`apps/api`) on the control VMs, and the agent (`apps/agent`) on the app VMs, which is two processes: `agent-net` (unprivileged) and `agent-exec` (root). Every variable name, flag, path and unit name below was checked against the code and the image files. The steps that bring the VMs up are in the [install guide](install.md). The TLS proxy in front of the panel and the registration flow are in [panel-proxy.md](panel-proxy.md). The VM runbook is [runbook-vm.md](runbook-vm.md).
+
+## 1. Panel
+
+### Start
+
+- From a checkout: `bun run start` in `apps/api` (`bun src/index.ts`). The schema step is `bun run db:migrate` (`bun src/db/migrate.ts`).
+- In the control VM image: `/usr/libexec/scalia/scalia-api`, built from `apps/api/src/index.ts` (`PANEL_ENTRY`), and `/usr/libexec/scalia/scalia-migrate`, built from `apps/api/src/db/migrate.ts` (`MIGRATE_ENTRY`). The panel unit sets `SCALIA_WEB_DIST=/usr/share/scalia/web` and `SCALIA_MIGRATIONS_DIR=/usr/share/scalia/migrations`.
+
+### Settings
+
+The panel reads its settings from the environment. It refuses to start when a required one is missing or wrong: it prints one line per problem, `scalia api: refusing to start: <cause>` followed by `fix: <how to fix it>`, lists every problem in one go, and exits with code 1.
+
+Required (`apps/api/src/index.ts`, `REQUIRED`):
+
+| Variable | What it is | Refusal when missing or wrong |
+|---|---|---|
+| `SCALIA_DB_URL` | Postgres URL of the panel database | `SCALIA_DB_URL is not set` |
+| `BETTER_AUTH_SECRET` | Secret that signs sessions. At least 32 characters | `is not set`; a shorter value stops the start with `BETTER_AUTH_SECRET is N characters, below the minimum of 32` (checked when auth starts, after the CA files load) |
+| `BETTER_AUTH_URL` | Public address of the panel, for example `https://panel.example.com`. The code does not check the scheme; use `https` | `BETTER_AUTH_URL is not set` |
+| `SCALIA_AGENT_CA_CERT` | PEM file of the intermediate agent CA certificate | `is not set`; a file that does not load stops the start with `the agent CA files do not load` |
+| `SCALIA_AGENT_CA_KEY` | PKCS#8 PEM file of the intermediate agent CA key | `is not set`; same load check as the certificate |
+
+Optional:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCALIA_API_HOST` | `127.0.0.1` | Address the HTTP server binds to. Keep it on loopback: the TLS proxy is the only front |
+| `SCALIA_API_PORT` | `8080` | Port of the HTTP server. Must be 1 to 65535, otherwise refused with `is not a port number` |
+| `SCALIA_WEB_DIST` | unset | Directory of the built web app. When set, the panel serves it |
+| `SCALIA_PANEL_VERSION` | `0.0.0` | Version the panel reports to agents at registration |
+| `SCALIA_MIGRATIONS_DIR` | `migrations` next to `db/migrate.ts` | Folder of the migrations. The preflight and the schema step both read it |
+
+Telemetry (`apps/api/src/otel.ts`, ADR-034). It is off unless `SCALIA_OTLP_LOGS_ENDPOINT` is set:
+
+| Variable | Meaning | Refusal |
+|---|---|---|
+| `SCALIA_OTLP_LOGS_ENDPOINT` | OTLP base URL of VictoriaLogs, for example `https://victorialogs.example.internal:9428/insert/opentelemetry`. evlog appends `/v1/logs` | not a URL; `https` is required, and `http` only for `127.0.0.1` or `localhost` |
+| `SCALIA_OTLP_TOKEN_FILE` | File with the bearer token for that endpoint. Required when the endpoint is set. The process reads it at start, so it must be readable by the `scalia-panel` user | unset; the file does not exist; the file is empty |
+| `SCALIA_ENVIRONMENT` | `dev`, `staging` or `prod`. Sent as `deployment.environment.name` | required when the endpoint is set; any other value is refused |
+
+Routes the process serves: `GET /health`, `/rpc` (requests) and `/rpc/ws` (streams, WebSocket), `/api/auth/*` (Better Auth), `GET /agent/sync` (WebSocket) and `POST /agent/register`. The agent routes are behind the TLS proxy (section 2 of [panel-proxy.md](panel-proxy.md)).
+
+### What the process does, in order
+
+1. Reads and checks the settings above. Every problem is listed, then it exits with 1.
+2. **Preflight** (`preflight` in `apps/api/src/index.ts`). It reads the telemetry settings and creates the OTLP drain when they are set. Then it compares the migrations folder with the database journal. If any migration is pending, it refuses with `N migration(s) are not applied to the panel database` and exits with 1. The panel does not migrate by itself.
+3. Loads the intermediate agent CA from its two files.
+4. Opens the Postgres store and reads the audit chain heads, so the hash chains continue after a restart. The audit drain is installed; the telemetry drain is added beside it.
+5. Creates the auth layer, the agent hub, and the HTTP server.
+6. Starts the scheduled jobs: backup alerts and certificate renewal.
+
+A failure in the server or the jobs ends the process. `SIGTERM` and `SIGINT` close the server and flush the audit drain before exit.
+
+### Schema step (migrate)
+
+`apps/api/src/db/migrate.ts` applies the pending migrations in one transaction and exits 0 (`schema is up to date` or `applied N migration(s)`). It exits 1 with the cause and the fix when it cannot. It reads only `SCALIA_DB_URL` and `SCALIA_MIGRATIONS_DIR`.
+
+In the control image this is `scalia-panel-migrate.service`, a oneshot that runs before the panel on every start. It has its own env file, `/etc/scalia/migrate.env`, with only `SCALIA_DB_URL` (the template is `images/bootc/control/config/env/migrate.env.tmpl`). The panel's env file holds the Better Auth secret and the agent CA paths, and the migrate step does not read it.
+
+### Known gaps
+
+- **Renewal always fails.** The renewal job has no ACME account, no data key and no edge routes, so each renewal fails with that cause and the backup and renewal alerts fire inside the 21-day window (`apps/api/src/index.ts`, `renewalNotConfigured`).
+- **Agent CA files have no source.** The CA key is meant to be sealed to the TPM (T020, not done). Until then the two files come from provisioning, and the docs do not define where they come from.
+- **`BETTER_AUTH_URL` is not checked for `https`.** The panel does not refuse an `http` address. Provisioning must write an `https` address.
+
+## 2. Agent
+
+The agent is two processes (ADR-007). Both are built from `apps/agent` in the app image (`images/bootc/app/Containerfile`):
+
+| Process | Entry | User | What it does |
+|---|---|---|---|
+| `agent-net` | `apps/agent/src/main.ts` | `scalia-agent` | Boot recovery, registration, the panel link (wss with the VM's certificate), the DNS server. It never runs a privileged command: every operation goes to `agent-exec` over the exec socket |
+| `agent-exec` | `apps/agent/src/exec-main.ts` | `root` | Serves the exec socket. It runs only the closed operation list (`packages/contracts/src/agent-exec.ts`). It never runs a shell string |
+
+### Start
+
+- From a checkout: `bun run start` in `apps/agent` (`bun run src/main.ts`) for `agent-net`. `agent-exec` runs as root from `src/exec-main.ts`; it refuses to start as anyone else.
+- In the app VM image: `scalia-agent-exec.service` runs `/usr/libexec/scalia/agent-exec`, and `scalia-agent-net.service` runs `/usr/libexec/scalia/agent-net`.
+
+### Settings: agent-net
+
+Each setting is a flag or an environment variable. A flag wins over the variable. Flags use the form `--name=value` only. Any other argument is refused.
+
+| Setting | Flag | Environment | Default | Refused when |
+|---|---|---|---|---|
+| Panel base URL | `--panel-url` | `SCALIA_PANEL_URL` | `https://127.0.0.1:8443` | not a URL, or not `https:`. The registration token and the link's certificate must not travel in clear |
+| State directory | `--state-dir` | `SCALIA_STATE_DIR` | `/var/lib/scalia/state` | not an absolute path |
+| Exec socket | `--exec-socket` | `SCALIA_EXEC_SOCKET` | `/run/scalia/agent-exec.sock` | not an absolute path |
+| DNS server bind | `--dns-bind` | `SCALIA_DNS_BIND` | unset: DNS is off | not `IPv4:port`, for example `10.96.0.1:53` (the bridge gateway) |
+| Registration token | not a flag | `SCALIA_REGISTRATION_TOKEN` | unset | never refused. Environment only, so the token does not show in the process list |
+
+Notes:
+
+- The default panel URL points at loopback, so a bare start never reaches a remote panel. The template for `/etc/scalia/agent.env` (`images/bootc/app/config/env/agent.env.tmpl`) sets `SCALIA_PANEL_URL=https://<PANEL_HOST>:8443`. `PANEL_HOST` is the panel's name, not its IP (see [panel-proxy.md](panel-proxy.md)).
+- The link itself is `wss:` on the same host, derived from the `https:` URL.
+- A refusal exits with code 2 and prints `configuration refused: <cause>. Fix: <how>`. A failure while running exits with code 1. A stop on `SIGTERM` or `SIGINT` exits with code 0.
+
+### Settings: agent-exec
+
+`agent-exec` takes no arguments; a flag is refused. It reads two environment variables, both with defaults, and the app unit sets neither:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SCALIA_EXEC_SOCKET` | `/run/scalia/agent-exec.sock` | Socket it serves. Must be absolute |
+| `SCALIA_EXEC_GROUP` | `scalia-agent` | Group allowed to open the socket. Must exist (created by `images/bootc/common/sysusers.d/scalia.conf`) |
+
+Socket and directory: the socket directory `/run/scalia` is root-owned, mode `0755`; the socket is owned by `root:scalia-agent` with mode `0660` (`apps/agent/src/exec/exec-socket.ts`). Only root and the `scalia-agent` group, which is the `agent-net` user alone, can connect. `agent-exec` refuses to start when it is not root (`agent-exec must run as root`) or when the group does not exist (`the group ... does not exist`), each with a fix line, and exits with code 2.
+
+### Files in the state directory
+
+| File | Content |
+|---|---|
+| `desired.json` | Last desired state from the panel, with its version. Used by boot recovery |
+| `sync-cursor.json` | Number of the last event the agent acknowledged |
+| `identity.json` | `vmId`, `certificatePem` and `panelVersion` from registration. No private key |
+
+The private keys (WireGuard, delivery and the identity key of the link) are made by `agent-exec` and sealed on the VM under `/var/lib/scalia-exec` (ADR-019). `agent-net` gets the identity key only for the TLS handshake, in memory. The app unit's `StateDirectory=scalia` gives `scalia-agent` `/var/lib/scalia`, which holds the three files above.
+
+### What the process does, in order
+
+1. **Boot recovery** from the saved state and the sealed secrets on local disk. This runs without the panel, so the replicas come back while the panel is down. A failure is logged and does not stop the rest.
+2. **Registration**, only when `identity.json` does not exist. It needs `SCALIA_REGISTRATION_TOKEN`. Without it, the agent logs `set SCALIA_REGISTRATION_TOKEN ... then start the agent again` and keeps running. With it, the agent posts to `<panel>/agent/register` and retries with backoff from 1 s to 60 s until the panel accepts. On success it writes `identity.json` atomically. The token is not kept.
+3. **Panel link**: a WebSocket to `wss://<panel>/agent/sync`, with the VM's certificate from `identity.json` and the key from `agent-exec` (mTLS). It does not start until both exist; the log line says which one is missing. Once started it reconnects with backoff from 0.5 s to 5 s for as long as the process runs.
+4. **DNS server** on `SCALIA_DNS_BIND`, only when set. It binds port 53 with `CAP_NET_BIND_SERVICE`, the only capability the unit grants.
+
+The agent logs `agent-net started: panel <url>, exec socket <path>` when the parts are up. Every line passes through the redactor first, so a secret value the agent has learned is not written.
+
+### Known gaps
+
+- **The link needs a registered VM.** Until `identity.json` exists and `agent-exec` has the identity key, the link does not start, and the VM runs its last saved state (ADR-002).
+- **The edge Caddy unit does not match the agent's paths.** See [caddy-version.md](caddy-version.md), finding 3.
+
+## 3. Systemd units
+
+Units are in `images/bootc/<image>/config/systemd/`. "Enabled" means the image's `Containerfile` runs `systemctl enable`.
+
+### Control image (`images/bootc/control/`)
+
+| Unit | Source | Enabled | Settings file | Runs as | Notes |
+|---|---|---|---|---|---|
+| `etcd.service` | `images/bootc/common/systemd/` | yes | `/etc/etcd/etcd.yaml` | `etcd` | etcd member (T023) |
+| `scalia-patroni.service` | `control/config/systemd/` | yes | `/etc/scalia/patroni.env` | `postgres` | Patroni for the panel PostgreSQL (T025) |
+| `scalia-panel-migrate.service` | `control/config/systemd/` | no; pulled in by the panel's `Requires=` | `/etc/scalia/migrate.env` | `scalia-panel` | Schema step, oneshot, before the panel |
+| `scalia-panel.service` | `control/config/systemd/` | yes | `/etc/scalia/panel.env` | `scalia-panel` | Runs `scalia-api`. Requires the migrate unit |
+| `scalia-panel-proxy.service` | `control/config/systemd/` | yes | `/etc/scalia/panel-proxy.env` | `panel-proxy` | Caddy with `/etc/panel-proxy/Caddyfile`, on the WireGuard address, port 8443 |
+| `scalia-zot.service` | `control/config/systemd/` | yes | `/etc/scalia/zot.env` | `zot` | Zot registry on loopback (T026) |
+| `scalia-zot-proxy.service` | `control/config/systemd/` | yes | `/etc/scalia/zot-proxy.env` | `zot-proxy` | Caddy with `/etc/zot-proxy/Caddyfile`, mTLS to Zot |
+| `victoria-logs.service` | `control/config/systemd/` | yes | `/etc/scalia/control.env` | `victoria` | Platform logs, on the WireGuard address (ADR-034) |
+| `victoria-metrics.service` | `control/config/systemd/` | yes | `/etc/scalia/control.env` | `victoria` | Replica metrics, on the WireGuard address (ADR-034) |
+| `wg-quick@wg0.service` | distribution | yes | `/etc/wireguard/wg0.conf` | root | WireGuard mesh (ADR-012) |
+
+The witness image enables only `etcd.service` and `wg-quick@wg0.service` (`images/bootc/witness/`).
+
+### App image (`images/bootc/app/`)
+
+| Unit | Enabled | Settings | Runs as | Notes |
+|---|---|---|---|---|
+| `scalia-agent-exec.service` | yes | none (defaults) | `root` | `/usr/libexec/scalia/agent-exec`. Creates `/run/scalia` (0755) and `/var/lib/scalia-exec` (0700) |
+| `scalia-agent-net.service` | yes | `/etc/scalia/agent.env` | `scalia-agent` | `/usr/libexec/scalia/agent-net`. Only `CAP_NET_BIND_SERVICE` |
+| `scalia-nftables.service` | yes | none | root | Applies `/run/scalia/nftables.nft` (ADR-023) |
+| `scalia-wireguard.service` | yes | none | root | `wg-quick up /run/scalia/wg.conf` (ADR-012) |
+| `scalia-caddy.service` | yes | none | `caddy` | Edge proxy. Its paths do not match the agent's (see [caddy-version.md](caddy-version.md)) |
+
+## 4. First boot order
+
+### Control VM (two of them, plus the witness)
+
+1. Provisioning writes the files that are not in the image: `/etc/wireguard/wg0.conf`, `/etc/scalia/{control,migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env`, the TLS files, the agent CA files. Nothing secret is in the image.
+2. `wg-quick@wg0` joins the mesh and gives the VM its WireGuard address.
+3. The etcd member and `scalia-patroni.service` start (T025). The witness VM runs only etcd (T024).
+4. `scalia-panel-migrate.service` runs the schema step against the database. It exits 0 when nothing is pending, so it is safe on every start. It retries on failure, because Postgres can still be electing its primary.
+5. `scalia-panel.service` starts. Its preflight checks the telemetry settings and the migrations again and refuses with a clear message if one is missing or wrong.
+6. `scalia-panel-proxy.service` starts on the WireGuard address. It starts after the panel, but it does not wait for it to answer.
+7. Zot, VictoriaLogs and VictoriaMetrics start (T026).
+8. `scalia init` (T021, not built yet) creates the root CA, the KEK and the first admin.
+
+### App VM
+
+1. The image boots. `agent-exec` starts first (`Before=scalia-agent-net.service`) and creates `/run/scalia`. There is no saved state yet.
+2. An operator issues a registration token (`vm.createRegistrationToken`, with the role and an expiry of at most 24 hours; see the [VM runbook](runbook-vm.md)) and writes it into `/etc/scalia/agent.env` as `SCALIA_REGISTRATION_TOKEN`. The unit reads that file.
+3. `agent-net` starts, registers and writes `identity.json`. The token is single use. Remove the line from `/etc/scalia/agent.env` after registration, then restart `scalia-agent-net.service`.
+4. The panel link connects once the agent presents its certificate. Until then the VM runs its last saved state, and a panel outage does not stop the apps (ADR-002).

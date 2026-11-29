@@ -1,0 +1,153 @@
+import { IconPackage } from "@tabler/icons-react";
+import { type FormEvent, useState } from "react";
+import {
+  Button,
+  Callout,
+  EmptyState,
+  ErrorNotice,
+  Field,
+  Input,
+  OperationPhases,
+  RoleAction,
+} from "@/components";
+import { DEPLOY_PHASES, isRollingBack } from "@/features/services/phases";
+import { isImageDigest } from "@/features/services/validate";
+import type { UiError } from "@/rpc/errors";
+
+// The short form the frames show: sha256:9f2c41e8…a2b4c. The full digest is in the field and in the release list.
+export const shortDigest = (digest: string): string => {
+  const hex = digest.replace(/^sha256:/, "");
+  return hex.length > 13 ? `sha256:${hex.slice(0, 8)}…${hex.slice(-5)}` : digest;
+};
+
+// FR-022 / C-03: publish an image by digest. A tag is refused on the field before the request. The server's
+// ImageNotDigest (or a ValidationError on the digest) is shown on the field with the cause and fix it sent (C-06).
+export function DeployImageForm({
+  canDeploy,
+  pending,
+  refusal,
+  tone = "primary",
+  onSubmit,
+}: {
+  canDeploy: boolean;
+  pending: boolean;
+  refusal?: UiError | undefined;
+  // Primary in the header; secondary inside the drawer, where Save is the one primary button.
+  tone?: "primary" | "secondary" | undefined;
+  // The digest and the repository it belongs to (spec 003, FR-001): the field takes the reference repository@sha256:….
+  onSubmit: (digest: string, repository: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [local, setLocal] = useState<string | undefined>(undefined);
+  const onField =
+    refusal && (refusal.tag === "ImageNotDigest" || refusal.field === "imageDigest")
+      ? refusal
+      : undefined;
+  const elsewhere = refusal && !onField ? refusal : undefined;
+  const fieldError = local ?? (onField ? `${onField.cause} ${onField.fix}` : undefined);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const reference = value.trim();
+    // The reference is repository@digest: the repository is everything before the last @. A value with no @ has no
+    // repository, so it is refused as a tag, the same as before.
+    const at = reference.lastIndexOf("@");
+    const digest = at > 0 ? reference.slice(at + 1) : reference;
+    const repository = at > 0 ? reference.slice(0, at) : "";
+    if (!isImageDigest(digest)) {
+      setLocal(`Scalia deploys by digest. "${digest}" is a tag, not a digest.`);
+      return;
+    }
+    setLocal(undefined);
+    onSubmit(digest, repository);
+  };
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit} aria-label="Deploy image">
+      <Field
+        id="deploy-image"
+        label="Image"
+        hint="The image with its digest, for example registry.example/app@sha256:9f2c41e8…. Tags such as :latest are not deployed."
+        error={fieldError}
+      >
+        <Input
+          id="deploy-image"
+          name="image"
+          placeholder="sha256:"
+          spellCheck={false}
+          autoComplete="off"
+          value={value}
+          aria-invalid={fieldError ? true : undefined}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setLocal(undefined);
+          }}
+          className="font-mono"
+        />
+      </Field>
+      {elsewhere && <ErrorNotice error={elsewhere} />}
+      <div>
+        <RoleAction allowed={canDeploy} need="deployer">
+          <Button type="submit" tone={tone} disabled={pending}>
+            {pending ? "Deploying…" : "Deploy image"}
+          </Button>
+        </RoleAction>
+      </div>
+    </form>
+  );
+}
+
+// FR-013 / FR-059: the phases of the live deploy. rolling_back names the release that keeps serving and shows the
+// cause the server sent. The cause is never written here.
+export function DeployProgress({
+  phase,
+  keeping,
+  cause,
+}: {
+  phase: string;
+  keeping?: number | undefined;
+  cause?: UiError | undefined;
+}) {
+  if (isRollingBack(phase)) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Callout tone="danger">
+          Rolling back.{" "}
+          {keeping === undefined
+            ? "The previous release keeps serving traffic."
+            : `Release ${keeping} keeps serving traffic.`}
+        </Callout>
+        {cause && <ErrorNotice error={cause} />}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <OperationPhases phases={DEPLOY_PHASES} current={phase} />
+      {phase !== "done" && (
+        <Callout tone="info">
+          The current release keeps serving traffic until the new replicas pass their health checks.
+          If they fail, Scalia rolls back on its own.
+        </Callout>
+      )}
+    </div>
+  );
+}
+
+// S06/S07: a service with no release names the next action (FR-015).
+export function NoRelease({ canDeploy, onDeploy }: { canDeploy: boolean; onDeploy: () => void }) {
+  return (
+    <EmptyState
+      icon={<IconPackage size={20} stroke={1.8} />}
+      title="No release yet"
+      hint="Publish an image by digest to run this service."
+      action={
+        <RoleAction allowed={canDeploy} need="deployer">
+          <Button tone="primary" size="sm" onClick={onDeploy}>
+            Deploy image
+          </Button>
+        </RoleAction>
+      }
+    />
+  );
+}

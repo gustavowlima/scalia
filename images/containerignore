@@ -1,0 +1,23 @@
+# Build context for the bootc images and the panel/agent compile stages. Use with:
+#   podman build --ignorefile images/containerignore ...
+# Keeps secrets, VCS data, specs and agent tooling out of the context. Nothing here is needed to build an image.
+.git
+**/.git
+**/node_modules
+.env
+.env.*
+**/*.env
+**/.env
+.specify
+.agent
+.agents
+.claude
+.tanstack
+.github
+docs
+specs
+images/**/*.md
+**/*.pen
+**/*.original.md
+**/test
+**/*.test.ts

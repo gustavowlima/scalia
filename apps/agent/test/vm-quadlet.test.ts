@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createSystemExecutor, runOperation } from "@/exec/agent-exec";
-import { renderReplicaUnit } from "@/exec/quadlet";
+import { renderReplicaUnit } from "@scalia/contracts";
+import { asResult, onHost, runCommand, runOperation } from "@/exec/agent-exec";
 
 // A replica unit as the agent runs it (T040): rendered by the generator, applied through quadlet.apply, started
 // through service.start, and run under gVisor (runsc). It runs inside the OrbStack VM (scalia-spike), as root, with
 // SCALIA_VM_TESTS=1, and uses a local image pinned by digest.
 const enabled = process.env.SCALIA_VM_TESTS === "1";
-const executor = createSystemExecutor();
 const unit = `scalia-q-${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 const network = "scalia-q-net";
 // Pinned by digest, as the generator requires. Present in the VM from an earlier spike.
@@ -15,7 +14,7 @@ const image =
 const unitFile = `/etc/containers/systemd/${unit}.container`;
 
 const run = async (args: ReadonlyArray<string>): Promise<string> => {
-  const result = await executor.run([...args]);
+  const result = await onHost(runCommand([...args]));
   if (result.exitCode !== 0)
     throw new Error(`${args.join(" ")} exited ${result.exitCode}: ${result.output}`);
   return result.output;
@@ -23,16 +22,16 @@ const run = async (args: ReadonlyArray<string>): Promise<string> => {
 
 beforeAll(async () => {
   if (!enabled) return;
-  await executor.run(["podman", "network", "create", "--subnet", "10.231.0.0/24", network]);
+  await onHost(runCommand(["podman", "network", "create", "--subnet", "10.231.0.0/24", network]));
 });
 
 afterAll(async () => {
   if (!enabled) return;
-  await runOperation({ op: "service.stop", unit }, executor);
-  await executor.run(["rm", "-f", unitFile]);
-  await executor.run(["systemctl", "daemon-reload"]);
-  await executor.run(["podman", "rm", "-f", "-t", "0", unit]);
-  await executor.run(["podman", "network", "rm", "-f", network]);
+  await onHost(asResult(runOperation({ op: "service.stop", unit })));
+  await onHost(runCommand(["rm", "-f", unitFile]));
+  await onHost(runCommand(["systemctl", "daemon-reload"]));
+  await onHost(runCommand(["podman", "rm", "-f", "-t", "0", unit]));
+  await onHost(runCommand(["podman", "network", "rm", "-f", network]));
 });
 
 test.skipIf(!enabled)(
@@ -49,8 +48,10 @@ test.skipIf(!enabled)(
       uid: 10000,
       command: ["sleep", "300"],
     });
-    expect((await runOperation({ op: "quadlet.apply", unit, contents }, executor)).ok).toBe(true);
-    expect((await runOperation({ op: "service.start", unit }, executor)).ok).toBe(true);
+    expect((await onHost(asResult(runOperation({ op: "quadlet.apply", unit, contents })))).ok).toBe(
+      true,
+    );
+    expect((await onHost(asResult(runOperation({ op: "service.start", unit })))).ok).toBe(true);
 
     const runtime = await run(["podman", "inspect", unit, "--format", "{{.OCIRuntime}}"]);
     expect(runtime.trim()).toBe("runsc");
@@ -60,7 +61,7 @@ test.skipIf(!enabled)(
     const user = await run(["podman", "inspect", unit, "--format", "{{.Config.User}}"]);
     expect(user.trim()).toBe("10000");
 
-    expect((await runOperation({ op: "service.stop", unit }, executor)).ok).toBe(true);
+    expect((await onHost(asResult(runOperation({ op: "service.stop", unit })))).ok).toBe(true);
   },
   120_000,
 );

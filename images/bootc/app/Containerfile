@@ -1,0 +1,123 @@
+# syntax=docker/dockerfile:1
+#
+# App and edge VM image (ADR-006, ADR-007, ADR-010, ADR-020, ADR-023, ADR-033): the agent,
+# rootful Podman with gVisor (runsc), Caddy with the rate-limit module, WireGuard, pgBackRest for database PITR,
+# and a CIS baseline. Base: CentOS Stream 10 bootc. Pins: base by digest, RPMs by exact NEVRA, binaries by sha256/sha512.
+#
+# Build from the repository root (the agent is compiled from source in the first stage):
+#   podman build --ignorefile images/containerignore -f images/bootc/app/Containerfile -t scalia-app .
+# The agent is two processes (ADR-007), each compiled from its own entry: AGENT_NET_ENTRY (apps/agent/src/main.ts, unprivileged,
+# scalia-agent) and AGENT_EXEC_ENTRY (apps/agent/src/exec-main.ts, root, the closed operation list). The build stops if a
+# file is missing.
+#
+# No secret is baked in. The VM's identity key is made and sealed by agent-exec under /var/lib/scalia-exec (ADR-019); the
+# certificate the panel issues is in /var/lib/scalia/state/identity.json. The WireGuard config is written under /run/scalia
+# by agent-exec. Secrets never come from this image.
+
+ARG BUN_IMAGE=docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
+ARG CADDY_BUILDER=docker.io/library/caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707
+ARG BOOTC_BASE=quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87
+ARG AGENT_NET_ENTRY=apps/agent/src/main.ts
+ARG AGENT_EXEC_ENTRY=apps/agent/src/exec-main.ts
+
+# Stage 1: compile the agent into a standalone binary.
+FROM ${BUN_IMAGE} AS agent
+ARG AGENT_NET_ENTRY
+ARG AGENT_EXEC_ENTRY
+WORKDIR /src
+COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
+COPY packages ./packages
+COPY apps ./apps
+RUN bun install --frozen-lockfile
+RUN test -f "${AGENT_NET_ENTRY}" || { echo "AGENT_NET_ENTRY=${AGENT_NET_ENTRY} does not exist" >&2; exit 1; }
+RUN test -f "${AGENT_EXEC_ENTRY}" || { echo "AGENT_EXEC_ENTRY=${AGENT_EXEC_ENTRY} does not exist" >&2; exit 1; }
+RUN mkdir -p /out \
+ && bun build --compile --minify --target=bun-linux-x64 "${AGENT_NET_ENTRY}" --outfile /out/agent-net \
+ && bun build --compile --minify --target=bun-linux-x64 "${AGENT_EXEC_ENTRY}" --outfile /out/agent-exec
+
+# Stage 2: Caddy with the rate-limit module (ADR-033, caddy-ratelimit). The version is pinned, and the module is
+# checked in the build so an image without it never ships.
+FROM ${CADDY_BUILDER} AS caddy
+RUN xcaddy build v2.11.9 --with github.com/mholt/caddy-ratelimit@v0.1.0 --output /out/caddy \
+ && /out/caddy list-modules | grep -qx 'http.handlers.rate_limit'
+
+FROM ${BOOTC_BASE}
+
+ARG GVISOR_RELEASE=20261123.1
+ARG GVISOR_SHA512=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862d7aba7a9b1404b5511b8da59282d26171fe21e4ed63b5a266182ab03de088b923c467fb56eafdd
+
+LABEL org.opencontainers.image.title="scalia-app" \
+      org.opencontainers.image.description="Scalia app/edge VM: agent, Podman with gVisor, Caddy with rate limit, WireGuard, pgBackRest"
+STOPSIGNAL SIGRTMIN+3
+
+# 1. Repositories and packages. Exact NEVRAs. Podman is the rootful runtime (ADR-020); its API socket is masked below.
+COPY images/bootc/common/yum.repos.d/pgdg.repo /etc/yum.repos.d/pgdg.repo
+COPY images/bootc/common/pgdg/RPM-GPG-KEY-PGDG-RHEL /etc/pki/rpm-gpg/RPM-GPG-KEY-PGDG-RHEL
+# cryptsetup: the state volume (scalia-state-luks.service); util-linux-core: losetup, mount, umount and mountpoint;
+# systemd-udev: udevadm (settle after the open); e2fsprogs: mkfs.ext4 (the volume's filesystem, made at vault.provision).
+# The systemd-udev pin needs the same systemd build as the base image. The RUN checks the core packages before and after
+# the install: a package the install changed (an upgrade the base image did not have, or a different build) fails the build.
+RUN core="systemd systemd-udev util-linux util-linux-core" \
+ && before="$(rpm -q --qf '%{NAME}-%{EVR}.%{ARCH}\n' $core | grep -v 'is not installed' || true)" \
+ && echo "core packages before the install:" && echo "$before" \
+ && dnf -y install --setopt=install_weak_deps=False \
+      podman-6.1.0-3.el10 \
+      nftables-1.1.7-1.el10 \
+      wireguard-tools-1.0.20250521-1.el10 \
+      zstd-1.5.5-9.el10 \
+      openscap-scanner-1.4.6-1.el10 \
+      scap-security-guide-0.1.82-1.el10 \
+      pgbackrest-2.60.1-1PGDG.rhel10.3 \
+      cryptsetup-2.8.6-2.el10 \
+      util-linux-core-2.40.2-23.el10 \
+      systemd-udev-257-35.el10 \
+      e2fsprogs-1.47.1-5.el10 \
+ && after="$(rpm -q --qf '%{NAME}-%{EVR}.%{ARCH}\n' $core)" \
+ && echo "core packages after the install:" && echo "$after" \
+ && for line in $before; do \
+      echo "$after" | grep -qxF "$line" || { echo "core package changed by the install: $line" >&2; exit 1; }; \
+    done \
+ && dnf clean all \
+ && rm -rf /var/cache/dnf /var/lib/dnf
+
+# 2. gVisor (checksum-verified, x86_64). The release tarball holds runsc at its top level and the sentry and helper
+#    binaries in gvisor-bin/. All of them go flat into /usr/bin so runsc finds its helpers wherever it looks for them.
+#    containers.conf.d registers /usr/bin/runsc as the "runsc" runtime.
+RUN set -eu; \
+    [ "$(uname -m)" = x86_64 ] || { echo "no checksum pinned for $(uname -m)" >&2; exit 1; }; \
+    work="$(mktemp -d)"; cd "$work"; \
+    curl -fsSLO "https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/x86_64/gvisor.tar.zstd"; \
+    echo "${GVISOR_SHA512}  gvisor.tar.zstd" | sha512sum -c -; \
+    mkdir extracted; tar --zstd -xf gvisor.tar.zstd -C extracted; \
+    install -m 0755 extracted/runsc /usr/bin/runsc; \
+    install -m 0755 extracted/gvisor-bin/* /usr/bin/; \
+    /usr/bin/runsc --version; \
+    cd /; rm -rf "$work"
+
+# 3. Caddy (rate-limit build) and the agent binary.
+COPY --from=caddy /out/caddy /usr/bin/caddy
+COPY --from=agent /out/agent-net /usr/libexec/scalia/agent-net
+COPY --from=agent /out/agent-exec /usr/libexec/scalia/agent-exec
+
+# 4. Configuration: users, kernel and audit hardening (CIS), container runtimes, units.
+COPY images/bootc/common/sysusers.d/ /usr/lib/sysusers.d/
+COPY images/bootc/common/cis/sysctl.d/ /usr/lib/sysctl.d/
+COPY images/bootc/app/config/sysctl.d/ /usr/lib/sysctl.d/
+COPY images/bootc/common/cis/modprobe.d/ /usr/lib/modprobe.d/
+COPY images/bootc/common/cis/audit/scalia.rules /etc/audit/rules.d/scalia.rules
+COPY images/bootc/app/config/containers/containers.conf.d/ /etc/containers/containers.conf.d/
+COPY images/bootc/app/config/systemd/ /usr/lib/systemd/system/
+COPY images/bootc/app/config/tmpfiles.d/ /usr/lib/tmpfiles.d/
+
+# 5. Units on. The Podman API socket and SSH stay off: no daemon with root power is exposed (ADR-020, ADR-007).
+RUN systemctl enable scalia-state-luks.service scalia-agent-exec.service scalia-agent-net.service scalia-nftables.service \
+      scalia-wireguard.service scalia-caddy.service \
+ && systemctl mask podman.socket sshd.service sshd.socket
+
+# 6. CIS baseline as a report only (see the control Containerfile, step 6).
+RUN mkdir -p /usr/share/scalia/cis \
+ && (oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_server_l1 \
+       --results /usr/share/scalia/cis/results.xml --report /usr/share/scalia/cis/report.html \
+       /usr/share/xml/scap/ssg/content/ssg-cs10-ds.xml || echo "oscap exit $? (CIS findings recorded in report.html)")
+
+RUN bootc container lint

@@ -1,22 +1,20 @@
 import { expect, test } from "bun:test";
-import {
-  type AgentReply,
-  agentRestoreDriver,
-  type RestoreOperation,
-} from "@/databases/agent-restore-driver";
+import type { RestoreOperation } from "@scalia/contracts";
+import { Effect, Schedule } from "effect";
+import { type AgentReply, agentRestoreDriver } from "@/databases/agent-restore-driver";
 
 const recording = (answer: (operation: RestoreOperation) => AgentReply = () => ({ ok: true })) => {
   const sent: Array<RestoreOperation> = [];
-  const send = async (operation: RestoreOperation) => {
-    sent.push(operation);
-    return answer(operation);
-  };
+  const send = (operation: RestoreOperation) =>
+    Effect.sync(() => {
+      sent.push(operation);
+      return answer(operation);
+    });
   const driver = agentRestoreDriver({
     stanza: "main",
     send,
     portFor: () => 55433,
-    checkAttempts: 3,
-    pause: async () => {},
+    checkSchedule: Schedule.recurs(2),
   });
   return { driver, sent };
 };
@@ -59,36 +57,40 @@ test("switchTo sends nothing to the VM, and discard asks the agent to stop and r
   expect(sent).toEqual([{ op: "pitr.discard", instance: INSTANCE }]);
 });
 
-test("validate retries while the restored server is still rejecting connections", async () => {
+test("validate retries while the restored server is still rejecting connections, pausing between checks", async () => {
   let checks = 0;
-  const pauses: Array<number> = [];
+  const stamps: Array<number> = [];
   const driver = agentRestoreDriver({
     stanza: "main",
-    send: async () => {
-      checks++;
-      return checks < 3 ? { ok: false, cause: "not accepting connections" } : { ok: true };
-    },
+    send: () =>
+      Effect.sync(() => {
+        stamps.push(Date.now());
+        checks++;
+        return checks < 3 ? { ok: false, cause: "not accepting connections" } : { ok: true };
+      }),
     portFor: () => 55433,
-    pause: async (milliseconds) => {
-      pauses.push(milliseconds);
-    },
+    // A short spacing keeps the test fast; the production schedule is one second.
+    checkSchedule: Schedule.spaced("20 millis").pipe(Schedule.upTo({ times: 5 })),
   });
   expect(await driver.validate(INSTANCE)).toBe(true);
   expect(checks).toBe(3);
-  expect(pauses).toEqual([1000, 1000]);
+  const gaps = stamps.slice(1).map((at, index) => at - (stamps[index] ?? at));
+  expect(gaps.length).toBe(2);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(15);
 });
 
 test("validate gives up after its attempts and reports the instance as not valid", async () => {
   const sent: Array<RestoreOperation> = [];
   const driver = agentRestoreDriver({
     stanza: "main",
-    send: async (operation) => {
-      sent.push(operation);
-      return { ok: false, cause: "in recovery" };
-    },
+    send: (operation) =>
+      Effect.sync(() => {
+        sent.push(operation);
+        return { ok: false, cause: "in recovery" } as const;
+      }),
     portFor: () => 55433,
-    checkAttempts: 4,
-    pause: async () => {},
+    // Schedule.recurs(n) retries n times after the first attempt: 4 attempts in all.
+    checkSchedule: Schedule.recurs(3),
   });
   expect(await driver.validate(INSTANCE)).toBe(false);
   expect(sent.length).toBe(4);

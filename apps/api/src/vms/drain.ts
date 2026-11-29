@@ -4,7 +4,14 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly cause: string; readonly fix: string };
 
-export type ReplicaRef = { readonly id: string; readonly vmId: string };
+// The release a replica runs is what the agent needs to start its copy elsewhere. It is optional until the replica record
+// carries it; a drain that meets a replica without one refuses before it moves anything (vms/actions.ts).
+export type ReplicaRef = {
+  readonly id: string;
+  readonly vmId: string;
+  readonly imageDigest?: string;
+  readonly desiredVersion?: number;
+};
 export type WorkerVm = { readonly id: string; readonly roles: ReadonlyArray<string> };
 export type Move = { readonly replicaId: string; readonly targetVmId: string };
 

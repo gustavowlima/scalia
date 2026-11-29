@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Doop tokens as Tailwind utilities (bg-card, text-text-muted, rounded-control, text-small, …).
+   The self references are safe: tokens.css is unlayered, so it wins over the theme layer. */
+@theme inline {
+  --color-frame: var(--color-frame);
+  --color-surface: var(--color-surface);
+  --color-card: var(--color-card);
+  --color-raised: var(--color-raised);
+  --color-fill: var(--color-fill);
+  --color-fill-hover: var(--color-fill-hover);
+  --color-fill-active: var(--color-fill-active);
+  --color-fill-faint: var(--color-fill-faint);
+  --color-border: var(--color-border);
+  --color-border-strong: var(--color-border-strong);
+  --color-text: var(--color-text);
+  --color-text-2: var(--color-text-2);
+  --color-text-muted: var(--color-text-muted);
+  --color-text-dim: var(--color-text-dim);
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-text: var(--color-primary-text);
+  --color-primary-soft: var(--color-primary-soft);
+  --color-primary-faint: var(--color-primary-faint);
+  --color-on-primary: var(--color-on-primary);
+  --color-success: var(--color-success);
+  --color-success-soft: var(--color-success-soft);
+  --color-warning: var(--color-warning);
+  --color-warning-soft: var(--color-warning-soft);
+  --color-danger: var(--color-danger);
+  --color-danger-soft: var(--color-danger-soft);
+  --color-focus: var(--color-focus);
+  --color-code: var(--color-code);
+  --color-scrim: var(--color-scrim);
+  --color-meter-track: var(--color-meter-track);
+  --color-hue-1: var(--color-hue-1);
+
+  /* shadcn names, so components added later with the shadcn CLI land on the Doop look */
+  --color-background: var(--color-surface);
+  --color-foreground: var(--color-text);
+  --color-muted: var(--color-fill-faint);
+  --color-muted-foreground: var(--color-text-muted);
+  --color-accent: var(--color-fill);
+  --color-accent-foreground: var(--color-text);
+  --color-popover: var(--color-raised);
+  --color-popover-foreground: var(--color-text);
+  --color-primary-foreground: var(--color-on-primary);
+  --color-secondary: var(--color-fill);
+  --color-secondary-foreground: var(--color-text);
+  --color-destructive: var(--color-danger);
+  --color-input: var(--color-border);
+  --color-ring: var(--color-focus);
+
+  --radius-field: 12px;
+  --radius-menu: 14px;
+  --radius-card: 20px;
+  --radius-row: 24px;
+  --radius-panel: 24px;
+  --radius-control: 999px;
+
+  --font-sans: "Inter", ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Doop text runs at the browser's normal line height, not Tailwind's 1.5. */
+  --text-label: 11.5px;
+  --text-label--line-height: normal;
+  --text-small: 12.5px;
+  --text-small--line-height: normal;
+  --text-body: 14px;
+  --text-body--line-height: normal;
+  --text-title: 17px;
+  --text-title--line-height: normal;
+  --text-display: 36px;
+  --text-display--line-height: 1.15;
+
+  --shadow-float: 0 24px 48px -12px var(--color-shadow);
+}
+
+@layer base {
+  html {
+    background: var(--color-frame);
+  }
+  /* The body carries the 14px text size; html stays at 16px so rem-based spacing keeps its scale. */
+  body {
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: normal;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Scroll lock for open dialogs and menus (E2E-8). react-remove-scroll sets body[data-scroll-locked] and would inject
+   these same rules as a <style> element, which the panel CSP (style-src 'self') refuses. The rules live here instead;
+   the attribute is still set by the library. The gutter keeps the page from shifting when the bar disappears. */
+html:has(body[data-scroll-locked]) {
+  scrollbar-gutter: stable;
+}
+body[data-scroll-locked] {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

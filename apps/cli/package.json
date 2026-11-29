@@ -7,6 +7,7 @@
   "dependencies": {
     "@effect/platform-bun": "4.1.7",
     "@scalia/contracts": "workspace:*",
-    "effect": "4.1.7"
+    "effect": "4.1.7",
+    "shamir-secret-sharing": "0.0.4"
   }
 }

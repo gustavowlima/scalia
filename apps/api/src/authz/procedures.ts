@@ -5,6 +5,10 @@ import { type Action, authorize, type Role } from "@/authz/policy";
 // Adding a procedure to PanelRpc without an entry here is a compile error (Record over the tag union).
 export type ProcedureTag = PanelRpcs["_tag"];
 
+// Reads that are not procedures of their own: the server scope of metrics.query (owner and admin, FR-033).
+const EXTRA_RULES = { "metrics.server": { action: "manage", scope: "organization" } } as const;
+export type RuleTag = ProcedureTag | keyof typeof EXTRA_RULES;
+
 // Ordered from broadest to narrowest. A scope requires the target to carry every id up to it.
 export type Scope = "organization" | "project" | "environment" | "service";
 
@@ -25,7 +29,14 @@ export type Grant = {
   readonly role: Role;
 };
 
-export type Principal = { readonly grants: ReadonlyArray<Grant> };
+// The organization and the scope an API token was issued for (FR-004). A session has none.
+export type TokenScope = {
+  readonly orgId: string;
+  readonly scopeType: "org" | "project";
+  readonly scopeId: string;
+};
+
+export type Principal = { readonly grants: ReadonlyArray<Grant>; readonly tokenScope?: TokenScope };
 
 const REQUIRED_IDS: Record<Scope, ReadonlyArray<keyof Target>> = {
   organization: ["orgId"],
@@ -79,6 +90,7 @@ export const PROCEDURE_RULES: Record<ProcedureTag, ProcedureRule> = {
 
   "vm.list": { action: "read", scope: "organization" },
   "vm.get": { action: "read", scope: "organization" },
+  "vm.services": { action: "read", scope: "organization" },
   "vm.cordon": { action: "manage", scope: "organization" },
   "vm.uncordon": { action: "manage", scope: "organization" },
   "vm.drain": { action: "manage", scope: "organization" },
@@ -96,10 +108,32 @@ export const PROCEDURE_RULES: Record<ProcedureTag, ProcedureRule> = {
 
   "audit.query": { action: "view-audit", scope: "organization" },
   "audit.export": { action: "view-audit", scope: "organization" },
+
+  "service.list": { action: "read", scope: "environment" },
+  "domain.list": { action: "read", scope: "service" },
+  "database.list": { action: "read", scope: "environment" },
+  "member.list": { action: "read", scope: "organization" },
+  "person.findByEmail": { action: "manage", scope: "organization" },
+  "apiToken.list": { action: "read", scope: "organization" },
+  "operation.list": { action: "read", scope: "organization" },
+  "restore.list": { action: "manage", scope: "environment" },
+  "vm.maintenanceExit": { action: "manage", scope: "organization" },
+  "database.update": { action: "manage", scope: "environment" },
+  "database.recoveryWindow": { action: "manage", scope: "environment" },
+  "org.summary": { action: "read", scope: "organization" },
+  "audit.page": { action: "view-audit", scope: "organization" },
 };
 
-const ruleFor = (tag: ProcedureTag): ProcedureRule | undefined =>
-  Object.hasOwn(PROCEDURE_RULES, tag) ? PROCEDURE_RULES[tag] : undefined;
+const ruleFor = (tag: RuleTag): ProcedureRule | undefined =>
+  Object.hasOwn(PROCEDURE_RULES, tag)
+    ? PROCEDURE_RULES[tag as ProcedureTag]
+    : Object.hasOwn(EXTRA_RULES, tag)
+      ? EXTRA_RULES[tag as keyof typeof EXTRA_RULES]
+      : undefined;
+
+// An organization token covers the whole organization; a project token only its project, never the organization level.
+export const tokenCovers = (scope: TokenScope, target: Target): boolean =>
+  target.orgId === scope.orgId && (scope.scopeType === "org" || target.projectId === scope.scopeId);
 
 const roleFor = (principal: Principal, target: Target): ReadonlyArray<Role> =>
   principal.grants
@@ -113,7 +147,7 @@ const roleFor = (principal: Principal, target: Target): ReadonlyArray<Role> =>
 // Returns null when allowed, otherwise a Forbidden with cause and fix. Default deny: a procedure
 // without a rule, a target without the ids its scope needs, or a principal without a role is refused.
 export const authorizeProcedure = (
-  tag: ProcedureTag,
+  tag: RuleTag,
   principal: Principal,
   target: Target,
 ): Forbidden | null => {
@@ -129,6 +163,12 @@ export const authorizeProcedure = (
     return new Forbidden({
       cause: `target lacks "${missing}", required by scope "${rule.scope}" of procedure "${tag}"`,
       fix: "Resolve the full ancestry (organization, project, environment, service) of the resource before authorizing",
+    });
+
+  if (principal.tokenScope !== undefined && !tokenCovers(principal.tokenScope, target))
+    return new Forbidden({
+      cause: `API token of ${principal.tokenScope.scopeType} "${principal.tokenScope.scopeId}" does not cover procedure "${tag}" on organization "${target.orgId}"${target.projectId === undefined ? "" : ` project "${target.projectId}"`}`,
+      fix: "Use a token issued for this organization or project, or issue one for the resource in the panel",
     });
 
   const noRole = () =>

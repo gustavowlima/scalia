@@ -3,6 +3,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { PanelService } from "@/client";
 import { confirmDestructive } from "@/commands/confirm";
 import { emit, runCommand } from "@/commands/output";
+import { dbTunnel } from "@/commands/tunnel";
 import { requireIsoTime } from "@/commands/validate";
 
 const yesFlag = Flag.Boolean("yes").pipe(
@@ -101,7 +102,7 @@ const dbDelete = Command.make(
 
 export const db = Command.make("db").pipe(
   Command.withDescription("Manage databases."),
-  Command.withSubcommands([dbCreate, dbGet, dbDelete]),
+  Command.withSubcommands([dbCreate, dbGet, dbDelete, dbTunnel]),
 );
 
 // Two steps on purpose: `scalia restore` prepares the restore, `scalia restore confirm` switches to it.

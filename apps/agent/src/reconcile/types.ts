@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 // Shared shapes for the local reconciler (T029). Every refusal carries a kind, a cause and a fix.
 
 export type Replica = { readonly id: string; readonly image: string };
@@ -26,3 +27,18 @@ export const fail = <K extends string>(kind: K, cause: string, fix: string) =>
 
 export const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+// The fix an error carries (the executor's ExecutorError, a SecretsRestoreError), or the fallback for an error without one.
+export const fixOf = (error: unknown, fallback: string): string =>
+  error instanceof Error && "fix" in error && typeof error.fix === "string" ? error.fix : fallback;
+
+// Runs an effect and gives its outcome as a Result value, for the Promise ports the reconciler awaits.
+export const asResult = <A, E, R>(
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<Result<A, E>, never, R> =>
+  program.pipe(
+    Effect.match({
+      onFailure: (error): Result<A, E> => ({ ok: false, error }),
+      onSuccess: (value): Result<A, E> => ({ ok: true, value }),
+    }),
+  );

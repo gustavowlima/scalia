@@ -1,40 +1,77 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { PanelRpc, Unauthenticated } from "@scalia/contracts";
+import { Forbidden, PanelRpc, Unauthenticated } from "@scalia/contracts";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import type { DrainContext } from "evlog";
+import {
+  agentBootReportRoute,
+  type ExpectedOsDigest,
+  unrecordedOsDigest,
+} from "@/agent/boot-report";
+import { unrecordedDeliveryKey, type VmDeliveryKey } from "@/agent/delivery-key";
+import { storeVmFleet } from "@/agent/fleet";
+import { AgentHub } from "@/agent/hub";
+import { agentRegisterRoute } from "@/agent/register";
+import type { RegistrationClaims } from "@/agent/registration-claims";
+import { agentSyncRoute } from "@/agent/route";
+import { CertificateIssuer } from "@/agent/rpc";
 import type { AuditSink } from "@/audit/pipeline";
 import { installAuditDrain } from "@/audit/pipeline";
-import { createAuth, makeAuthDb } from "@/auth";
-import { PanelHandlers } from "@/rpc/handlers";
+import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
+import type { ReplicaDriver } from "@/deploy/driver";
+import type { DomainStore } from "@/domains/custom";
+import { PanelStoreDomainStoreLive } from "@/domains/panel-store-domains";
+import { PgDomainStoreLive } from "@/domains/pg-domain-store";
+import { DnsTxtResolverLive } from "@/domains/txt-dns";
+import { checkBrowserRequest, originOf } from "@/http/browser-guard";
+import { staticRoute } from "@/http/static";
+import { panelHandlers } from "@/rpc/handlers";
 import { createPostgresStore } from "@/rpc/pg-store";
 import type { AuthenticatorShape, DeployDriver } from "@/rpc/ports";
 import {
   Authenticator,
-  bearerToken,
+  authenticateRequest,
   DeployDriverPort,
   denyAllAuthenticator,
+  isRefusal,
   unavailableDeployDriver,
 } from "@/rpc/ports";
 import type { AuditRecord, Store } from "@/rpc/store";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
+import { agentVmOperations } from "@/vms/operations";
 
-// Default deny: every /rpc request must carry a token the authenticator accepts before any procedure runs.
+// Default deny: every /rpc request must carry a credential the authenticator accepts before any procedure runs. A browser
+// request must also pass the origin and anti-CSRF checks first (browser-guard.ts).
 // The authenticator is passed in at build time: a middleware with a service requirement has no layer type in Effect v4.
-const rpcAuth = (authenticator: AuthenticatorShape) =>
+const rpcAuth = (
+  authenticator: AuthenticatorShape,
+  panelOrigin: string | undefined,
+  requireCsrfHeader: boolean,
+) =>
   HttpRouter.middleware((app) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const token = bearerToken(request.headers.authorization);
-      const principal =
-        token === undefined ? null : yield* Effect.promise(() => authenticator.authenticate(token));
-      if (principal !== null) return yield* app;
+      const refusal = checkBrowserRequest(request.headers, panelOrigin, { requireCsrfHeader });
+      if (refusal !== null) {
+        return yield* HttpServerResponse.schemaJson(Forbidden)(new Forbidden(refusal), {
+          status: 403,
+        });
+      }
+      const result = yield* Effect.promise(() =>
+        authenticateRequest(authenticator, request.headers),
+      );
+      if (result !== null && !isRefusal(result)) return yield* app;
+      // A refused API token (expired, revoked, unknown) names its cause and fix; a missing credential gets the generic answer.
       return yield* HttpServerResponse.schemaJson(Unauthenticated)(
-        new Unauthenticated({
-          cause: "The request has no valid bearer token in the Authorization header.",
-          fix: "Send 'Authorization: Bearer <token>' with a token issued by the panel.",
-        }),
+        new Unauthenticated(
+          isRefusal(result)
+            ? result
+            : {
+                cause: "The request has no valid session cookie or bearer token.",
+                fix: "Sign in to the panel, or send 'Authorization: Bearer <token>' with a token issued by the panel.",
+              },
+        ),
         { status: 401 },
       );
     }),
@@ -52,8 +89,38 @@ export type ServerOptions = {
   readonly store?: Store;
   readonly authenticator?: AuthenticatorShape;
   readonly driver?: DeployDriver;
+  // A replica driver in place of the fail-closed default: index.ts passes the Postgres one; tests pass fakes (test/support/e2e-panel.ts).
+  readonly replicas?: ReplicaDriver;
   // Better Auth. Absent when no database is configured, so /api/auth is not served.
   readonly auth?: AuthHandler | undefined;
+  // Public address of the panel; browser requests from any other origin are refused (FR-004, FR-005).
+  readonly publicUrl?: string | undefined;
+  // Starts a verified domain's first certificate (index.ts passes the ACME issuance). Absent: verifying records only.
+  readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
+  // The custom-domain store. Absent: the panel store's own domain records (the in-memory mode and the tests).
+  readonly domains?: Layer.Layer<DomainStore> | undefined;
+  // Built panel (apps/web/dist). Absent: the API serves no pages.
+  readonly webDist?: string | undefined;
+  // Address to listen on. Absent: all interfaces (Bun's default). index.ts passes loopback, behind the TLS terminator.
+  readonly hostname?: string | undefined;
+  // The agent link: /agent/sync and /agent/register. The hub is one instance shared with the restore driver and the
+  // jobs, so the caller builds it once. Absent: no agent routes (tests that do not serve agents).
+  readonly agent?:
+    | {
+        readonly hub: Layer.Layer<AgentHub>;
+        readonly issuer: Layer.Layer<CertificateIssuer>;
+        readonly store: Store;
+        readonly panelVersion: string;
+        // Single-use registration claims. Absent: in memory, which a restart resets (tests only).
+        readonly claims?: Layer.Layer<RegistrationClaims> | undefined;
+        // The digest each VM is expected to boot (T073). Absent: no digest is recorded, so reports move no state.
+        readonly expectedOsDigest?: Layer.Layer<ExpectedOsDigest> | undefined;
+        // The delivery key each VM registers with (the edge source seals to it). Absent: no key is recorded.
+        readonly deliveryKey?: Layer.Layer<VmDeliveryKey> | undefined;
+        // Runs after an edge VM registers (its ruleset is re-applied by the wiring). Absent: nothing runs.
+        readonly onEdgeRegistered?: (() => Effect.Effect<void>) | undefined;
+      }
+    | undefined;
 };
 
 // Better Auth serves its own routes (sign-in, sign-up, device flow, organizations) under /api/auth. It checks sessions
@@ -93,34 +160,105 @@ export const auditSinkFor =
     await store.auditChain.append(ctx);
   };
 
-const rpcRoute = (options: ServerOptions) =>
+// The services the panel handlers need. The Postgres domain store comes in through options (ServerLive); otherwise the
+// domain store is the panel store's own records. The VM fleet reads the store and the agent hub (the hub comes from the
+// agent dependencies); the agent operations go over the agent link (vms/operations.ts, agentVmOperations).
+const panelServices = (options: ServerOptions) => {
+  const store = options.store ?? createInMemoryStore();
+  return Layer.mergeAll(
+    Layer.succeed(PanelStore, store),
+    // The agent hub holds the log windows the agents push; the panel reads them from the same instance.
+    options.agent?.hub ?? AgentHub.layer,
+    Layer.succeed(Authenticator, options.authenticator ?? denyAllAuthenticator),
+    Layer.succeed(DeployDriverPort, options.driver ?? unavailableDeployDriver),
+    options.domains ?? PanelStoreDomainStoreLive(store),
+    DnsTxtResolverLive,
+    storeVmFleet.pipe(
+      Layer.provide(Layer.mergeAll(Layer.succeed(PanelStore, store), agentVmOperations)),
+    ),
+  );
+};
+
+// /rpc over HTTP for requests and /rpc/ws over WebSocket for streams (D-7). A browser cannot set headers on a WebSocket
+// handshake, so /rpc/ws checks the origin and the session cookie, not the anti-CSRF header.
+const rpcRoute = (options: ServerOptions, protocol: "http" | "websocket") =>
   RpcServer.layerHttp({
     group: PanelRpc,
-    path: "/rpc",
-    protocol: "http",
+    path: protocol === "http" ? "/rpc" : "/rpc/ws",
+    protocol,
   }).pipe(
     Layer.provide(RpcSerialization.layerJson),
-    Layer.provide(rpcAuth(options.authenticator ?? denyAllAuthenticator)),
-    Layer.provide(PanelHandlers),
     Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(PanelStore, options.store ?? createInMemoryStore()),
-        Layer.succeed(Authenticator, options.authenticator ?? denyAllAuthenticator),
-        Layer.succeed(DeployDriverPort, options.driver ?? unavailableDeployDriver),
+      rpcAuth(
+        options.authenticator ?? denyAllAuthenticator,
+        originOf(options.publicUrl),
+        protocol === "http",
       ),
     ),
+    Layer.provide(
+      panelHandlers({
+        ...(options.replicas === undefined ? {} : { replicas: options.replicas }),
+        ...(options.issue === undefined ? {} : { issue: options.issue }),
+      }),
+    ),
+    Layer.provide(panelServices(options)),
+  );
+
+// Without an agent configuration the agent routes are still mounted, but no CA is configured: a registration or a
+// renewal is refused, and no VM is reachable through the sync stream. Tests and the in-memory mode take this path.
+const unconfiguredAgent = (store: Store | undefined): NonNullable<ServerOptions["agent"]> => ({
+  hub: AgentHub.layer,
+  issuer: Layer.succeed(CertificateIssuer, {
+    renew: () =>
+      Effect.fail({
+        _tag: "AgentRefusal" as const,
+        cause: "no agent CA is configured on this panel, so no certificate can be signed",
+      }),
+  }),
+  store: store ?? createInMemoryStore(),
+  panelVersion: "0.0.0",
+});
+
+// The agent routes (/agent/sync, /agent/register) and the requirements they are provided with.
+const agentRoutes = (agent: NonNullable<ServerOptions["agent"]>) =>
+  Layer.mergeAll(
+    agentSyncRoute,
+    agentRegisterRoute(agent.panelVersion, agent.claims, agent.onEdgeRegistered),
+    agentBootReportRoute,
+  );
+const agentDependencies = (agent: NonNullable<ServerOptions["agent"]>) =>
+  Layer.mergeAll(
+    RpcSerialization.layerJson,
+    agent.hub,
+    agent.issuer,
+    Layer.succeed(PanelStore, agent.store),
+    agent.expectedOsDigest ?? unrecordedOsDigest,
+    agent.deliveryKey ?? unrecordedDeliveryKey,
   );
 
 // Builds the HTTP server on the given port; port 0 lets the OS pick a free one (used by tests).
-export const makeServerLayer = (port: number, options: ServerOptions = {}) =>
-  HttpRouter.serve(
+export const makeServerLayer = (port: number, options: ServerOptions = {}) => {
+  const agent = options.agent ?? unconfiguredAgent(options.store);
+  return HttpRouter.serve(
     Layer.mergeAll(
       healthRoute,
-      rpcRoute(options),
+      rpcRoute(options, "http"),
+      rpcRoute(options, "websocket"),
       options.auth === undefined ? Layer.empty : authRoute(options.auth),
+      options.webDist === undefined ? Layer.empty : staticRoute(options.webDist),
+      agentRoutes(agent),
     ),
     { disableLogger: true },
-  ).pipe(Layer.provideMerge(BunHttpServer.layer({ port })));
+  ).pipe(
+    Layer.provideMerge(
+      BunHttpServer.layer({
+        port,
+        ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
+      }),
+    ),
+    Layer.provideMerge(agentDependencies(agent)),
+  );
+};
 
 const PortFromEnv = Config.Port("SCALIA_API_PORT").pipe(Config.withDefault(8080));
 // Presence only: the URL itself is read by PanelDbLive, so it is never copied or logged here.
@@ -129,6 +267,8 @@ const DbUrlFromEnv = Config.option(Config.Redacted("SCALIA_DB_URL"));
 const AuthSecretFromEnv = Config.Redacted("BETTER_AUTH_SECRET");
 // Public address of this API, required when auth is mounted (SCALIA_DB_URL set). Example: https://panel.example.com
 const BaseUrlFromEnv = Config.NonEmptyString("BETTER_AUTH_URL");
+// Folder of the built panel; unset in development, where Vite serves it.
+const WebDistFromEnv = Config.option(Config.NonEmptyString("SCALIA_WEB_DIST"));
 
 // Production wiring: SCALIA_DB_URL selects Postgres, otherwise the in-memory store is used. The audit trail goes through the hash-chained drain into the chosen store, and the drain is flushed on shutdown.
 export const ServerLive = Layer.unwrap(
@@ -137,20 +277,30 @@ export const ServerLive = Layer.unwrap(
     const dbUrl = yield* DbUrlFromEnv;
     const authSecret = yield* AuthSecretFromEnv;
     const store = Option.isSome(dbUrl) ? createPostgresStore() : createInMemoryStore();
-    let auth: AuthHandler | undefined;
+    let auth: ReturnType<typeof createAuth> | undefined;
+    let publicUrl: string | undefined;
     if (Option.isSome(dbUrl)) {
-      const baseURL = yield* BaseUrlFromEnv;
+      publicUrl = yield* BaseUrlFromEnv;
       auth = createAuth({
         db: makeAuthDb(Redacted.value(dbUrl.value)),
         secret: Redacted.value(authSecret),
-        baseURL,
+        baseURL: publicUrl,
       });
     }
+    const webDist = Option.getOrUndefined(yield* WebDistFromEnv);
     // The chains continue from the stored heads, so a restart does not break them (audit/pipeline.ts).
     const heads = yield* Effect.promise(() => store.auditChain.heads());
     const drain = installAuditDrain(auditSinkFor(store), heads);
     yield* Effect.addFinalizer(() => Effect.promise(() => drain.flush()));
-    return makeServerLayer(port, { store, auth });
+    return makeServerLayer(port, {
+      store,
+      auth,
+      publicUrl,
+      webDist,
+      authenticator: panelAuthenticator(store, auth),
+      // A database that cannot be reached at start is a defect here, as it is for the panel store.
+      ...(Option.isSome(dbUrl) ? { domains: PgDomainStoreLive.pipe(Layer.orDie) } : {}),
+    });
   }),
 );
 

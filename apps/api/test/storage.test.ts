@@ -64,7 +64,9 @@ test("a failed write step fails the connection and skips the rest", async () => 
   const result = await validateStorageConnection(valid, port);
   expect(result.ok).toBe(false);
   if (result.ok) return;
-  expect(result.cause).toContain("write step failed: AccessDenied");
+  // The thrown "AccessDenied" stays out of the cause (it is raw provider text); the step name and the fixed text remain.
+  expect(result.cause).toContain("write step failed: the object store did not accept the request");
+  expect(result.cause).not.toContain("AccessDenied");
   expect(result.fix.length).toBeGreaterThan(0);
   expect(result.steps.map((step) => step.pass)).toEqual([false, false, false, false]);
 });
@@ -110,7 +112,11 @@ test("an Object Lock check that throws counts as not enabled and says why", asyn
   });
   const result = await validateStorageConnection(valid, port);
   expect(result.ok).toBe(true);
-  if (result.ok) expect(result.warnings[0]).toContain("AccessDenied");
+  // The thrown text is not returned; the warning says the setting could not be read.
+  if (result.ok) {
+    expect(result.warnings[0]).toContain("the object store did not report its Object Lock setting");
+    expect(result.warnings[0]).not.toContain("AccessDenied");
+  }
 });
 
 test("plain http, userinfo and private IP literals are refused before any storage call", async () => {

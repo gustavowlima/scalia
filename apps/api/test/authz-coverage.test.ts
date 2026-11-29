@@ -24,7 +24,8 @@ const orgRole = (role: Role): Principal => ({
 test("every procedure of the panel group has an authorization rule, and no rule is orphaned", () => {
   const groupTags = [...PanelRpc.requests.keys()].sort();
   const ruleTags = Object.keys(PROCEDURE_RULES).sort();
-  expect(groupTags.length).toBe(46);
+  // 46 v1 procedures + the spec 002-web additions, the last of which is vm.services (decisions.md L-2).
+  expect(groupTags.length).toBe(60);
   expect(ruleTags).toEqual(groupTags);
 });
 

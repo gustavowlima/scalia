@@ -73,8 +73,11 @@ export interface Storage {
 }
 
 export interface Database {
+  readonly id: string;
   readonly name: string;
   readonly status: string;
+  // Reach from outside is a per-database switch in the panel (spec 002-web FR-056).
+  readonly tunnelEnabled: boolean;
 }
 
 export interface Restore {

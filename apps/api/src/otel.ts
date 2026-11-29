@@ -54,8 +54,9 @@ function parseEndpoint(raw: string): string {
 function parseEnvironment(raw: string | undefined): Environment {
   const found = ENVIRONMENTS.find((name) => name === raw);
   if (found !== undefined) return found;
+  // The value is not echoed: the refusal names the allowed values only.
   refuse(
-    `SCALIA_ENVIRONMENT is ${raw === undefined ? "not set" : `"${raw}"`}; allowed values are ${ENVIRONMENTS.join(", ")}.`,
+    `SCALIA_ENVIRONMENT is not set or is not an allowed value; allowed values are ${ENVIRONMENTS.join(", ")}.`,
     `Set SCALIA_ENVIRONMENT to one of: ${ENVIRONMENTS.join(", ")}.`,
   );
 }

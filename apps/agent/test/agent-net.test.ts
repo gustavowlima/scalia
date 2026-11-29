@@ -24,12 +24,17 @@ const PUBLIC_KEY =
 const CERTIFICATE =
   "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUabc123==\n-----END CERTIFICATE-----\n";
 const DIGEST = `sha256:${"a".repeat(64)}`;
+// Well-formed key shapes: 65-byte P-256 point and 32-byte WireGuard key, base64.
+const DELIVERY_KEY = `${"A".repeat(87)}=`;
+const WIREGUARD_KEY = `${"B".repeat(43)}=`;
 
 const requestInput = {
   registrationToken: TOKEN,
   csrPublicKeyPem: PUBLIC_KEY,
-  capabilities: ["containers", "wireguard"],
+  hardware: { kvm: true, vtpm: false, cpus: 4, memoryMb: 8192, diskMb: 51200 },
   osDigest: DIGEST,
+  deliveryPublicKey: DELIVERY_KEY,
+  wireguardPublicKey: WIREGUARD_KEY,
 };
 
 test("registration refuses an empty token and a missing osDigest", () => {

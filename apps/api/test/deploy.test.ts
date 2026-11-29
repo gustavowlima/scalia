@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   type EngineDeps,
   type ForwardStep,
@@ -177,4 +177,66 @@ describe("desired state plan", () => {
   test("a replica that already matches produces no action", () => {
     expect(plan(desired, desired)).toEqual([]);
   });
+});
+
+test("a step that throws is rolled back with a fixed cause; the raw error stays on the ledger outcome", async () => {
+  const { calls, deps } = harness();
+  const ledger = new Map<string, StepOutcome>();
+  const throwing: EngineDeps = {
+    ...deps,
+    ledger,
+    steps: {
+      ...deps.steps,
+      awaitHealth: async () => {
+        throw new Error("connect ECONNREFUSED 10.0.0.7:8080");
+      },
+    },
+  };
+  const result = await resume(fresh, throwing);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.error._tag).toBe("RolledBack");
+  expect(result.error.cause).toBe(
+    "Step awaitHealth failed: the step stopped with an error before it reported an outcome",
+  );
+  expect(result.error.cause).not.toContain("ECONNREFUSED");
+  expect(result.error.fix.length).toBeGreaterThan(0);
+  expect(ledger.get("op-1:awaitHealth")).toMatchObject({
+    ok: false,
+    detail: "connect ECONNREFUSED 10.0.0.7:8080",
+  });
+  expect(calls).toEqual(["scaleNew", "rollback"]);
+});
+
+test("the raw error of a step that threw is logged through Effect, and the outcome keeps it", async () => {
+  const { deps } = harness();
+  const ledger = new Map<string, StepOutcome>();
+  const throwing: EngineDeps = {
+    ...deps,
+    ledger,
+    steps: {
+      ...deps.steps,
+      awaitHealth: async () => {
+        throw new Error("connect ECONNREFUSED 10.0.0.9:8080");
+      },
+    },
+  };
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  });
+  try {
+    await resume(fresh, throwing);
+  } finally {
+    spy.mockRestore();
+  }
+  // The log names the error class only (telemetry-safe); the raw text stays in the outcome detail.
+  expect(lines.some((line) => line.includes("connect ECONNREFUSED 10.0.0.9:8080"))).toBe(false);
+  expect(lines.some((line) => line.includes("stopped with an error (Error)"))).toBe(true);
+  const outcomes = [...ledger.values()];
+  expect(
+    outcomes.some(
+      (outcome) => !outcome.ok && outcome.detail === "connect ECONNREFUSED 10.0.0.9:8080",
+    ),
+  ).toBe(true);
 });

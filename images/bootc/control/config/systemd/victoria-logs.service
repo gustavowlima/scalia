@@ -1,0 +1,28 @@
+# VictoriaLogs: platform logs and audit from evlog over OTLP (ADR-034). Reachable only on the WireGuard address.
+[Unit]
+Description=VictoriaLogs (Scalia platform logs)
+Documentation=ADR-034
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+ConditionPathExists=/etc/scalia/control.env
+
+[Service]
+Type=simple
+User=victoria
+Group=victoria
+# WG_IP only, no secret. Rendered by provisioning.
+EnvironmentFile=/etc/scalia/control.env
+ExecStart=/usr/bin/victoria-logs -storageDataPath=/var/lib/victoria/logs -retentionPeriod=30d -httpListenAddr=${WG_IP}:9428
+# Placeholder sizing: adjust after the first load test. A limit keeps the store from starving Patroni or etcd.
+MemoryMax=2G
+Restart=always
+RestartSec=5
+StateDirectory=victoria
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/victoria
+
+[Install]
+WantedBy=multi-user.target

@@ -273,3 +273,31 @@ test("service.create with custom out of bounds returns ValidationError naming th
     await dispose();
   }
 });
+
+// Bug (assessed 2026-11-28, sc004 run): an environment's pair index (environment.subnet_alloc) was never assigned, so every
+// replica placed in a new environment was refused ("has no subnet allocation"). Each environment takes a distinct index.
+test("each environment created takes its own pair index on the VMs' blocks", async () => {
+  const store = await seededStore();
+  const { url, dispose } = await serve(store);
+  try {
+    const first = await callAs(url, "tok-owner", "env.create", {
+      projectId: "prj_web",
+      name: "staging",
+      kind: "standard",
+    });
+    const second = await callAs(url, "tok-owner", "env.create", {
+      projectId: "prj_web",
+      name: "qa",
+      kind: "standard",
+    });
+    const idOf = (exit: typeof first) =>
+      Exit.isSuccess(exit) ? (exit.value as { id: string }).id : "";
+    const a = await store.environments.get(idOf(first));
+    const b = await store.environments.get(idOf(second));
+    expect(typeof a?.subnetAlloc).toBe("number");
+    expect(typeof b?.subnetAlloc).toBe("number");
+    expect(a?.subnetAlloc).not.toBe(b?.subnetAlloc);
+  } finally {
+    await dispose();
+  }
+});

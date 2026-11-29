@@ -19,7 +19,10 @@ export type AuditFilters = {
   // ISO 8601 instants, both bounds inclusive, compared against event.timestamp.
   readonly from?: string;
   readonly to?: string;
-  readonly outcome?: AuditFields["outcome"];
+  // Compared with the outcome each record carries (for example "success" or "denied").
+  readonly outcome?: string;
+  // The resource the record names, as "type:id" (the form audit.query returns in target).
+  readonly target?: string;
 };
 
 export type ChainVerification =
@@ -55,6 +58,9 @@ const resolveLimit = (limit: number | undefined): number => {
   return limit;
 };
 
+const targetOf = (audit: AuditFields): string | undefined =>
+  audit.target === undefined ? undefined : `${audit.target.type}:${audit.target.id}`;
+
 // Compiles the filters once so the per-record check does no parsing.
 const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) => {
   const from =
@@ -69,6 +75,7 @@ const matcherFor = (filters: AuditFilters): ((record: AuditRecord) => boolean) =
       (filters.action === undefined || audit.action === filters.action) &&
       (filters.actor === undefined || audit.actor.id === filters.actor) &&
       (filters.outcome === undefined || audit.outcome === filters.outcome) &&
+      (filters.target === undefined || targetOf(audit) === filters.target) &&
       at >= from &&
       at <= to
     );
@@ -89,6 +96,51 @@ export const queryAuditTrail = (input: {
   const limit = resolveLimit(input.limit);
   const matches = matcherFor(input.filters ?? {});
   return input.records.filter(matches).slice(0, limit);
+};
+
+// One audit record as the contract reads it (AuditEvent). A record without audit fields has no row.
+export const toAuditEvent = (record: AuditRecord) => {
+  const audit = record.event.audit;
+  if (audit === undefined) return [];
+  return [
+    {
+      id: audit.hash ?? "",
+      actor: `${audit.actor.type}:${audit.actor.id}`,
+      action: audit.action,
+      target: targetOf(audit) ?? "",
+      result: audit.outcome,
+      at: record.event.timestamp,
+    },
+  ];
+};
+
+// audit.page: one page of matching records. The cursor is the offset of the next page, as text; it is opaque to callers.
+export const pageAuditTrail = (input: {
+  readonly records: ReadonlyArray<AuditRecord>;
+  readonly filters?: AuditFilters;
+  readonly cursor?: string;
+  readonly limit?: number;
+}): { readonly events: ReadonlyArray<AuditRecord>; readonly cursor?: string } => {
+  const limit = resolveLimit(input.limit);
+  const offset = offsetOf(input.cursor);
+  const matched = input.records.filter(matcherFor(input.filters ?? {}));
+  const next = offset + limit;
+  return {
+    events: matched.slice(offset, next),
+    ...(next < matched.length ? { cursor: String(next) } : {}),
+  };
+};
+
+const offsetOf = (cursor: string | undefined): number => {
+  if (cursor === undefined) return 0;
+  const offset = Number(cursor);
+  if (!/^\d+$/.test(cursor) || !Number.isSafeInteger(offset))
+    throw new ValidationError({
+      field: "cursor",
+      cause: `cursor "${cursor}" is not one that audit.page returned`,
+      fix: "Send the cursor from the last page, or omit it for the first page",
+    });
+  return offset;
 };
 
 const broken = (index: number, cause: string, fix: string): ChainVerification => ({

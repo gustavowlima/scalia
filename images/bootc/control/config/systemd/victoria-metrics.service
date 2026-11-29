@@ -1,0 +1,27 @@
+# VictoriaMetrics: per-replica metrics from the agent over OTLP, 30 days (ADR-034). WireGuard address only.
+[Unit]
+Description=VictoriaMetrics (Scalia replica metrics)
+Documentation=ADR-034
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+ConditionPathExists=/etc/scalia/control.env
+
+[Service]
+Type=simple
+User=victoria
+Group=victoria
+EnvironmentFile=/etc/scalia/control.env
+ExecStart=/usr/bin/victoria-metrics -storageDataPath=/var/lib/victoria/metrics -retentionPeriod=30d -httpListenAddr=${WG_IP}:8428
+# Placeholder sizing, see victoria-logs.service.
+MemoryMax=2G
+Restart=always
+RestartSec=5
+StateDirectory=victoria
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/victoria
+
+[Install]
+WantedBy=multi-user.target

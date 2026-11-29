@@ -1,0 +1,30 @@
+# mTLS proxy in front of the panel (T028, ADR-007, ADR-022): checks the agent's client certificate and passes the verified
+# subject to the panel on loopback. Config: config/panel-proxy.Caddyfile. Flow and decision: docs/operations/panel-proxy.md.
+[Unit]
+Description=mTLS proxy in front of the Scalia panel (agent link and registration)
+Documentation=ADR-007 ADR-022
+After=network-online.target wg-quick@wg0.service scalia-panel.service
+Wants=network-online.target
+ConditionPathExists=/etc/scalia/panel-proxy.env
+
+[Service]
+Type=simple
+User=panel-proxy
+Group=panel-proxy
+# PANEL_HOST and WG_IP, mode 0600, rendered by provisioning.
+EnvironmentFile=/etc/scalia/panel-proxy.env
+Environment=XDG_CONFIG_HOME=/var/lib/panel-proxy XDG_DATA_HOME=/var/lib/panel-proxy
+ExecStart=/usr/bin/caddy run --config /etc/panel-proxy/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/caddy reload --config /etc/panel-proxy/Caddyfile --adapter caddyfile
+Restart=always
+RestartSec=5
+AmbientCapabilities=
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=panel-proxy
+
+[Install]
+WantedBy=multi-user.target

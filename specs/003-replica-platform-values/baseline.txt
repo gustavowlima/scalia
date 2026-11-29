@@ -1,0 +1,21 @@
+Linha de base (T001) e verificação final (T034) da spec 003. Números de `bun test`, por pacote.
+
+ANTES (T001, 2026-11-28, antes de qualquer edição desta feature):
+  apps/api              612 testes: 504+108 pulados, 0 falhas (sem SCALIA_DB_URL)
+  packages/contracts     13 testes, 0 falhas
+  apps/web              290 testes, 0 falhas
+  apps/agent            352 testes, 0 falhas
+  bun run typecheck: ok; biome ci .: ok
+
+DEPOIS (verificação final):
+  apps/api (sem banco)  644 testes: 528 passam, 116 pulados, 0 falhas
+  apps/api (com banco)  613 testes: 611 passam, 2 falham, ambas já registradas em docs/debt.md:
+      - "first administrator on an empty scratch database": banco de teste novo exige senha
+      - "the newest migration goes down and back up": drizzle-kit recusa snapshot.json não rastreado
+  packages/contracts     19 testes, 0 falhas
+  apps/web              290 testes, 0 falhas
+  apps/agent            352 testes, 0 falhas
+  bun run typecheck: ok (rc=0); biome ci . : ok (rc=0)
+
+TAMANHOS (linhas) dos arquivos tocados: handlers.ts 1700 -> 1714 (fiação; dívida em docs/debt.md);
+  pg-store.ts 1122 -> 1132 (ligação das colunas; dívida); panel.ts 955 -> 983 (abaixo do limite de 1000).

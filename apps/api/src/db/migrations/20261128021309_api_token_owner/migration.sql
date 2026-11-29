@@ -1,0 +1,1 @@
+ALTER TABLE "api_token" ADD COLUMN "owner_user_id" text;

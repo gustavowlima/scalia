@@ -1,10 +1,16 @@
 import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { bearer, deviceAuthorization, organization, twoFactor } from "better-auth/plugins";
+import { bearer, organization, twoFactor } from "better-auth/plugins";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { ac, roles } from "@/auth/access";
+import { bindSingleOrganization } from "@/auth/active-org";
+import { apiTokenAuthenticator } from "@/auth/api-token";
+import { deviceAuthorizationPlugin } from "@/auth/device-grant";
+import { sessionGuard } from "@/auth/session-guard";
 import * as schema from "@/db/schema";
+import type { AuthenticatorShape } from "@/rpc/ports";
+import type { Store } from "@/rpc/store";
 
 // Identity layer of ADR-036. The secret is passed in by the caller (the server reads BETTER_AUTH_SECRET from the
 // environment); this module never holds one. Authorization decisions stay in authz/procedures.ts.
@@ -32,19 +38,60 @@ export const createAuth = (options: {
     baseURL: options.baseURL,
     appName: "Scalia",
     database: drizzleAdapter(options.db, { provider: "pg", schema }),
+    databaseHooks: bindSingleOrganization(options.db),
     // ids are uuids, so they match the uuid columns of our organization table and the store's ids.
-    advanced: { database: { generateId: "uuid" } },
+    // The browser session lives only in this cookie: no script can read it and no other site can send it (FR-003).
+    advanced: {
+      database: { generateId: "uuid" },
+      defaultCookieAttributes: { httpOnly: true, secure: true, sameSite: "strict" },
+    },
     emailAndPassword: { enabled: true },
     plugins: [
-      deviceAuthorization({ verificationUri: "/device" }),
+      deviceAuthorizationPlugin(),
       bearer(),
+      sessionGuard(),
       twoFactor(),
       organization({ ac, roles, dynamicAccessControl: { enabled: true } }),
       // Expiry is mandatory: a key created without expiresIn gets the default below, never a key that never expires.
       // keyExpiration values follow the plugin reference: defaultExpiresIn in seconds, min and max in days.
+      // Keys are a second credential outside coversRole and the token scope: they are never a session here, and /rpc
+      // reads only Authorization and Cookie, never x-api-key (api-token-pg.test.ts refuses one).
       apiKey({
+        enableSessionForAPIKeys: false,
         keyExpiration: { defaultExpiresIn: 60 * 60 * 24 * 90, minExpiresIn: 1, maxExpiresIn: 365 },
       }),
     ],
   });
+};
+
+// Resolves the caller of an RPC request from the Better Auth session: a bearer session token (bearer plugin) or the
+// browser's Cookie header. The bearer value is never read as a cookie.
+export const sessionAuthenticator = (auth: ReturnType<typeof createAuth>) => {
+  const userOf = async (headers: Headers) => {
+    const session = await auth.api.getSession({ headers });
+    return session === null ? null : { userId: session.user.id, recentMfaAt: null };
+  };
+  return {
+    bearer: (token: string) => userOf(new Headers({ authorization: `Bearer ${token}` })),
+    cookie: (cookieHeader: string) => userOf(new Headers({ cookie: cookieHeader })),
+  };
+};
+
+// The panel's authenticator. The browser's cookie is a session and nothing else. A bearer token is an API token when its
+// hash is stored (a revoked or expired token is refused with its cause); any other bearer value is a session token of the
+// CLI, which goes to Better Auth. Without auth (no BETTER_AUTH_SECRET) sessions are refused, tokens still work.
+export const panelAuthenticator = (
+  store: Store,
+  auth: ReturnType<typeof createAuth> | undefined,
+): AuthenticatorShape => {
+  const tokens = apiTokenAuthenticator(store);
+  const sessions = auth === undefined ? undefined : sessionAuthenticator(auth);
+  return {
+    authenticate: async (token) => {
+      const apiToken = await tokens.authenticate(token);
+      return apiToken ?? (sessions === undefined ? null : sessions.bearer(token));
+    },
+    authenticateCookie: async (cookieHeader) =>
+      sessions === undefined ? null : sessions.cookie(cookieHeader),
+  };
 };

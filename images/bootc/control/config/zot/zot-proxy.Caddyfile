@@ -1,0 +1,52 @@
+# mTLS front for Zot (ADR-026, decision recorded in the T026 report and in spike.md D4b).
+# Caddy verifies the client certificate against the Scalia CA on the WireGuard address, maps the certificate
+# CN to a Zot user, and replaces the client's Authorization header with that user's Basic credentials.
+# Zot itself listens only on 127.0.0.1 with htpasswd and does not see client certificates.
+#
+# Two allow-lists must agree and change together: the CN map below, and the users in zot.json accessControl.
+#   CN=ci-push            -> zot user ci-push      (read, create, update)  push from CI only
+#   CN=agent-<vm id>      -> zot user agent-pull   (read)                  pull by agents only
+#   any other CN          -> 403 here, and Zot is never called (default deny)
+# A certificate not issued by the Scalia CA fails in the TLS handshake; Zot receives nothing.
+#
+# Environment (from /etc/scalia/zot-proxy.env, mode 0600, rendered by provisioning):
+#   ZOT_HOST         the registry's name (the one clients put in image references). It must be a name, not an IP: TLS
+#                    SNI is not sent for an IP, and Caddy answers 421 to every request (checked in the panel-proxy test).
+#                    The server certificate's SAN must name ZOT_HOST.
+#   WG_IP            address to listen on (bind), so the port is reachable on the WireGuard address only
+#   ZOT_AUTH_CI      "Basic <base64 of ci-push:password>"
+#   ZOT_AUTH_AGENT   "Basic <base64 of agent-pull:password>"
+#
+# auto_https disable_redirects: without it Caddy opens a listener on port 80, and the unit has no capability to bind it.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://{$ZOT_HOST}:5443 {
+	bind {$WG_IP}
+
+	tls /etc/zot-proxy/tls/server.crt /etc/zot-proxy/tls/server.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /etc/zot-proxy/tls/scalia-ca.crt
+		}
+	}
+
+	map {http.request.tls.client.subject} {zot_auth} {
+		~^CN=ci-push$ "{$ZOT_AUTH_CI}"
+		~^CN=agent-[a-z0-9-]+$ "{$ZOT_AUTH_AGENT}"
+		default ""
+	}
+
+	@unmapped expression {zot_auth} == ""
+	respond @unmapped 403
+
+	# The client's own X-Client-Cert-Subject is removed and nothing is set in its place: Zot does not read the header, and a
+	# forged copy must not reach it (the panel proxy sets the header from the verified certificate; this proxy does not).
+	request_header -X-Client-Cert-Subject
+	request_header -Authorization
+	request_header Authorization {zot_auth}
+
+	reverse_proxy 127.0.0.1:5000
+}

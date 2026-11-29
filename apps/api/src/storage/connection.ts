@@ -111,8 +111,8 @@ const isPrivateIpLiteral = (host: string): boolean => {
   return IPV4.test(host) && PRIVATE_V4.some((cidr) => inCidr(ipv4ToInt(host), cidr));
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+// The thrown text of a failed probe stays out of the result: the step names what failed, and FIXES names the next action.
+const PROBE_REFUSED = "the object store did not accept the request";
 
 const checkEndpoint = (raw: string): Result<string> => {
   if (!URL.canParse(raw))
@@ -188,8 +188,8 @@ const attempt = async (
   try {
     await action();
     return { name, pass: true, cause: null };
-  } catch (error) {
-    return { name, pass: false, cause: messageOf(error) };
+  } catch {
+    return { name, pass: false, cause: PROBE_REFUSED };
   }
 };
 
@@ -280,8 +280,8 @@ const detectObjectLock = async (
 ): Promise<{ readonly enabled: boolean; readonly cause: string | null }> => {
   try {
     return { enabled: await port.objectLockEnabled(), cause: null };
-  } catch (error) {
-    return { enabled: false, cause: messageOf(error) };
+  } catch {
+    return { enabled: false, cause: "the object store did not report its Object Lock setting" };
   }
 };
 

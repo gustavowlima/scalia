@@ -2,7 +2,7 @@
 // Queries run through the Effect Drizzle client in db/client.ts, on one runtime that owns the connection layer.
 // Ids pass through unchanged. The schema types them as uuid, so an id that is not a UUID is refused by Postgres.
 // A put writes the fields its record carries. Columns the record lacks stay NULL (see db/schema.ts), so no value is invented.
-import { and, asc, desc, eq, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
 import { Effect, ManagedRuntime } from "effect";
 import type { DrainContext } from "evlog";
 import { tenantOf } from "@/audit/tenant";
@@ -13,8 +13,16 @@ import * as schema from "@/db/schema";
 import type { DeployPhase, ForwardStep } from "@/deploy/operation";
 import { txtRecordFor } from "@/domains/custom";
 import type { HealthCheck } from "@/projects/rules";
+import {
+  releasePlatformColumns,
+  releasePlatformFromRow,
+  servicePlatformColumns,
+  servicePlatformFromRow,
+} from "@/rpc/pg-platform-store";
 import type {
+  ApiTokenRecord,
   DatabaseRecord,
+  DomainRecord,
   EnvironmentRecord,
   MemberRecord,
   ProjectRecord,
@@ -24,6 +32,7 @@ import type {
   ServiceRecord,
   StorageRecord,
   Store,
+  StoredOperation,
   VmRecord,
 } from "@/rpc/store";
 import { secretBinding } from "@/rpc/store";
@@ -31,11 +40,32 @@ import { VM_ROLES, type VmRole } from "@/vms/registration";
 
 type Db = Effect.Success<typeof makePanelDrizzle>;
 
-// The store names the organization scope "org"; the schema names it "organization".
-const dbScopeType = (scopeType: Scope["scopeType"]) =>
-  scopeType === "org" ? ("organization" as const) : ("project" as const);
-const storeScopeType = (scopeType: "organization" | "project"): Scope["scopeType"] =>
-  scopeType === "organization" ? "org" : "project";
+// The store names the organization scope "org"; the schema names it "organization". Only secrets carry a service scope
+// (secretScopeType); members, service rows and API tokens never do, so a service here is a bug and throws.
+const dbScopeType = (scopeType: Scope["scopeType"]): "organization" | "project" => {
+  if (scopeType === "service") throw new Error("only secrets can be scoped to a service");
+  return scopeType === "org" ? "organization" : "project";
+};
+const secretScopeType = (scopeType: Scope["scopeType"]) =>
+  scopeType === "org"
+    ? ("organization" as const)
+    : scopeType === "service"
+      ? ("service" as const)
+      : ("project" as const);
+const storeScopeType = (scopeType: "organization" | "project" | "service"): Scope["scopeType"] =>
+  scopeType === "organization" ? "org" : scopeType;
+
+// The store record of an api_token row. The hash stays in the record for the authenticator; no handler returns it.
+const tokenRecordOf = (row: typeof schema.apiToken.$inferSelect): ApiTokenRecord => ({
+  id: row.id,
+  name: row.name,
+  scope: { scopeType: storeScopeType(row.scopeType), scopeId: row.scopeId },
+  role: row.role,
+  tokenHash: row.hash,
+  expiresAt: row.expiresAt.toISOString(),
+  ...(row.revokedAt === null ? {} : { revokedAt: row.revokedAt.toISOString() }),
+  ...(row.ownerUserId === null ? {} : { ownerUserId: row.ownerUserId }),
+});
 
 // Organization members live in the Better Auth "member" table; project members live in "project_member" (ADR-036).
 const isRole = (role: string): role is Role => (ROLES as ReadonlyArray<string>).includes(role);
@@ -68,6 +98,10 @@ const toVm = (row: typeof schema.vm.$inferSelect): VmRecord => ({
   name: row.name,
   roles: row.roles as ReadonlyArray<string>,
   state: row.state,
+  // Set only when the agent has reported a heartbeat (spec 002-web FR-033); nothing writes it yet.
+  ...(row.lastSeenAt === null ? {} : { lastSeenAt: row.lastSeenAt.toISOString() }),
+  ...(row.replicaBlock === null ? {} : { replicaBlock: row.replicaBlock }),
+  ...(row.wgIp === null ? {} : { wgIp: row.wgIp }),
 });
 
 const toProject = (row: typeof schema.project.$inferSelect): ProjectRecord => ({
@@ -82,6 +116,7 @@ const toEnvironment = (row: typeof schema.environment.$inferSelect): Environment
   projectId: row.projectId,
   name: row.name,
   kind: row.kind,
+  ...(row.subnetAlloc === null ? {} : { subnetAlloc: row.subnetAlloc }),
 });
 
 // A row without an environment is a scope-only service: the config columns stay NULL and are not returned.
@@ -113,6 +148,7 @@ const toService = (row: typeof schema.service.$inferSelect): SizedServiceRecord 
     ...(row.replicas === null ? {} : { replicas: row.replicas }),
     exposed: row.exposed,
     ...(row.healthCheck === null ? {} : { healthCheck: row.healthCheck as HealthCheck }),
+    ...servicePlatformFromRow(row),
   };
 };
 
@@ -148,7 +184,7 @@ const secretsStore = (run: Run): Store["secrets"] => {
         .from(schema.secret)
         .where(
           and(
-            eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+            eq(schema.secret.scopeType, secretScopeType(scope.scopeType)),
             eq(schema.secret.scopeId, scope.scopeId),
             eq(schema.secret.name, name),
           ),
@@ -156,7 +192,7 @@ const secretsStore = (run: Run): Store["secrets"] => {
         .limit(1),
     );
   const toRecord = async (row: SecretRow): Promise<SecretRecord> => {
-    if (row.scopeType === "environment" || row.scopeType === "service")
+    if (row.scopeType === "environment")
       throw new Error(
         `secret "${row.name}" has scope "${row.scopeType}", which the panel does not read`,
       );
@@ -180,7 +216,7 @@ const secretsStore = (run: Run): Store["secrets"] => {
           .from(schema.secret)
           .where(
             and(
-              eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+              eq(schema.secret.scopeType, secretScopeType(scope.scopeType)),
               eq(schema.secret.scopeId, scope.scopeId),
             ),
           ),
@@ -200,7 +236,7 @@ const secretsStore = (run: Run): Store["secrets"] => {
             .from(schema.secret)
             .where(
               and(
-                eq(schema.secret.scopeType, dbScopeType(scope.scopeType)),
+                eq(schema.secret.scopeType, secretScopeType(scope.scopeType)),
                 eq(schema.secret.scopeId, scope.scopeId),
                 eq(schema.secret.name, record.name),
               ),
@@ -210,7 +246,7 @@ const secretsStore = (run: Run): Store["secrets"] => {
           const [created] = yield* db
             .insert(schema.secret)
             .values({
-              scopeType: dbScopeType(scope.scopeType),
+              scopeType: secretScopeType(scope.scopeType),
               scopeId: scope.scopeId,
               name: record.name,
             })
@@ -279,6 +315,7 @@ const storageStore = (run: Run): Store["storage"] => {
         credentialSecretName,
         status: row.status === "validated" ? "validated" : "failed",
       },
+      lastTested: row.lastValidatedAt?.toISOString() ?? null,
     };
   };
   return {
@@ -315,7 +352,7 @@ const storageStore = (run: Run): Store["storage"] => {
         credentialSecretId,
         objectLock: record.connection.objectLock,
         status: record.connection.status,
-        lastValidatedAt: new Date(),
+        lastValidatedAt: record.lastTested ? new Date(record.lastTested) : null,
         updatedAt: new Date(),
       };
       await run((db) =>
@@ -372,16 +409,83 @@ const checkedDeployPhase = (value: string): DeployPhase => {
   return value;
 };
 
-const toDatabase = (row: DatabaseRow): DatabaseRecord => ({
+const toDatabase = (row: DatabaseRow, consumers: ReadonlyArray<string> = []): DatabaseRecord => ({
   id: row.id,
   envId: row.envId,
   version: row.version,
   sizeClass: row.sizeClass,
   storageId: row.storageConnectionId,
   status: row.status,
+  lastBackupAt: row.lastBackupAt?.toISOString() ?? null,
+  walLagS: row.walLagSeconds,
+  backup: { fullEvery: row.backupFullEvery, expireAfterDays: row.backupExpireDays },
+  tunnel: row.tunnelEnabled,
+  consumers: [...consumers],
 });
 
+// The consumers of several databases in one query (database_consumer, spec 002-web FR-027).
+const withConsumers = async (
+  run: Run,
+  rows: ReadonlyArray<DatabaseRow>,
+): Promise<Array<DatabaseRecord>> => {
+  if (rows.length === 0) return [];
+  const links = await run((db) =>
+    db
+      .select()
+      .from(schema.databaseConsumer)
+      .where(
+        inArray(
+          schema.databaseConsumer.databaseId,
+          rows.map((row) => row.id),
+        ),
+      ),
+  );
+  return rows.map((row) =>
+    toDatabase(
+      row,
+      links.filter((link) => link.databaseId === row.id).map((link) => link.serviceId),
+    ),
+  );
+};
+
+const toDomain = (row: typeof schema.domain.$inferSelect): DomainRecord => {
+  if (row.kind !== "custom") {
+    throw new Error(
+      `domain "${row.host}" has kind "${row.kind}"; the store reads only custom domains`,
+    );
+  }
+  const txt = txtRecordFor(row.host, row.verificationToken);
+  return {
+    id: row.id,
+    serviceId: row.serviceId,
+    host: row.host,
+    kind: "custom",
+    status: row.status,
+    verificationToken: row.verificationToken,
+    expectedTxt: `${txt.name} TXT ${txt.value}`,
+    // Omitted until a certificate is issued (spec 002-web FR-024); the record carries no null placeholder.
+    ...(row.certExpiresAt === null ? {} : { certExpiresAt: row.certExpiresAt.toISOString() }),
+  };
+};
+
+const toOperation = (row: typeof schema.operation.$inferSelect): StoredOperation => {
+  if (row.kind !== "deploy" && row.kind !== "rollback")
+    throw new Error(
+      `operation "${row.id}" has kind "${row.kind}", which the deploy store does not read`,
+    );
+  const error = isErrorShape(row.error) ? row.error : undefined;
+  return {
+    id: row.id,
+    phase: checkedDeployPhase(row.phase),
+    completedSteps: row.completedSteps as ReadonlyArray<ForwardStep>,
+    kind: row.kind,
+    targetId: row.targetId,
+    ...(error === undefined ? {} : { error }),
+  };
+};
+
 const databasesStore = (run: Run): Store["databases"] => ({
+  // The row and its consumer links change in one transaction, so a database never keeps half of a new consumer list.
   put: async (record) => {
     const fields = {
       envId: record.envId,
@@ -389,13 +493,28 @@ const databasesStore = (run: Run): Store["databases"] => ({
       sizeClass: record.sizeClass,
       storageConnectionId: record.storageId,
       status: record.status,
+      backupFullEvery: record.backup?.fullEvery ?? "daily",
+      backupExpireDays: record.backup?.expireAfterDays ?? 14,
+      tunnelEnabled: record.tunnel ?? false,
       updatedAt: new Date(),
     };
     await run((db) =>
-      db
-        .insert(schema.managedDatabase)
-        .values({ id: record.id, ...fields })
-        .onConflictDoUpdate({ target: schema.managedDatabase.id, set: fields }),
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx
+            .insert(schema.managedDatabase)
+            .values({ id: record.id, ...fields })
+            .onConflictDoUpdate({ target: schema.managedDatabase.id, set: fields });
+          if (record.consumers === undefined) return;
+          yield* tx
+            .delete(schema.databaseConsumer)
+            .where(eq(schema.databaseConsumer.databaseId, record.id));
+          if (record.consumers.length === 0) return;
+          yield* tx
+            .insert(schema.databaseConsumer)
+            .values(record.consumers.map((serviceId) => ({ databaseId: record.id, serviceId })));
+        }),
+      ),
     );
   },
   get: async (databaseId) => {
@@ -406,7 +525,9 @@ const databasesStore = (run: Run): Store["databases"] => ({
         .where(eq(schema.managedDatabase.id, databaseId))
         .limit(1),
     );
-    return row === undefined ? undefined : toDatabase(row);
+    if (row === undefined) return undefined;
+    const [record] = await withConsumers(run, [row]);
+    return record;
   },
   usingStorage: async (storageId) => {
     const rows = await run((db) =>
@@ -415,13 +536,20 @@ const databasesStore = (run: Run): Store["databases"] => ({
         .from(schema.managedDatabase)
         .where(eq(schema.managedDatabase.storageConnectionId, storageId)),
     );
-    return rows.map(toDatabase);
+    return withConsumers(run, rows);
   },
   remove: async (databaseId) => {
     await run((db) =>
       db.delete(schema.managedDatabase).where(eq(schema.managedDatabase.id, databaseId)),
     );
   },
+  list: async (envId) =>
+    withConsumers(
+      run,
+      await run((db) =>
+        db.select().from(schema.managedDatabase).where(eq(schema.managedDatabase.envId, envId)),
+      ),
+    ),
 });
 
 const restoresStore = (run: Run): Store["restores"] => ({
@@ -457,6 +585,12 @@ const restoresStore = (run: Run): Store["restores"] => ({
     );
     return rows.map(toRestore);
   },
+  list: async (databaseId) =>
+    (
+      await run((db) =>
+        db.select().from(schema.restoreJob).where(eq(schema.restoreJob.databaseId, databaseId)),
+      )
+    ).map(toRestore),
 });
 
 const toRestore = (row: RestoreRow): RestoreRecord => ({
@@ -555,6 +689,15 @@ export const createPostgresStore = (): Store => {
         );
         return row === undefined ? undefined : toOrgMember(row);
       },
+      ofUser: async (userId) => {
+        const orgRows = await run((db) =>
+          db.select().from(schema.member).where(eq(schema.member.userId, userId)),
+        );
+        const projectRows = await run((db) =>
+          db.select().from(schema.projectMember).where(eq(schema.projectMember.userId, userId)),
+        );
+        return [...orgRows.map(toOrgMember), ...projectRows.map(toProjectMember)];
+      },
       // The id belongs to one of the two tables, so both are asked; a delete that matches nothing is a no-op.
       remove: async (memberId) => {
         await run((db) => db.delete(schema.member).where(eq(schema.member.id, memberId)));
@@ -563,7 +706,43 @@ export const createPostgresStore = (): Store => {
         );
       },
     },
+    people: {
+      byEmail: async (email) => {
+        const [row] = await run((db) =>
+          db.select().from(schema.user).where(eq(schema.user.email, email)).limit(1),
+        );
+        return row === undefined ? undefined : { id: row.id, name: row.name, email: row.email };
+      },
+      byId: async (userId) => {
+        const [row] = await run((db) =>
+          db.select().from(schema.user).where(eq(schema.user.id, userId)).limit(1),
+        );
+        return row === undefined ? undefined : { id: row.id, name: row.name, email: row.email };
+      },
+    },
     apiTokens: {
+      // Revoked tokens are listed too (shown as inactive, FR-030); the hash never leaves the store.
+      list: async () => (await run((db) => db.select().from(schema.apiToken))).map(tokenRecordOf),
+      get: async (id) => {
+        const [row] = await run((db) =>
+          db.select().from(schema.apiToken).where(eq(schema.apiToken.id, id)).limit(1),
+        );
+        return row === undefined ? undefined : tokenRecordOf(row);
+      },
+      byHash: async (tokenHash) => {
+        const [row] = await run((db) =>
+          db.select().from(schema.apiToken).where(eq(schema.apiToken.hash, tokenHash)).limit(1),
+        );
+        return row === undefined ? undefined : tokenRecordOf(row);
+      },
+      revoke: async (id, revokedAt) => {
+        await run((db) =>
+          db
+            .update(schema.apiToken)
+            .set({ revokedAt: new Date(revokedAt) })
+            .where(eq(schema.apiToken.id, id)),
+        );
+      },
       // Only the hash is written; the plain token never reaches the store.
       insert: async (record) => {
         await run((db) =>
@@ -577,6 +756,7 @@ export const createPostgresStore = (): Store => {
               scopeId: record.scope.scopeId,
               role: record.role,
               expiresAt: new Date(record.expiresAt),
+              ownerUserId: record.ownerUserId ?? null,
             })
             .onConflictDoNothing({ target: schema.apiToken.id }),
         );
@@ -615,6 +795,10 @@ export const createPostgresStore = (): Store => {
           name: environment.name,
           kind: environment.kind,
           updatedAt: new Date(),
+          // A put without a pair index keeps the stored one (environment.create assigns it once).
+          ...(environment.subnetAlloc === undefined
+            ? {}
+            : { subnetAlloc: environment.subnetAlloc }),
         };
         await run((db) =>
           db
@@ -639,6 +823,15 @@ export const createPostgresStore = (): Store => {
             db.select().from(schema.environment).where(eq(schema.environment.projectId, projectId)),
           )
         ).map(toEnvironment),
+      subnetAllocs: async () =>
+        (
+          await run((db) =>
+            db
+              .select({ subnetAlloc: schema.environment.subnetAlloc })
+              .from(schema.environment)
+              .where(isNotNull(schema.environment.subnetAlloc)),
+          )
+        ).flatMap((row) => (row.subnetAlloc === null ? [] : [row.subnetAlloc])),
     },
     services: {
       // The scope is always written. The config fields are written when the record carries them (service.create); a scope-only record leaves them NULL.
@@ -655,6 +848,7 @@ export const createPostgresStore = (): Store => {
           resourceClass: service.resourceClass ?? null,
           cpuMillicores: service.cpuMillicores ?? null,
           memoryMb: service.memoryMb ?? null,
+          ...servicePlatformColumns(service),
           updatedAt: new Date(),
         };
         await run((db) =>
@@ -733,26 +927,19 @@ export const createPostgresStore = (): Store => {
         const [row] = await run((db) =>
           db.select().from(schema.domain).where(eq(schema.domain.host, host)).limit(1),
         );
-        if (row === undefined) return undefined;
-        if (row.kind !== "custom") {
-          throw new Error(
-            `domain "${host}" has kind "${row.kind}"; the store reads only custom domains`,
-          );
-        }
-        const txt = txtRecordFor(row.host, row.verificationToken);
-        return {
-          id: row.id,
-          serviceId: row.serviceId,
-          host: row.host,
-          kind: "custom",
-          status: row.status,
-          verificationToken: row.verificationToken,
-          expectedTxt: `${txt.name} TXT ${txt.value}`,
-        };
+        return row === undefined ? undefined : toDomain(row);
       },
+      // Custom domains only: the auto subdomain is derived, not stored as a record the panel edits.
+      list: async (serviceId) =>
+        (
+          await run((db) =>
+            db.select().from(schema.domain).where(eq(schema.domain.serviceId, serviceId)),
+          )
+        )
+          .filter((row) => row.kind === "custom")
+          .map(toDomain),
     },
     vms: {
-      // VmRecord carries no capabilities, so that column stays NULL until the VM registration path sets it.
       put: async (vm) => {
         const fields = {
           orgId: vm.orgId,
@@ -760,6 +947,16 @@ export const createPostgresStore = (): Store => {
           roles: vm.roles,
           state: vm.state,
           updatedAt: new Date(),
+          // A put without lastSeenAt keeps the stored value; with it, the agent's contact time is recorded.
+          ...(vm.lastSeenAt === undefined
+            ? {}
+            : { lastSeenAt: vm.lastSeenAt === null ? null : new Date(vm.lastSeenAt) }),
+          // A put without capabilities keeps the stored facts; the boot report writes them (agent/boot-report.ts).
+          ...(vm.capabilities === undefined ? {} : { capabilities: vm.capabilities }),
+          // A put without a replica block keeps the stored one (registration assigns it once).
+          ...(vm.replicaBlock === undefined ? {} : { replicaBlock: vm.replicaBlock }),
+          // A put without a WireGuard address keeps the stored one (registration assigns it once).
+          ...(vm.wgIp === undefined ? {} : { wgIp: vm.wgIp }),
         };
         await run((db) =>
           db
@@ -775,6 +972,15 @@ export const createPostgresStore = (): Store => {
         return row === undefined ? undefined : toVm(row);
       },
       list: async () => (await run((db) => db.select().from(schema.vm))).map(toVm),
+      replicaBlocks: async () =>
+        (
+          await run((db) =>
+            db
+              .select({ replicaBlock: schema.vm.replicaBlock })
+              .from(schema.vm)
+              .where(isNotNull(schema.vm.replicaBlock)),
+          )
+        ).flatMap((row) => (row.replicaBlock === null ? [] : [Number(row.replicaBlock)])),
     },
     replicas: {
       // ReplicaRef carries id and vm id only; release, IP and status stay NULL until the replica create path sets them.
@@ -802,6 +1008,7 @@ export const createPostgresStore = (): Store => {
           number: release.number,
           imageDigest: release.imageDigest,
           status: release.status,
+          ...releasePlatformColumns(release),
           updatedAt: new Date(),
         };
         await run((db) =>
@@ -825,6 +1032,7 @@ export const createPostgresStore = (): Store => {
           number: row.number,
           imageDigest: row.imageDigest,
           status: row.status,
+          ...releasePlatformFromRow(row),
         }));
       },
     },
@@ -833,21 +1041,17 @@ export const createPostgresStore = (): Store => {
         const [row] = await run((db) =>
           db.select().from(schema.operation).where(eq(schema.operation.id, operationId)).limit(1),
         );
-        if (row === undefined) return undefined;
-        if (row.kind !== "deploy" && row.kind !== "rollback")
-          throw new Error(
-            `operation "${row.id}" has kind "${row.kind}", which the deploy store does not read`,
-          );
-        const error = isErrorShape(row.error) ? row.error : undefined;
-        return {
-          id: row.id,
-          phase: checkedDeployPhase(row.phase),
-          completedSteps: row.completedSteps as ReadonlyArray<ForwardStep>,
-          kind: row.kind,
-          targetId: row.targetId,
-          ...(error === undefined ? {} : { error }),
-        };
+        return row === undefined ? undefined : toOperation(row);
       },
+      // Deploy and rollback only: the other kinds are not read by this store yet.
+      list: async (targetId) =>
+        (
+          await run((db) =>
+            db.select().from(schema.operation).where(eq(schema.operation.targetId, targetId)),
+          )
+        )
+          .filter((row) => row.kind === "deploy" || row.kind === "rollback")
+          .map(toOperation),
       // The operation id is the idempotency key: the engine persists every step under the same id, so a repeat updates the row.
       put: async (record) => {
         const fields = {

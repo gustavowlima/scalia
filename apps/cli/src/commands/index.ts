@@ -2,6 +2,7 @@ import { audit, member, token } from "@/commands/access";
 import { db, restore, storage } from "@/commands/data";
 import { deploy, env, project, releases, rollback, service, status } from "@/commands/deploy";
 import { domain } from "@/commands/domain";
+import { initCommand } from "@/commands/init";
 import { logs, metrics } from "@/commands/observe";
 import { secret } from "@/commands/secret";
 import { vm } from "@/commands/vm";
@@ -23,6 +24,7 @@ export const platCommands = [
   restore,
   vm,
   domain,
+  initCommand,
   member,
   token,
   audit,

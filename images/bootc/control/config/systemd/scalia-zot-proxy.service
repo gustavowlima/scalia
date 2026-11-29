@@ -1,0 +1,29 @@
+# Caddy in front of Zot: verifies client certificates and maps CN to a Zot user (ADR-026, see zot-proxy.Caddyfile).
+[Unit]
+Description=mTLS proxy in front of Zot (Scalia)
+Documentation=ADR-026
+After=network-online.target scalia-zot.service wg-quick@wg0.service
+Wants=network-online.target
+ConditionPathExists=/etc/scalia/zot-proxy.env
+
+[Service]
+Type=simple
+User=zot-proxy
+Group=zot-proxy
+# WG_IP and the two Basic credentials, mode 0600, rendered by provisioning.
+EnvironmentFile=/etc/scalia/zot-proxy.env
+Environment=XDG_CONFIG_HOME=/var/lib/zot-proxy XDG_DATA_HOME=/var/lib/zot-proxy
+ExecStart=/usr/bin/caddy run --config /etc/zot-proxy/Caddyfile --adapter caddyfile
+ExecReload=/usr/bin/caddy reload --config /etc/zot-proxy/Caddyfile --adapter caddyfile
+Restart=always
+RestartSec=5
+AmbientCapabilities=
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=zot-proxy
+
+[Install]
+WantedBy=multi-user.target

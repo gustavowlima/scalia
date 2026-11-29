@@ -88,10 +88,7 @@ const fail = (step: ImportStep, cause: string, fix: string): ImportFailure => ({
   fix,
 });
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "unknown error";
-
-// A port that throws stops the plan at its step. Only the message is kept, never the stack.
+// A port that throws stops the plan at its step. The cause names the step only: the thrown text is not returned.
 const attempt = async <T>(
   step: ImportStep,
   fix: string,
@@ -99,8 +96,8 @@ const attempt = async <T>(
 ): Promise<Outcome<T>> => {
   try {
     return { ok: true, value: await run() };
-  } catch (error) {
-    return fail(step, `${step} failed: ${messageOf(error)}`, fix);
+  } catch {
+    return fail(step, `${step} failed`, fix);
   }
 };
 

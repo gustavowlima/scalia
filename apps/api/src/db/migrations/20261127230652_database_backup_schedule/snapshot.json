@@ -1,0 +1,345 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4d388d57-4b3d-4d65-9c1c-85beefc98b25",
+  "prevIds": [
+    "9072297b-86db-4dc8-a5ae-dac30f196d84"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_consumer"
+      ],
+      "writes": [
+        "s|tbl|public.database_consumer",
+        "n|tbl|public.database_consumer",
+        "e|tbl|public.database_consumer",
+        "n|rel|public.database_consumer",
+        "n|type|public.database_consumer"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managed_database",
+        "backup_full_every"
+      ],
+      "writes": [
+        "s|col|public.managed_database.backup_full_every",
+        "n|col|public.managed_database.backup_full_every",
+        "e|col|public.managed_database.backup_full_every"
+      ],
+      "reads": [
+        "n|tbl|public.managed_database",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managed_database",
+        "backup_full_at"
+      ],
+      "writes": [
+        "s|col|public.managed_database.backup_full_at",
+        "n|col|public.managed_database.backup_full_at",
+        "e|col|public.managed_database.backup_full_at"
+      ],
+      "reads": [
+        "n|tbl|public.managed_database",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managed_database",
+        "backup_expire_days"
+      ],
+      "writes": [
+        "s|col|public.managed_database.backup_expire_days",
+        "n|col|public.managed_database.backup_expire_days",
+        "e|col|public.managed_database.backup_expire_days"
+      ],
+      "reads": [
+        "n|tbl|public.managed_database",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "managed_database",
+        "tunnel_enabled"
+      ],
+      "writes": [
+        "s|col|public.managed_database.tunnel_enabled",
+        "n|col|public.managed_database.tunnel_enabled",
+        "e|col|public.managed_database.tunnel_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.managed_database",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "database_consumer",
+        "database_consumer_pair"
+      ],
+      "writes": [
+        "s|idx|public.database_consumer_pair",
+        "n|idx|public.database_consumer_pair",
+        "e|idx|public.database_consumer_pair",
+        "n|rel|public.database_consumer_pair"
+      ],
+      "reads": [
+        "n|tbl|public.database_consumer",
+        "n|sch|public",
+        "n|col|public.database_consumer.database_id",
+        "n|col|public.database_consumer.service_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_consumer"
+      ],
+      "writes": [
+        "s|fk|public.database_consumer.database_consumer_database_id_managed_database_id_fkey",
+        "n|fk|public.database_consumer.database_consumer_database_id_managed_database_id_fkey",
+        "e|fk|public.database_consumer.database_consumer_database_id_managed_database_id_fkey",
+        "n|con|public.database_consumer.database_consumer_database_id_managed_database_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.database_consumer",
+        "n|sch|public",
+        "n|tbl|public.managed_database",
+        "n|sch|public",
+        "n|col|public.database_consumer.database_id",
+        "n|col|public.managed_database.id",
+        "e|uniqueness|public.managed_database.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "database_consumer"
+      ],
+      "writes": [
+        "s|fk|public.database_consumer.database_consumer_service_id_service_id_fkey",
+        "n|fk|public.database_consumer.database_consumer_service_id_service_id_fkey",
+        "e|fk|public.database_consumer.database_consumer_service_id_service_id_fkey",
+        "n|con|public.database_consumer.database_consumer_service_id_service_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.database_consumer",
+        "n|sch|public",
+        "n|tbl|public.service",
+        "n|sch|public",
+        "n|col|public.database_consumer.service_id",
+        "n|col|public.service.id",
+        "e|uniqueness|public.service.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "database_consumer",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_consumer",
+        "name": "database_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_consumer",
+        "name": "service_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managed_database",
+        "name": "backup_full_every",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'daily'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managed_database",
+        "name": "backup_full_at",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'03:00'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managed_database",
+        "name": "backup_expire_days",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "14",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "managed_database",
+        "name": "tunnel_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_consumer",
+        "name": "database_consumer_pair",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "database_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "service_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_consumer",
+        "name": "database_consumer_database_id_managed_database_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "database_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "managed_database",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "database_consumer",
+        "name": "database_consumer_service_id_service_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "service_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "service",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

@@ -235,3 +235,88 @@ Alternativa **não testada**: passagem TLS sem terminar (proxy L4), para o Zot f
 Não testado nesta spike: `trusted_ca_cert_file` em JSON; revogação (CRL/OCSP) e expiração; backend S3; passagem L4; `cosign` através do proxy.
 
 Scripts e saídas brutas em `/private/tmp/claude-501/-Volumes-Gustavo-SSD-dev-scalia/71b8fe0f-878a-4508-a5fe-f4d74f404e4c/scratchpad/spike-d4b/`.
+
+## Validação das imagens (T022 a T026, T065), 27/11/2026
+
+Sem KVM e sem podman nesta máquina de desenvolvimento. Nenhuma VM foi iniciada e nenhuma imagem bootc foi construída. O que foi executado: build e lint de Containerfile com Docker/BuildKit, build do Caddy a partir das fontes, adapt do Caddyfile e validação de configuração do Patroni.
+
+| Passo | Resultado | Evidência |
+|---|---|---|
+| Caddy v2.11.9 com caddy-ratelimit v0.1.0 (xcaddy v0.4.7, Go 1.27.2) | PASSOU | `list-modules` contém `http.handlers.rate_limit` |
+| `zot-proxy.Caddyfile` (`caddy adapt`) | PASSOU no adapt; execução não repetida | `client_auth` com `require_and_verify` e `trust_pool` da CA Scalia; map de CN com `default` vazio gerando 403; `Authorization` removido do cliente e substituído pelo Basic do usuário mapeado |
+| gVisor 20261123.1, x86_64, `gvisor.tar.zstd` | PASSOU no sha512 e na listagem | `runsc` no topo do tarball; sentry e helpers em `gvisor-bin/`. O caminho no bucket é `release/20261123.1` (a spike anterior escreveu `release-20261123.1`) |
+| `patroni --validate-config` (Patroni 4.1.5) no `patroni.yml` do control | PASSOU no schema | restam só erros de ambiente: placeholders, localhost, portas em uso, ausência de binários PostgreSQL |
+| `images/postgres` (base `postgres:18.7-trixie`, digest fixado) | PASSOU no build | pgBackRest 2.60.0, Patroni 4.1.5, extensões aprovadas presentes; a checagem de extensões roda no build |
+| `zot verify` do `zot.json` | NÃO EXECUTADO | o binário do Zot baixado para macOS não foi executado nesta sessão |
+
+Não validado nesta rodada: build das imagens bootc (CentOS Stream 10, RPMs pelo NEVRA), boot de VM, `systemd-analyze verify` das units, etcd com mTLS em três nós, failover do Patroni, Zot com backend S3, `caddy` do proxy em execução contra o Zot.
+
+## Spike D6: volume LUKS do cofre selado (T056), 28/11/2026
+
+Ambiente: `scalia-spike` (OrbStack, Ubuntu 26.04, systemd 259.9, sem vTPM, 7 CPUs, 6 GiB). Pacote instalado pelo arquivo do Ubuntu: `cryptsetup 2:2.8.4-1ubuntu4` (cryptsetup-bin igual). Sem reboot. Chaves geradas dentro da VM e apagadas depois; nenhuma chave ou senha aparece nesta seção.
+
+Decisão (ADR-019, D6): o cofre local (`/var/lib/scalia-exec/sealed`) fica dentro de um volume LUKS2 em arquivo (loop). A chave do volume é selada pelo systemd-creds ao TPM quando existe TPM; sem TPM, é um arquivo de senha 0400 de root, feito no provisionamento. O volume é aberto e montado no boot pela unit `scalia-state-luks.service`, antes de `scalia-agent-exec.service`. Limite: o arquivo de senha fica no mesmo disco; ele não protege contra a cópia do disco inteiro, o que cabe à criptografia do disco raiz do host (ADR-019).
+
+Código: `apps/agent/src/exec/luks.ts` (provisionamento), `apps/agent/src/exec/seal.ts` (terceira opção do cofre, com a guarda de montagem), unit em `images/bootc/app/config/systemd/scalia-state-luks.service`. O harness de prova ficou fora do repositório: compilado com `bun build --compile --target=bun-linux-arm64` a partir de `SealVault` e `provisionStateVolume`, reais.
+
+Provisionamento (`provisionStateVolume(false)`), argv dos comandos reais:
+
+| Passo | Comando (argv) | Resultado |
+|---|---|---|
+| 1 | `truncate -s 256M /var/lib/scalia-exec/state.luks`, `chmod 0600` | arquivo 0600 |
+| 2 | `losetup --find --show <arquivo>` | `/dev/loop0` |
+| 3 | `cryptsetup luksFormat --batch-mode --type luks2 --pbkdf argon2id --pbkdf-memory 65536 --iter-time 500 --key-file <state.passphrase> /dev/loop0` | exit 0 |
+| 4 | `cryptsetup open --key-file <state.passphrase> /dev/loop0 scalia-state`, `udevadm settle`, `mkfs.ext4 -q -F /dev/mapper/scalia-state`, `cryptsetup close scalia-state`, `losetup --detach /dev/loop0` | exit 0 |
+| 5 | grava `vault.json` (0600): `{"option":"luks","key":"passphrase"}` | OK, 7,4 s no total |
+
+Resultado: `state.passphrase` 0400 (root), `state.luks` 0600, `vault.json` 36 bytes, nenhum loop nem mapeamento restante.
+
+Provas (unit instalada em `/etc/systemd/system`, `systemd-analyze verify` sem erro):
+
+| Teste | Comando | Saída |
+|---|---|---|
+| Abrir com a chave certa | `systemctl start scalia-state-luks.service` | exit 0, `active`; `findmnt`: `/dev/mapper/scalia-state /var/lib/scalia-exec/sealed ext4 rw,nosuid,nodev,noexec` |
+| Gravar pelo `SealVault` (luks) | `seal secrets <valor de teste>` | `{"ok":null}`; `secrets.sealed` 0400 root dentro do volume |
+| Texto claro no arquivo do volume | `grep -c <valor> state.luks` | `0` |
+| Ler pelo `SealVault` (montado) | `exists secrets` | `{"ok":true}` |
+| Fechar | `systemctl stop scalia-state-luks.service` | exit 0; não montado; sem `dm` nem loop |
+| Ler/gravar com volume fechado | `open`, `exists`, `seal` | recusados: `{"kind":"volume-missing","cause":"the LUKS state volume is not open and mounted at /var/lib/scalia-exec/sealed, so the sealed copy would land on the root disk","fix":"start the unit that opens it (systemctl start scalia-state-luks.service); ..."}` (os três) |
+| Chave errada | `cryptsetup open --key-file <chave aleatória> /dev/loopN scalia-probe` | exit 2: `No key available with this passphrase.` |
+| Sem chave | `cryptsetup open /dev/loopN scalia-probe </dev/null` | exit 1: `Nothing to read on input.` |
+| Religar e ler de volta | `systemctl start ...`, `open secrets` | exit 0; `{"ok":"proof-value-7431"}` |
+
+Limpeza: unit parada e removida de `/etc/systemd/system`; `state.luks`, `state.passphrase`, `vault.json` e a chave de teste apagados; `/var/lib/scalia-exec/sealed/wireguard-key.sealed` (o item já existente) continua no lugar.
+
+Achados no caminho até a prova (corrigidos no código):
+- Systemd 259 não expôs `CREDENTIALS_DIRECTORY` com `LoadCredential=` nem com `systemd-run` nesta VM (`/bin/sh: CREDENTIALS_DIRECTORY: parameter not set`). A unit deixou de usar credenciais: o arquivo de senha é lido direto; o caminho TPM roda `systemd-creds decrypt` para um arquivo em tmpfs, apagado logo após a abertura.
+- Logo após `cryptsetup open` o nó `/dev/mapper/scalia-state` não existia ainda (`mkfs`: "does not exist"). Corrigido com `udevadm settle` após a abertura e antes do `mount`.
+- `luksFormat` com argon2id sem limite levou cerca de 47 s nesta VM e estourou o tempo da chamada. Limitado a `--pbkdf-memory 65536 --iter-time 500`. A chave tem 256 bits aleatórios; o KDF é só defesa em profundidade.
+
+Não provado aqui: o caminho TPM (`systemd-creds encrypt --with-key=tpm2` e `decrypt` no boot), porque a VM não tem vTPM; reboot completo (o reboot de dentro da VM continua não provado, como no T063); a ordem de boot real com `scalia-agent-exec.service` (a unit declara `Before=` e `RequiredBy=`, sem teste de boot).
+
+Pendências para o Containerfile e o agent-exec (fora deste spike): instalar `cryptsetup` com NEVRA fixo na imagem (EL10), porque o Ubuntu aqui não é a base da imagem bootc; `losetup`, `mount`, `umount` e `udevadm` precisam estar na imagem; quem chama `provisionStateVolume` ainda não está ligado a nenhuma operação nem entrada.
+
+### Revisão do D6 (código, sem nova prova em VM)
+
+Uma revisão independente achou falhas no código do D6. Correções feitas; nenhuma delas foi provada em VM nesta rodada.
+
+- Cofre: o backend é escolhido em cada operação, a partir do disco. Se `state.luks` existe e `vault.json` falta ou não decodifica, a operação é recusada (`record-invalid`). Se a checagem de existência ou a leitura desses arquivos falha, a operação é recusada (`layout-unreadable`). Nenhum desses casos cai no backend de arquivo no disco raiz.
+- Imagem: `scalia-state-luks.service` está habilitado no Containerfile. `scalia-agent-exec.service` tem `Requires=` e `After=` nele, então o agente não sobe se o volume não abriu. Pacotes fixados: `cryptsetup-2.8.6-2.el10` (cryptsetup), `util-linux-core-2.40.2-23.el10` (losetup, mount, umount, mountpoint) e `systemd-udev-257-35.el10` (udevadm). O NEVRA do systemd-udev exige o mesmo systemd da imagem base; confirmar no primeiro build. `mkfs.ext4` (e2fsprogs) não foi adicionado: nada na imagem chama o provisionamento ainda.
+- Unit: a chave temporária em tmpfs é removida por `trap` em qualquer saída do script. O losetup reaproveita o dispositivo que já existe para o arquivo (`losetup -j`), em vez de anexar outro a cada tentativa. A montagem declara `-t ext4`. `NoNewPrivileges=yes` está aplicado. ProtectSystem, ProtectHome, PrivateTmp e PrivateMounts não foram aplicados: criam um namespace de montagem, e a montagem precisa continuar visível ao agent-exec. Entram depois de uma prova em VM que confirme a propagação.
+- Erros de decodificação de cofre e de chave carregam o caminho e o tipo do erro, nunca a mensagem bruta, que pode citar o valor lido.
+- Pendente: o boot real da unit (ordem com o agent-exec) e o build da imagem com os pacotes acima.
+
+### Revisão 2 do D6 (código e testes, sem prova em VM)
+
+Segunda revisão independente. Achados corrigidos no código; nada disto foi rodado em VM.
+
+- Entrada de produção: a operação `vault.provision` (contrato em `packages/contracts/src/agent-operations.ts`, ligada no `agent-exec`) chama `provisionVault` (`luks.ts`). A escolha é explícita: `luks` (chave no TPM quando o probe responde `yes`, senão arquivo de senha), `tpm2` (só com `yes`) ou `file` (só com a palavra `root-disk-file-vault`). Recusa com `record-exists` se o registro já existe; o registro é gravado por último.
+- Sem registro, o cofre recusa (`record-missing`) e não roda probe. A escolha por probe só existe com `DevProbeFallback` (`Context.Reference`, padrão `false`), que nenhuma entrada de produção fornece.
+- O registro (`vault.json`) é a autoridade do backend. `luks` sem `state.luks` recusa (`volume-missing`); `state.luks` sem registro recusa (`record-invalid`); `tpm2` ou `file` com `state.luks` recusa (`record-invalid`). O backend de arquivo só vale quando o registro diz `file`.
+- Probe (`systemd-creds has-tpm2`): exit 0 com `yes` é TPM; `no` (qualquer código que rodou) é sem TPM; exit 27 com `partial` é o caso parcial. Qualquer outra resposta, inclusive exit -1 (o comando não iniciou), é `layout-unreadable`. No caminho de dev, `no` e `partial` escolhem arquivo; na provisão `luks`, escolhem chave por senha.
+- Montagem: o cofre exige `findmnt -n -o SOURCE --mountpoint` igual a `/dev/mapper/scalia-state`. Outra fonte (tmpfs, por exemplo) recusa com `volume-missing`; falha do findmnt é `layout-unreadable`.
+- Unidade `scalia-state-luks.service`: ExecStop com `set -eu` (umount que falha é parada que falha). ExecStopPost, que roda também depois de início que falha, fecha o mapper, desanexa os loops de `state.luks` e remove a chave. O ponto de montagem já é criado no ExecStartPre, antes do mount.
+- Containerfile: `e2fsprogs-1.47.1-5.el10` (mkfs.ext4), a versão mais nova no BaseOS do mirror CentOS Stream 10. `findmnt`, `losetup`, `mountpoint` e `umount` estão em `util-linux-core-2.40.2-23.el10` (conferido na lista de arquivos do RPM). Um RUN compara `systemd`, `systemd-udev`, `util-linux` e `util-linux-core` antes e depois do dnf e falha se algum pacote instalado mudou. Precisa de build para provar.
+- Testes: `seal-unit.test.ts` roda as linhas ExecStart, ExecStop e ExecStopPost com `sh` e binários falsos no lugar dos caminhos absolutos. Prova ordem, falha de umount, falha de open e de mount, e desanexação. Não substitui a VM.
+
+Pendências, não provadas aqui: a saída real de `has-tpm2` com `partial` e exit 27 não está registrada neste arquivo; o caso segue o contrato acima e precisa de prova em VM. O boot real da unidade e a remoção de `vault.json` pelo `disk.wipe` (ver o relatório da revisão) também faltam.

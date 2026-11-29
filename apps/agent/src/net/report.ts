@@ -1,3 +1,6 @@
+import type { Capabilities as CapabilitiesSchema } from "@scalia/contracts";
+import { OS_DIGEST } from "@scalia/contracts";
+
 // Boot report body the agent sends at boot and after each patch wave (T073, FR-061, FR-064).
 // Pure: only the listed fields are copied, so no secret or host path can leak into the report.
 
@@ -5,21 +8,15 @@ export type Result<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly cause: string; readonly fix: string };
 
-export type Capabilities = {
-  readonly kvm: boolean;
-  readonly vtpm: boolean;
-  readonly cpus: number;
-  readonly memoryMb: number;
-  readonly diskMb: number;
-};
+// The wire shape is defined once in contracts; the agent's boot report and registration use it.
+export type Capabilities = typeof CapabilitiesSchema.Type;
 
 export type BootReport = {
   readonly osDigest: string;
   readonly capabilities: Capabilities;
 };
 
-// Lowercase only: the API compares digests as strings, so "ABC" and "abc" would look like drift.
-const OS_DIGEST = /^sha256:[0-9a-f]{64}$/;
+export { OS_DIGEST };
 
 const isCount = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 

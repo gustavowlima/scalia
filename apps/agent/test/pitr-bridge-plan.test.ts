@@ -1,21 +1,17 @@
 import { expect, test } from "bun:test";
-import type { AgentExecutor, CommandResult } from "@/exec/agent-exec";
-import { decodeRequest, planOperation, runOperation } from "@/exec/agent-exec";
+import type { AgentOperation } from "@scalia/contracts";
+import { Effect } from "effect";
+import { asResult, decodeRequest, planOperation, runOperation } from "@/exec/agent-exec";
+import { fakeHost } from "./support/fake-host";
 
 const INSTANCE = "0d6c3f2e-1b7a-4e8d-9c4f-2a5b6c7d8e9f";
 
-const recordingExecutor = (
-  answer: (args: ReadonlyArray<string>) => CommandResult = () => ({ exitCode: 0, output: "" }),
-) => {
-  const calls: Array<ReadonlyArray<string>> = [];
-  const executor: AgentExecutor = {
-    run: async (args) => {
-      calls.push(args);
-      return answer(args);
-    },
-    writeFile: async () => {},
-  };
-  return { executor, calls };
+// The operation is the Effect; the Result is read here, at the test edge.
+const recordingHost = (answer?: Parameters<typeof fakeHost>[0]) => {
+  const host = fakeHost(answer);
+  const run = (op: AgentOperation) =>
+    Effect.runPromise(asResult(runOperation(op)).pipe(Effect.provide(host.layer)));
+  return { run, calls: host.calls };
 };
 
 test("a point-in-time restore is planned as argv arrays, with the target in UTC", () => {
@@ -48,7 +44,7 @@ test("a pitr.start writes a configuration with no TCP listener and a peer-only h
 test("a pitr.discard removes only this instance's directories", () => {
   const plan = planOperation({ op: "pitr.discard", instance: INSTANCE });
   expect(plan.commands).toEqual([
-    ["rm", "-rf", `/var/lib/scalia/restores/${INSTANCE}`],
+    ["rm", "-rf", `/var/lib/scalia-exec/restores/${INSTANCE}`],
     ["rm", "-rf", `/run/scalia/pg-${INSTANCE}`],
   ]);
 });
@@ -75,27 +71,37 @@ test("the planner refuses a request whose fields could reach a shell or a path",
 });
 
 test("a bridge that already exists is the desired state, not a failure", async () => {
-  const { executor, calls } = recordingExecutor((args) =>
-    args[0] === "ip" && args[1] === "link" && args[2] === "add"
-      ? { exitCode: 2, output: "RTNETLINK answers: File exists" }
+  // The bridge is a Podman network now (planBridge): podman answers "already exists" when it is there.
+  const { run, calls } = recordingHost((args) =>
+    args[0] === "podman" && args[1] === "network" && args[2] === "create"
+      ? {
+          exitCode: 125,
+          output: "Error: network name scalia-1234abcd already used: network already exists",
+        }
       : { exitCode: 0, output: "" },
   );
-  const result = await runOperation(
-    { op: "bridge.apply", name: "scalia-1234abcd", address: "10.200.8.1/27", mtu: 1380 },
-    executor,
-  );
+  const result = await run({
+    op: "bridge.apply",
+    name: "scalia-1234abcd",
+    address: "10.200.8.1/27",
+    mtu: 1380,
+  });
   expect(result.ok).toBe(true);
-  expect(calls.length).toBe(3);
+  expect(calls.length).toBe(1);
 });
 
 test("a bridge command that fails for another reason stops the operation", async () => {
-  const { executor, calls } = recordingExecutor((args) =>
-    args[2] === "add" ? { exitCode: 1, output: "Permission denied" } : { exitCode: 0, output: "" },
+  const { run, calls } = recordingHost((args) =>
+    args[0] === "podman" && args[1] === "network" && args[2] === "create"
+      ? { exitCode: 1, output: "Permission denied" }
+      : { exitCode: 0, output: "" },
   );
-  const result = await runOperation(
-    { op: "bridge.apply", name: "scalia-1234abcd", address: "10.200.8.1/27", mtu: 1380 },
-    executor,
-  );
+  const result = await run({
+    op: "bridge.apply",
+    name: "scalia-1234abcd",
+    address: "10.200.8.1/27",
+    mtu: 1380,
+  });
   expect(result.ok).toBe(false);
   expect(calls.length).toBe(1);
 });

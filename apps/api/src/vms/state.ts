@@ -45,6 +45,22 @@ export const deriveVmState = ({
   return { ok: true, value: current };
 };
 
+// The boot report's digest check (T073): the reported digest against the expected one, then the state it moves the VM to.
+// The result names the state to store; a VM that is not ready or drifted keeps its state on a match or an unknown.
+export const applyOsDigestReport = ({
+  current,
+  reportedDigest,
+  expectedDigest,
+}: {
+  readonly current: VmStateName;
+  readonly reportedDigest: string | null;
+  readonly expectedDigest: string | null;
+}): Result<VmStateName> =>
+  deriveVmState({
+    current,
+    osDigestResult: classifyVmOsDigest({ reportedDigest, expectedDigest }),
+  });
+
 const ISOLATING: ReadonlySet<VmStateName> = new Set<VmStateName>([
   // A VM that is still registering has no verified state yet, so it receives no replicas.
   "registering",

@@ -1,7 +1,171 @@
-import { RpcGroup } from "effect/rpc";
+import { Schema } from "effect";
+import { Rpc, RpcGroup } from "effect/rpc";
+import { AgentOperation, OS_DIGEST } from "./agent-operations";
+
+export { OS_DIGEST };
 
 // Agent-to-panel contract over mTLS; the agent always initiates the connection (ADR-007).
-// The panel never sends commands: only desired state and operations from the closed list.
+// The panel never sends commands: only desired state and operations from the closed list, sent as numbered
+// events on the agent.sync stream. The agent acknowledges each event after it has processed it (T028, spike D3).
 export const AGENT_RPC_VERSION = "v1" as const;
+// The path of the agent link: the panel serves AgentRpc on this path over a WebSocket (ADR-009).
+export const AGENT_SYNC_PATH = "/agent/sync" as const;
 
-export const AgentRpc = RpcGroup.make();
+const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/));
+
+export const ReplicaWire = Schema.Struct({
+  id: Id,
+  image: Schema.String.check(Schema.isPattern(/^\S{1,512}$/)),
+});
+export type ReplicaWire = typeof ReplicaWire.Type;
+
+// One DNS record of a (project, environment) address set: the replica of a service, its IP and its health.
+export const AddressRecord = Schema.Struct({
+  service: Id,
+  ip: Schema.String.check(Schema.isPattern(/^[0-9a-fA-F.:]{3,45}$/)),
+  healthy: Schema.Boolean,
+});
+export type AddressRecord = typeof AddressRecord.Type;
+
+// The desired state: a version that only grows, and the replicas of that version.
+export const DesiredEvent = Schema.Struct({
+  kind: Schema.Literal("desired"),
+  version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  replicas: Schema.Array(ReplicaWire),
+});
+
+// One operation from the closed list. The agent answers it with agent.result, keyed by operationId.
+export const AgentOperationEvent = Schema.Struct({
+  kind: Schema.Literal("operation"),
+  operationId: Schema.String.check(Schema.isPattern(/^[0-9a-f-]{36}$/)),
+  operation: AgentOperation,
+});
+
+// The address sets of the projects this VM hosts, keyed "<project>.<environment>". The DNS server answers from them.
+export const AddressSetsEvent = Schema.Struct({
+  kind: Schema.Literal("address-sets"),
+  sets: Schema.Record(Schema.String, Schema.Array(AddressRecord)),
+});
+
+export const SyncEvent = Schema.Struct({
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  event: Schema.Union([DesiredEvent, AgentOperationEvent, AddressSetsEvent]),
+});
+export type SyncEvent = typeof SyncEvent.Type;
+
+// Host facts the agent reports at registration (the osDigest is sent beside them, as sha256:<64 hex>).
+export const Capabilities = Schema.Struct({
+  kvm: Schema.Boolean,
+  vtpm: Schema.Boolean,
+  cpus: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  memoryMb: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  diskMb: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
+// The renewal answer: a new certificate and its validity window (ISO 8601). The agent checks the window itself.
+export const RenewedCertificate = Schema.Struct({
+  certificatePem: Schema.String,
+  notBefore: Schema.String,
+  notAfter: Schema.String,
+});
+export type RenewedCertificate = typeof RenewedCertificate.Type;
+
+// A refusal the panel sends back on agent.sync or agent.renew: the request cannot be served as asked.
+export const AgentRefusal = Schema.Struct({
+  _tag: Schema.Literal("AgentRefusal"),
+  cause: Schema.String,
+});
+export type AgentRefusal = typeof AgentRefusal.Type;
+
+// The agent's window of a replica's stdout (ADR-034): the newest lines it holds, pushed to the panel over the link. The
+// panel keeps a bounded copy in memory only (observability/log-window.ts); nothing is stored. The panel sets the
+// service and the release from the replica's record, so a line carries only its time and text.
+export const AgentLogLine = Schema.Struct({
+  at: Schema.String.check(Schema.isMaxLength(40)),
+  line: Schema.String.check(Schema.isMaxLength(4096)),
+});
+export type AgentLogLine = typeof AgentLogLine.Type;
+
+export const AgentRpc = RpcGroup.make(
+  Rpc.make("agent.sync", {
+    payload: Schema.Struct({ fromSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) }),
+    success: SyncEvent,
+    error: AgentRefusal,
+    stream: true,
+  }),
+  Rpc.make("agent.ack", {
+    payload: Schema.Struct({ seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)) }),
+    success: Schema.Void,
+  }),
+  Rpc.make("agent.result", {
+    payload: Schema.Struct({
+      operationId: AgentOperationEvent.fields.operationId,
+      ok: Schema.Boolean,
+      cause: Schema.optional(Schema.String),
+    }),
+    success: Schema.Void,
+  }),
+  Rpc.make("agent.renew", {
+    payload: Schema.Struct({ csrPublicKeyPem: Schema.String }),
+    success: RenewedCertificate,
+    error: AgentRefusal,
+  }),
+);
+
+// The agent pushes its log window (ADR-034, 002-web FR-023). A group of its own: an agent that predates it still
+// implements AgentRpc in full, and the panel serves both groups on one link (agent/route.ts).
+export const AgentLogsRpc = RpcGroup.make(
+  // Pushes lines of one replica of this VM. The panel refuses a replica that is not on the VM that sent it. `fromSeq` is
+  // the agent's sequence number of the first line; the lines that follow are numbered on. A batch resent after a lost
+  // reply repeats numbers the panel already holds, and the panel keeps those lines once (agent/logs-batch.ts). `dropped` is
+  // the count of lines the agent lost for this replica before this batch (its window was full before they were sent); it
+  // is optional so an agent from before the field keeps working, and the panel shows it as a marker line. `missed` is true when
+  // lines were lost in a way that cannot be counted (a gap between two reads of the replica's log): the panel says so with no
+  // number, so the marker never states a count the agent does not know.
+  Rpc.make("agent.logs", {
+    payload: Schema.Struct({
+      replicaId: Id,
+      fromSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+      lines: Schema.Array(AgentLogLine).check(Schema.isMaxLength(500)),
+      dropped: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+      missed: Schema.optional(Schema.Boolean),
+    }),
+    success: Schema.Void,
+    error: AgentRefusal,
+  }),
+);
+
+// Registration (FR-060): the one-time call a new VM makes over HTTPS, before it has a certificate. The agent sends the
+// token it was issued, the public half of its CSR key, its host facts, the OS image digest, and the two public keys the
+// panel needs: the P-256 delivery key (secret bundles are sealed to it) and the WireGuard public key (the peer key).
+// Both keys are generated on the VM and their private halves never leave it.
+export const AGENT_REGISTER_PATH = "/agent/register" as const;
+
+// A raw P-256 point: 65 bytes, base64 (88 characters with one padding sign), starting with 0x04 on the VM.
+export const DeliveryPublicKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{87}=$/));
+// A WireGuard (Curve25519) public key: 32 bytes, base64 (44 characters).
+export const WireguardPublicKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{43}=$/));
+
+// The OS image digest the VM reports: lowercase only, because the API compares digests as strings.
+
+export const AgentRegistrationRequest = Schema.Struct({
+  token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  csrPublicKeyPem: Schema.String.check(
+    Schema.isPattern(/^-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----\s*$/),
+  ),
+  osDigest: Schema.String.check(Schema.isPattern(OS_DIGEST)),
+  hardware: Capabilities,
+  deliveryPublicKey: DeliveryPublicKey,
+  wireguardPublicKey: WireguardPublicKey,
+});
+export type AgentRegistrationRequest = typeof AgentRegistrationRequest.Type;
+
+// The panel's answer: the certificate for the CSR key, the VM id it assigned, and the panel version.
+export const AgentRegistrationResponse = Schema.Struct({
+  certificatePem: Schema.String.check(
+    Schema.isPattern(/^-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*$/),
+  ),
+  vmId: Schema.String.check(Schema.isMinLength(1)),
+  panelVersion: Schema.String.check(Schema.isMinLength(1)),
+});
+export type AgentRegistrationResponse = typeof AgentRegistrationResponse.Type;

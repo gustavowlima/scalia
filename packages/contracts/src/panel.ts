@@ -19,11 +19,24 @@ const SecretNameField = Schema.String.check(Schema.isPattern(/^[A-Z_][A-Z0-9_]*$
 const ImageDigestField = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/));
 const PortField = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 const ReplicasField = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+// Platform values of a replica (spec 003). The repository is a path with no tag or digest; its host may carry a port.
+const RepositoryField = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9._-]+)+$/),
+);
+// At least one argument, at most 64; the 4096-character total is checked by the procedure (it names the field).
+const CommandField = Schema.Array(Schema.String.check(Schema.isMinLength(1))).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+);
+// 0 is refused: it is root.
+const RunUserField = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 }));
+const PidsLimitField = Schema.Int.check(Schema.isBetween({ minimum: 256, maximum: 4096 }));
 
 const IdempotencyKey = Schema.optionalKey(Schema.String);
 const Role = Schema.Literals(["owner", "admin", "deployer", "viewer", "secret-reader"]);
-const ScopeType = Schema.Literals(["org", "project"]);
-const HealthCheck = Schema.Struct({
+// "service" was added by spec 002-web (D-4): scopeId is then the service id. Widening a literal is additive for v1 readers.
+const ScopeType = Schema.Literals(["org", "project", "service"]);
+export const HealthCheck = Schema.Struct({
   path: Schema.String,
   intervalSeconds: Schema.Int,
   timeoutSeconds: Schema.Int,
@@ -111,6 +124,10 @@ export const Service = Schema.Struct({
   replicas: Schema.Int,
   exposed: Schema.Boolean,
   healthCheck: HealthCheck,
+  // Platform values (spec 003, FR-010): optional, absent until recorded. Readers of the service see them.
+  command: Schema.optionalKey(CommandField),
+  runUser: Schema.optionalKey(RunUserField),
+  pidsLimit: Schema.optionalKey(PidsLimitField),
 });
 export const Member = Schema.Struct({
   id: Schema.String,
@@ -118,6 +135,8 @@ export const Member = Schema.Struct({
   scopeType: ScopeType,
   scopeId: Schema.String,
   role: Role,
+  // Added by spec 002-web: the person's display name, so member lists show a name next to the email-free id.
+  name: Schema.optionalKey(Schema.String),
 });
 // token is returned only by apiToken.create, once.
 export const ApiTokenCreated = Schema.Struct({
@@ -143,6 +162,8 @@ export const Release = Schema.Struct({
   number: Schema.Int,
   imageDigest: Schema.String,
   status: Schema.String,
+  // Spec 003 (FR-001): absent for releases created before the field existed.
+  repository: Schema.optionalKey(Schema.String),
 });
 export const SecretMeta = Schema.Struct({
   name: Schema.String,
@@ -151,6 +172,8 @@ export const SecretMeta = Schema.Struct({
   version: Schema.Int,
 });
 export const SecretValue = Schema.Struct({ name: Schema.String, value: Schema.String });
+// The three optional fields were added by spec 002-web (FR-026): Object Lock warning, last connection test, and the
+// databases that depend on the storage (the InUse list).
 export const StorageConnection = Schema.Struct({
   id: Schema.String,
   orgId: Schema.String,
@@ -158,6 +181,9 @@ export const StorageConnection = Schema.Struct({
   endpoint: Schema.String,
   bucket: Schema.String,
   status: Schema.String,
+  objectLock: Schema.optionalKey(Schema.Boolean),
+  lastTested: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  dependents: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export const StorageTestResult = Schema.Struct({
   storageId: Schema.String,
@@ -184,6 +210,31 @@ export const Vm = Schema.Struct({
   name: Schema.String,
   roles: Schema.Array(Schema.String),
   state: Schema.String,
+  // Added by spec 002-web (FR-033): last heartbeat from the agent (null if never seen) and the versions it reports.
+  lastSeenAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  versions: Schema.optionalKey(
+    Schema.Struct({
+      agent: Schema.NullOr(Schema.String),
+      edge: Schema.NullOr(Schema.String),
+      docker: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+// One service that runs replicas on a VM (vm.services, spec 002-web FR-033). The fields after `status` are added for
+// the Services tab (T047); each is optional, so a panel that does not send them stays valid.
+export const VmService = Schema.Struct({
+  serviceId: Schema.String,
+  name: Schema.String,
+  replicas: Schema.Int,
+  status: Schema.String,
+  project: Schema.optionalKey(Schema.String),
+  environment: Schema.optionalKey(Schema.String),
+  // Every replica of the service, on any server.
+  totalReplicas: Schema.optionalKey(Schema.Int),
+  // Drain preview: whether these replicas could move to another worker. moveBlock is the planner's cause and fix
+  // when they could not (it is absent when movable is true).
+  movable: Schema.optionalKey(Schema.Boolean),
+  moveBlock: Schema.optionalKey(Schema.Struct({ cause: Schema.String, fix: Schema.String })),
 });
 // Registration token is returned once; only its hash is stored (FR-060).
 export const RegistrationToken = Schema.Struct({ token: Schema.String, expiresAt: Schema.String });
@@ -194,6 +245,8 @@ export const Domain = Schema.Struct({
   kind: Schema.Literals(["auto", "custom"]),
   status: Schema.String,
   expectedTxt: Schema.String,
+  // Added by spec 002-web (FR-024): when the current certificate expires, null until one is issued.
+  certExpiresAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export const LogLine = Schema.Struct({
   serviceId: Schema.String,
@@ -201,8 +254,15 @@ export const LogLine = Schema.Struct({
   replicaId: Schema.String,
   at: Schema.String,
   line: Schema.String,
+  // Added by 002-web: the panel's sequence number of the line within its replica (logs.tail resumes after it with `after`).
+  seq: Schema.optionalKey(Schema.Int),
 });
-export const MetricPoint = Schema.Struct({ at: Schema.String, value: Schema.Number });
+// replica is added by spec 002-web (FR-023): metrics are read per replica.
+export const MetricPoint = Schema.Struct({
+  at: Schema.String,
+  value: Schema.Number,
+  replica: Schema.optionalKey(Schema.String),
+});
 export const AuditEvent = Schema.Struct({
   id: Schema.String,
   actor: Schema.String,
@@ -256,6 +316,10 @@ export const ServiceCreateRequest = Schema.Struct({
   // Read only when resourceClass is "custom".
   cpuMillicores: Schema.optionalKey(Schema.Int),
   memoryMb: Schema.optionalKey(Schema.Int),
+  // Spec 003 (FR-002, FR-004, FR-005): optional at creation, required before a replica can start.
+  command: Schema.optionalKey(CommandField),
+  runUser: Schema.optionalKey(RunUserField),
+  pidsLimit: Schema.optionalKey(PidsLimitField),
   idempotencyKey: IdempotencyKey,
 });
 export type ServiceCreateRequest = typeof ServiceCreateRequest.Type;
@@ -274,6 +338,10 @@ export const ServiceUpdateRequest = Schema.Struct({
   replicas: Schema.optionalKey(ReplicasField),
   exposed: Schema.optionalKey(Schema.Boolean),
   healthCheck: Schema.optionalKey(HealthCheck),
+  // Spec 003: the only fields service.update implements in this feature; the others stay NotImplemented.
+  command: Schema.optionalKey(CommandField),
+  runUser: Schema.optionalKey(RunUserField),
+  pidsLimit: Schema.optionalKey(PidsLimitField),
   idempotencyKey: IdempotencyKey,
 });
 export type ServiceUpdateRequest = typeof ServiceUpdateRequest.Type;
@@ -314,6 +382,8 @@ export type ApiTokenRevokeRequest = typeof ApiTokenRevokeRequest.Type;
 export const DeployStartRequest = Schema.Struct({
   serviceId: Schema.String,
   imageDigest: ImageDigestField,
+  // Spec 003 (FR-001): the repository the digest belongs to. Required for a new release.
+  repository: RepositoryField,
   idempotencyKey: IdempotencyKey,
 });
 export type DeployStartRequest = typeof DeployStartRequest.Type;
@@ -469,6 +539,9 @@ export const LogsTailRequest = Schema.Struct({
   releaseNumber: Schema.optionalKey(Schema.Int),
   replicaId: Schema.optionalKey(Schema.String),
   since: Schema.optionalKey(Schema.String),
+  // Added by 002-web: resume after this sequence number of the replica named by replicaId (sequences are per replica, so
+  // it needs replicaId). When absent, the tail reads from `since`.
+  after: Schema.optionalKey(Schema.Int),
 });
 export type LogsTailRequest = typeof LogsTailRequest.Type;
 
@@ -480,12 +553,24 @@ export const LogsQueryRequest = Schema.Struct({
 });
 export type LogsQueryRequest = typeof LogsQueryRequest.Type;
 
-export const MetricsQueryRequest = Schema.Struct({
+// v1 callers send no scope and get a service's series. scope "server" reads one VM over a range (FR-033, FR-054).
+export const MetricsServiceQueryRequest = Schema.Struct({
+  scope: Schema.optionalKey(Schema.Literal("service")),
   serviceId: Schema.String,
   series: Schema.String,
   from: Schema.String,
   to: Schema.String,
 });
+export const MetricsServerQueryRequest = Schema.Struct({
+  scope: Schema.Literal("server"),
+  vmId: Schema.String,
+  series: Schema.String,
+  range: Schema.Literals(["1h", "24h", "7d", "30d"]),
+});
+export const MetricsQueryRequest = Schema.Union([
+  MetricsServiceQueryRequest,
+  MetricsServerQueryRequest,
+]);
 export type MetricsQueryRequest = typeof MetricsQueryRequest.Type;
 
 export const AuditQueryRequest = Schema.Struct({
@@ -500,6 +585,97 @@ export type AuditQueryRequest = typeof AuditQueryRequest.Type;
 
 export const AuditExportRequest = AuditQueryRequest;
 export type AuditExportRequest = typeof AuditExportRequest.Type;
+
+// Added by spec 002-web (contracts/panel-rpc.md). Additive only: v1 stays valid for the CLI (FR-053).
+// Backup schedule of a database (spec 002-web FR-027). The time applies to daily and weekly only; expiry is 1..365 days.
+const BackupFullEvery = Schema.Literals(["6h", "12h", "daily", "weekly"]);
+export const BackupSchedule = Schema.Struct({
+  fullEvery: BackupFullEvery,
+  expireAfterDays: Schema.Int,
+});
+// name and consumers (service ids in the same project, FR-027) are added by spec 002-web.
+export const DatabaseSummary = Schema.Struct({
+  ...ManagedDatabase.fields,
+  lastBackupAt: Schema.NullOr(Schema.String),
+  walLagS: Schema.NullOr(Schema.Number),
+  backup: Schema.optionalKey(BackupSchedule),
+  tunnel: Schema.optionalKey(Schema.Boolean),
+  name: Schema.optionalKey(Schema.String),
+  consumers: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export const Person = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  email: Schema.String,
+});
+// Never the token itself: it is shown once by apiToken.create. ownerId, ownerName and revoked are added by spec 002-web.
+export const ApiTokenMeta = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  scopeType: ScopeType,
+  scopeId: Schema.String,
+  role: Role,
+  expiresAt: Schema.String,
+  ownerId: Schema.optionalKey(Schema.String),
+  ownerName: Schema.optionalKey(Schema.String),
+  revoked: Schema.optionalKey(Schema.Boolean),
+});
+export const RecoveryWindow = Schema.Struct({
+  oldest: Schema.NullOr(Schema.String),
+  latest: Schema.NullOr(Schema.String),
+  lastFull: Schema.NullOr(Schema.String),
+});
+export const OrgSummary = Schema.Struct({
+  services: Schema.Int,
+  healthy: Schema.Int,
+  alerts: Schema.Int,
+  servers: Schema.Int,
+});
+
+export const ServiceListRequest = Schema.Struct({ envId: Schema.String });
+export const DomainListRequest = Schema.Struct({ serviceId: Schema.String });
+export const DatabaseListRequest = Schema.Struct({ envId: Schema.String });
+export const MemberListRequest = Schema.Struct({ scope: ScopeType, id: Schema.String });
+export const PersonFindByEmailRequest = Schema.Struct({ email: Schema.String });
+export const ApiTokenListRequest = Schema.Struct({ owner: Schema.optionalKey(Schema.String) });
+export const OperationListRequest = Schema.Struct({ resourceId: Schema.String });
+export const RestoreListRequest = Schema.Struct({ databaseId: Schema.String });
+export const DatabaseUpdateRequest = Schema.Struct({
+  id: Schema.String,
+  size: Schema.optionalKey(Schema.String),
+  backup: Schema.optionalKey(BackupSchedule),
+  tunnel: Schema.optionalKey(Schema.Boolean),
+  consumers: Schema.optionalKey(Schema.Array(Schema.String)),
+  idempotencyKey: IdempotencyKey,
+});
+export const DatabaseRecoveryWindowRequest = Schema.Struct({ id: Schema.String });
+export const OrgSummaryRequest = Schema.Struct({ orgId: Schema.String });
+// audit.page: the paged audit query for the web Activity screen; audit.query stays as v1 for the CLI (FR-053, FR-055).
+// from (an ISO time, events at or after it) and action are added by spec 002-web (FR-032).
+export const AuditPageRequest = Schema.Struct({
+  orgId: Schema.String,
+  cursor: Schema.optionalKey(Schema.String),
+  limit: Schema.optionalKey(Schema.Int),
+  person: Schema.optionalKey(Schema.String),
+  resource: Schema.optionalKey(Schema.String),
+  outcome: Schema.optionalKey(Schema.String),
+  from: Schema.optionalKey(Schema.String),
+  action: Schema.optionalKey(Schema.String),
+});
+export const AuditPageEntry = Schema.Struct({ ...AuditEvent.fields, outcome: Schema.String });
+export const AuditPage = Schema.Struct({
+  events: Schema.Array(AuditPageEntry),
+  cursor: Schema.optionalKey(Schema.String),
+});
+
+// The CLI sign-in request as its owner sees it (FR-020, T049): the device name the CLI sent and the time the request
+// arrived. The device verification (GET /api/auth/device) returns it only to the person the code belongs to. Both are
+// null when the request had none (no name sent, or a code issued before these fields existed).
+export const DeviceVerification = Schema.Struct({
+  deviceName: Schema.NullOr(Schema.String),
+  requestedAt: Schema.NullOr(Schema.String),
+});
+export type DeviceVerification = typeof DeviceVerification.Type;
 
 export const PanelRpc = RpcGroup.make(
   Rpc.make("org.get", { payload: OrgGetRequest, success: Org, error: withCommonErrors() }),
@@ -674,7 +850,7 @@ export const PanelRpc = RpcGroup.make(
   }),
   Rpc.make("vm.maintenance", {
     payload: VmActionRequest,
-    success: Operation,
+    success: Vm,
     error: withCommonErrors(),
   }),
   Rpc.make("vm.decommission", {
@@ -729,6 +905,77 @@ export const PanelRpc = RpcGroup.make(
   Rpc.make("audit.export", {
     payload: AuditExportRequest,
     success: Schema.Array(AuditEvent),
+    error: withCommonErrors(),
+  }),
+
+  Rpc.make("service.list", {
+    payload: ServiceListRequest,
+    success: Schema.Array(Service),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("domain.list", {
+    payload: DomainListRequest,
+    success: Schema.Array(Domain),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("database.list", {
+    payload: DatabaseListRequest,
+    success: Schema.Array(DatabaseSummary),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("member.list", {
+    payload: MemberListRequest,
+    success: Schema.Array(Member),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("person.findByEmail", {
+    payload: PersonFindByEmailRequest,
+    success: Person,
+    error: withCommonErrors(),
+  }),
+  Rpc.make("apiToken.list", {
+    payload: ApiTokenListRequest,
+    success: Schema.Array(ApiTokenMeta),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("operation.list", {
+    payload: OperationListRequest,
+    success: Schema.Array(Operation),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("restore.list", {
+    payload: RestoreListRequest,
+    success: Schema.Array(RestoreJob),
+    error: withCommonErrors(),
+  }),
+  Rpc.make("vm.maintenanceExit", {
+    payload: VmActionRequest,
+    success: Vm,
+    error: withCommonErrors(),
+  }),
+  Rpc.make("database.update", {
+    payload: DatabaseUpdateRequest,
+    success: DatabaseSummary,
+    error: withCommonErrors(StorageRequired),
+  }),
+  Rpc.make("database.recoveryWindow", {
+    payload: DatabaseRecoveryWindowRequest,
+    success: RecoveryWindow,
+    error: withCommonErrors(),
+  }),
+  Rpc.make("org.summary", {
+    payload: OrgSummaryRequest,
+    success: OrgSummary,
+    error: withCommonErrors(),
+  }),
+  Rpc.make("audit.page", {
+    payload: AuditPageRequest,
+    success: AuditPage,
+    error: withCommonErrors(),
+  }),
+  Rpc.make("vm.services", {
+    payload: VmGetRequest,
+    success: Schema.Array(VmService),
     error: withCommonErrors(),
   }),
 );

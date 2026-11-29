@@ -1,0 +1,38 @@
+# Scalia agent-exec (ADR-007): the one root process of the agent. It serves the exec socket (/run/scalia/agent-exec.sock,
+# root-owned, group scalia-agent, mode 0660) and runs only what agent-net sends over it: the closed operation list and the
+# local queries of packages/contracts/src/agent-exec.ts. It never runs a shell string. Mapping:
+#   ExecStart  /usr/libexec/scalia/agent-exec  <- compiled from apps/agent/src/exec-main.ts (Containerfile, stage "agent")
+# Why root: the operations cannot run without it. systemctl starts and stops the replica units and reloads the quadlet
+# definitions (/etc/containers/systemd); nft applies the nftables ruleset; wg and ip set up WireGuard and the per-project
+# bridges; caddy reloads the edge config; systemd-creds opens the sealed copies of the secrets and keys (ADR-019, under
+# /var/lib/scalia-exec); the point-in-time restores write under /var/lib/scalia-exec/restores and run pgBackRest as the
+# postgres user. agent-net, which faces the panel, never has these powers (ADR-007).
+# Not applied here: a filesystem and capability sandbox. Those operations write under /etc and /var/lib/scalia-exec and
+# need netlink and the bounding set they use; add them after a run on a VM confirms the set (docs/operations/processes.md).
+[Unit]
+Description=Scalia agent-exec (root; the closed operation list from agent-net)
+Before=scalia-agent-net.service
+After=local-fs.target scalia-state-luks.service
+# The state volume (ADR-019) is opened before this unit starts, and this unit does not start if that open fails.
+Requires=scalia-state-luks.service
+ConditionPathExists=/usr/libexec/scalia/agent-exec
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/libexec/scalia/agent-exec
+# The socket directory. Root owns it and it is traversable (0755), so agent-net can reach the socket file.
+RuntimeDirectory=scalia
+RuntimeDirectoryMode=0755
+# The sealed copies (keys, secrets, restore roots). Root only: agent-net never reads this directory.
+StateDirectory=scalia-exec
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

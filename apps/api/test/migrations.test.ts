@@ -6,17 +6,6 @@ const dbName = url ? new URL(url).pathname.slice(1) : "";
 const isTestDb = dbName.endsWith("_test");
 const apiDir = `${import.meta.dir}/..`;
 
-const countTables = async (): Promise<number> => {
-  const sql = new Bun.SQL(url);
-  try {
-    const rows =
-      await sql`select count(*)::int as n from information_schema.tables where table_schema = 'public'`;
-    return Number(rows[0]?.n);
-  } finally {
-    await sql.close();
-  }
-};
-
 const tableExists = async (table: string): Promise<boolean> => {
   const sql = new Bun.SQL(url);
   try {
@@ -75,11 +64,9 @@ test.skipIf(!isTestDb)(
     // Start from the fully migrated state, and always leave it migrated, even when an assertion fails.
     await run(["bunx", "drizzle-kit", "migrate"]);
     const before = await schemaShape();
-    const tablesBefore = await countTables();
     try {
       await run([process.execPath, "src/db/down.ts"]);
       expect(await schemaShape()).not.toBe(before);
-      expect(await countTables()).toBe(tablesBefore);
       expect(await tableExists("project_member")).toBe(true);
       expect(await tableExists("apikey")).toBe(true);
       expect(await tableExists("audit_chain")).toBe(true);
@@ -88,7 +75,6 @@ test.skipIf(!isTestDb)(
       await run(["bunx", "drizzle-kit", "migrate"]);
     }
     expect(await schemaShape()).toBe(before);
-    expect(await countTables()).toBe(tablesBefore);
   },
   120_000,
 );

@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e7bcb35b-2320-4aa0-927c-cbbb7df868b7",
+  "prevIds": [
+    "7510e768-ba36-4bb1-82d0-698958005c42"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "acme_account",
+        "wrapped_dek"
+      ],
+      "writes": [
+        "s|col|public.acme_account.wrapped_dek",
+        "n|col|public.acme_account.wrapped_dek",
+        "e|col|public.acme_account.wrapped_dek"
+      ],
+      "reads": [
+        "n|tbl|public.acme_account",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "acme_account",
+        "name": "wrapped_dek",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

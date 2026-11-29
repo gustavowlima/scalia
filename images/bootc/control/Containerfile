@@ -1,0 +1,134 @@
+# syntax=docker/dockerfile:1
+#
+# Control VM image (ADR-024, ADR-026, ADR-029, ADR-034): the panel, the panel PostgreSQL 18 with Patroni, an etcd
+# member, Zot behind an mTLS proxy, VictoriaLogs and VictoriaMetrics. WireGuard joins the mesh (ADR-012).
+# Base: CentOS Stream 10 bootc (ADR-006). Pins: base by digest, RPMs by exact NEVRA, binaries by sha256/sha512.
+#
+# Build from the repository root (the panel is compiled from source in the first stage):
+#   podman build --ignorefile images/containerignore -f images/bootc/control/Containerfile -t scalia-control .
+# PANEL_ENTRY (default apps/api/src/index.ts) is the panel's entrypoint. MIGRATE_ENTRY (default apps/api/src/db/migrate.ts)
+# is the schema runner. The build stops if either file is missing.
+#
+# No secret is baked in. Provisioning writes these at install time (see config/env/*.tmpl):
+#   /etc/wireguard/wg0.conf, /etc/scalia/{control,migrate,panel,panel-proxy,patroni,zot,zot-proxy}.env, /etc/etcd/tls/*,
+#   /etc/patroni/tls/*, /etc/panel-proxy/tls/*, /etc/zot-proxy/tls/*, /etc/zot/htpasswd.
+# The panel's KEK file, /etc/scalia/kek, is not provisioned: `scalia init --kek-file /etc/scalia/kek` writes it (as root).
+# /etc/scalia is created root-owned by tmpfiles.d (config/tmpfiles.d/scalia.conf), so the panel cannot replace that file.
+
+ARG BUN_IMAGE=docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
+ARG BOOTC_BASE=quay.io/centos-bootc/centos-bootc:stream10@sha256:0df2ed8fd881b36b34f559c59eb5c4a51992f69b1ce05203307ce29ed1a76f87
+ARG PANEL_ENTRY=apps/api/src/index.ts
+ARG MIGRATE_ENTRY=apps/api/src/db/migrate.ts
+
+# Stage 1: compile the panel and the schema runner. Bun is only in this stage; the image ships the binaries, the built web app
+# and the migrations folder.
+FROM ${BUN_IMAGE} AS panel
+ARG PANEL_ENTRY
+ARG MIGRATE_ENTRY
+WORKDIR /src
+COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
+COPY packages ./packages
+COPY apps ./apps
+RUN bun install --frozen-lockfile
+RUN bun run --cwd apps/web build
+RUN test -f "${PANEL_ENTRY}" || { echo "PANEL_ENTRY=${PANEL_ENTRY} does not exist" >&2; exit 1; }
+RUN test -f "${MIGRATE_ENTRY}" || { echo "MIGRATE_ENTRY=${MIGRATE_ENTRY} does not exist" >&2; exit 1; }
+RUN mkdir -p /out && bun build --compile --minify --target=bun-linux-x64 "${PANEL_ENTRY}" --outfile /out/scalia-api \
+ && bun build --compile --minify --target=bun-linux-x64 "${MIGRATE_ENTRY}" --outfile /out/scalia-migrate \
+ && cp -r apps/web/dist /out/web \
+ && cp -r apps/api/src/db/migrations /out/migrations
+
+FROM ${BOOTC_BASE}
+
+# Pinned upstream binaries (x86_64). Each is verified against the checksum published with the release.
+ARG ETCD_VERSION=v3.7.4
+ARG ETCD_SHA256=a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e
+ARG ZOT_VERSION=v2.1.23
+ARG ZOT_SHA256=1f6bab0b9eee426d0785de701ff510df5c02bdb8d7287494a582634abfc5d638
+ARG VM_VERSION=v1.157.0
+ARG VM_SHA256=7b31192da6cf805b8b9244a904b022948e8022a067a822c30cb9f94600d0c387
+ARG VL_VERSION=v1.55.0
+ARG VL_SHA256=de97e0adeca3514fb6f71e8cbdd60a81736a2352734d237c7393e160eda68111
+ARG CADDY_VERSION=2.11.9
+ARG CADDY_SHA512=0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75
+
+LABEL org.opencontainers.image.title="scalia-control" \
+      org.opencontainers.image.description="Scalia control VM: panel, panel PostgreSQL with Patroni, etcd, Zot, VictoriaLogs, VictoriaMetrics"
+STOPSIGNAL SIGRTMIN+3
+
+# 1. Repositories and packages. Exact NEVRAs: to upgrade, change the pins and rebuild.
+COPY images/bootc/common/yum.repos.d/pgdg.repo /etc/yum.repos.d/pgdg.repo
+COPY images/bootc/common/pgdg/RPM-GPG-KEY-PGDG-RHEL /etc/pki/rpm-gpg/RPM-GPG-KEY-PGDG-RHEL
+RUN dnf -y install --setopt=install_weak_deps=False \
+      wireguard-tools-1.0.20250521-1.el10 \
+      nftables-1.1.7-1.el10 \
+      tpm2-tools-5.7-6.el10 \
+      openscap-scanner-1.4.6-1.el10 \
+      scap-security-guide-0.1.82-1.el10 \
+      postgresql18-18.7-1PGDG.rhel10.3 \
+      postgresql18-server-18.7-1PGDG.rhel10.3 \
+      patroni-4.1.5-9PGDG.rhel10.3 \
+      pgbackrest-2.60.1-1PGDG.rhel10.3 \
+ && dnf clean all \
+ && rm -rf /var/cache/dnf /var/lib/dnf
+
+# 2. Upstream binaries, checksum-verified, installed to /usr/bin (bootc keeps /usr read-only; /usr/local is not used).
+RUN set -eu; \
+    [ "$(uname -m)" = x86_64 ] || { echo "no checksums pinned for $(uname -m)" >&2; exit 1; }; \
+    work="$(mktemp -d)"; cd "$work"; \
+    curl -fsSLO "https://github.com/etcd-io/etcd/releases/download/${ETCD_VERSION}/etcd-${ETCD_VERSION}-linux-amd64.tar.gz"; \
+    echo "${ETCD_SHA256}  etcd-${ETCD_VERSION}-linux-amd64.tar.gz" | sha256sum -c -; \
+    tar -xzf "etcd-${ETCD_VERSION}-linux-amd64.tar.gz"; \
+    install -m 0755 "etcd-${ETCD_VERSION}-linux-amd64/etcd" "etcd-${ETCD_VERSION}-linux-amd64/etcdctl" /usr/bin/; \
+    curl -fsSLO "https://github.com/project-zot/zot/releases/download/${ZOT_VERSION}/zot-linux-amd64"; \
+    echo "${ZOT_SHA256}  zot-linux-amd64" | sha256sum -c -; \
+    install -m 0755 zot-linux-amd64 /usr/bin/zot; \
+    curl -fsSLO "https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/${VM_VERSION}/victoria-metrics-linux-amd64-${VM_VERSION}.tar.gz"; \
+    echo "${VM_SHA256}  victoria-metrics-linux-amd64-${VM_VERSION}.tar.gz" | sha256sum -c -; \
+    tar -xzf "victoria-metrics-linux-amd64-${VM_VERSION}.tar.gz" victoria-metrics-prod; \
+    install -m 0755 victoria-metrics-prod /usr/bin/victoria-metrics; \
+    curl -fsSLO "https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/${VL_VERSION}/victoria-logs-linux-amd64-${VL_VERSION}.tar.gz"; \
+    echo "${VL_SHA256}  victoria-logs-linux-amd64-${VL_VERSION}.tar.gz" | sha256sum -c -; \
+    tar -xzf "victoria-logs-linux-amd64-${VL_VERSION}.tar.gz" victoria-logs-prod; \
+    install -m 0755 victoria-logs-prod /usr/bin/victoria-logs; \
+    curl -fsSLO "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"; \
+    echo "${CADDY_SHA512}  caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | sha512sum -c -; \
+    tar -xzf "caddy_${CADDY_VERSION}_linux_amd64.tar.gz" caddy; \
+    install -m 0755 caddy /usr/bin/caddy; \
+    cd /; rm -rf "$work"
+
+# 3. Panel build output. The entrypoint must be given the web dir (SCALIA_WEB_DIST in the unit). The schema runner reads the
+#    migrations folder (SCALIA_MIGRATIONS_DIR in the panel and migrate units).
+COPY --from=panel /out/scalia-api /usr/libexec/scalia/scalia-api
+COPY --from=panel /out/scalia-migrate /usr/libexec/scalia/scalia-migrate
+COPY --from=panel /out/web /usr/share/scalia/web
+COPY --from=panel /out/migrations /usr/share/scalia/migrations
+
+# 4. Platform configuration: users, kernel and audit hardening (CIS), units and service configs.
+COPY images/bootc/common/sysusers.d/ /usr/lib/sysusers.d/
+COPY images/bootc/control/config/tmpfiles.d/ /usr/lib/tmpfiles.d/
+COPY images/bootc/common/cis/sysctl.d/ /usr/lib/sysctl.d/
+COPY images/bootc/common/cis/modprobe.d/ /usr/lib/modprobe.d/
+COPY images/bootc/common/cis/audit/scalia.rules /etc/audit/rules.d/scalia.rules
+COPY images/bootc/common/systemd/etcd.service /usr/lib/systemd/system/etcd.service
+COPY images/bootc/control/config/systemd/ /usr/lib/systemd/system/
+COPY images/bootc/control/config/etcd/etcd.yaml /etc/etcd/etcd.yaml
+COPY images/bootc/control/config/patroni/patroni.yml /etc/patroni/patroni.yml
+COPY images/bootc/control/config/zot/zot.json /etc/zot/config.json
+COPY images/bootc/control/config/zot/zot-proxy.Caddyfile /etc/zot-proxy/Caddyfile
+COPY images/bootc/control/config/panel-proxy.Caddyfile /etc/panel-proxy/Caddyfile
+
+# 5. Units on, SSH off (ADR-024: control VMs have no SSH). WireGuard waits for /etc/wireguard/wg0.conf from provisioning.
+RUN systemctl enable etcd.service scalia-panel.service scalia-panel-proxy.service scalia-patroni.service scalia-zot.service \
+      scalia-zot-proxy.service victoria-logs.service victoria-metrics.service wg-quick@wg0.service \
+ && systemctl mask sshd.service sshd.socket
+
+# 6. CIS baseline. The scan is a report: it records the score and does not fail the build yet. Make it a gate after
+#    the first baseline is reviewed. Remediation is not applied automatically in the image.
+RUN mkdir -p /usr/share/scalia/cis \
+ && (oscap xccdf eval --profile xccdf_org.ssgproject.content_profile_cis_server_l1 \
+       --results /usr/share/scalia/cis/results.xml --report /usr/share/scalia/cis/report.html \
+       /usr/share/xml/scap/ssg/content/ssg-cs10-ds.xml || echo "oscap exit $? (CIS findings recorded in report.html)")
+
+# 7. bootc checks the image is a valid bootc image (kernel, /var layout, no unexpected files under /var).
+RUN bootc container lint

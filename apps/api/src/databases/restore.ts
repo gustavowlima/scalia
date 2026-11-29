@@ -2,6 +2,7 @@
 // The phases come from the domain RestoreStatus machine. "resumable" and "idempotent" are properties of the
 // runner below, not phases.
 import { canTransition, RestoreStatus } from "@scalia/domain";
+import { Effect } from "effect";
 import type { Result } from "@/domains/custom";
 
 // PROPOSAL: how far back a restore may reach. Change this value only.
@@ -41,6 +42,8 @@ export type RestoreStepOutcome =
       readonly job: RestoreJob;
       readonly cause: string;
       readonly fix: string;
+      // The raw error text of a step that threw. It is kept for the operator and never part of cause or fix.
+      readonly detail?: string;
     };
 
 const refuse = (cause: string, fix: string) => ({ ok: false as const, cause, fix });
@@ -135,8 +138,7 @@ export const applyRestoreStep = async (
   confirmation?: SwitchConfirmation,
 ): Promise<RestoreStepOutcome> => {
   if (job.completed.includes(to)) return { ok: true, job, applied: false };
-  // A step may run again in the phase it failed in (a failed validation stays in validating); other moves must be legal.
-  if (job.phase !== to && !canTransition(RestoreStatus, job.phase, to))
+  if (!canTransition(RestoreStatus, job.phase, to))
     return {
       ok: false,
       job,
@@ -156,11 +158,20 @@ export const applyRestoreStep = async (
   try {
     valid = await runAction(job, to, driver);
   } catch (error) {
+    const detail = messageOf(error);
+    // Promise boundary: applyRestoreStep is async, so the Effect log runs here. The log names the error class only; the raw text stays in the outcome detail.
+    const name = error instanceof Error ? error.name : "non-Error value";
+    await Effect.runPromise(
+      Effect.logError(
+        `restore step ${to} stopped with an error (${name}); the outcome detail has the text`,
+      ),
+    );
     return {
       ok: false,
       job,
-      cause: `step ${to} failed: ${messageOf(error)}`,
+      cause: `step ${to} failed`,
       fix: `Run the step again; the job stays in ${job.phase} and resumes from there`,
+      detail,
     };
   }
   // The job moves to validating, where the validation failed, so it can be discarded or validated again.

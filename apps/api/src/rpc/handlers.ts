@@ -1,13 +1,9 @@
-import { resolveTxt } from "node:dns/promises";
 import {
   Conflict,
-  DrainWouldBreakAvailability,
-  ExpiryRequired,
-  HostTaken,
+  Forbidden,
   InUse,
   LastOwner,
   NotFound,
-  NotVerified,
   OutsideRetention,
   PanelRpc,
   RecentMfaRequired,
@@ -18,30 +14,26 @@ import {
 } from "@scalia/contracts";
 import { canTransition, classLimits, DEFAULT_RESOURCE_CLASS, VmState } from "@scalia/domain";
 import { Effect } from "effect";
-import type { DrainContext } from "evlog";
+import { storeFleet } from "@/agent/fleet";
+import { AgentHub } from "@/agent/hub";
 import type { PanelAuditAction } from "@/audit/actions";
 import {
-  apiTokenCreate,
   databaseRestore,
   deployRollback,
   deployStart,
-  domainAdd,
   envCreate,
   localAuditActions as localActions,
   memberRemove,
   projectCreate,
   secretReveal,
   serviceCreate,
-  vmDecommission,
-  vmDrain,
   vmRegistrationTokenCreate,
 } from "@/audit/actions";
 import type { AuditFilters } from "@/audit/query";
-import { exportAuditTrail, queryAuditTrail, recordsOfOrg } from "@/audit/query";
+import { exportAuditTrail, queryAuditTrail, recordsOfOrg, toAuditEvent } from "@/audit/query";
 import type { AuditSubject, AuditTargetRef } from "@/audit/record";
 import { recordDenial, recordSuccess } from "@/audit/record";
-import { can } from "@/authz/policy";
-import { authorizeProcedure, type Grant, type ProcedureTag, type Target } from "@/authz/procedures";
+import { type Action, can } from "@/authz/policy";
 import type { KeyBytes } from "@/crypto/envelope";
 import { createManagedDatabase } from "@/databases/create";
 import type { RestoreDriver, SwitchConfirmation } from "@/databases/restore";
@@ -52,12 +44,16 @@ import type { OperationRecord, Steps } from "@/deploy/operation";
 import { resume } from "@/deploy/operation";
 import { plan } from "@/deploy/plan";
 import { keepReleases, rollbackTarget } from "@/deploy/release";
-import { newVerificationToken, txtRecordFor, validateCustomHost } from "@/domains/custom";
-import { canRemoveMember, createApiTokenExpiry, hashApiToken } from "@/members/rules";
-import type { ObservabilityQuery } from "@/observability/query";
-import { buildLogQuery, buildMetricsQuery } from "@/observability/query";
-import type { Tenant } from "@/observability/tenant";
-import { tenantFor } from "@/observability/tenant";
+import {
+  DomainStore,
+  type DomainStoreShape,
+  TxtResolver,
+  type TxtResolverShape,
+} from "@/domains/custom";
+import { panelStoreDomains } from "@/domains/panel-store-domains";
+import { dnsTxtResolver } from "@/domains/txt-dns";
+import { canRemoveMember } from "@/members/rules";
+import { firstFreeIndex, PAIRS_PER_VM } from "@/network/ipam";
 import {
   checkEnvironmentNameFree,
   checkProjectSlugFree,
@@ -67,9 +63,27 @@ import {
   createService,
   type Refusal,
 } from "@/projects/rules";
+import {
+  authorizeCall,
+  environmentTarget,
+  listAccess,
+  readAccess,
+  scopeTarget,
+  serviceTarget,
+} from "@/rpc/access";
+import { apiTokenProcedures } from "@/rpc/api-token-procedures";
+import { guardDefects } from "@/rpc/defects";
+import { domainProcedures } from "@/rpc/domain-procedures";
 import { NotImplemented } from "@/rpc/errors";
+import {
+  auditCreatedPlatform,
+  auditRepositorySet,
+  platformFieldsOf,
+  platformRefusal,
+} from "@/rpc/platform-values-procedures";
 import type { AuthenticatorShape, Principal } from "@/rpc/ports";
 import { Authenticator, callerOf } from "@/rpc/ports";
+import { updateServiceValues } from "@/rpc/service-update";
 import type {
   DatabaseRecord,
   DomainRecord,
@@ -83,6 +97,10 @@ import type {
   StoredOperation,
 } from "@/rpc/store";
 import { PanelStore, secretBinding } from "@/rpc/store";
+import { vmProcedures } from "@/rpc/vm-procedures";
+import { type LogsPort, noLogs, webLogProcedures } from "@/rpc/web-logs";
+import { webProcedures } from "@/rpc/web-procedures";
+import { webVmProcedures } from "@/rpc/web-vm";
 import { canRevealSecret } from "@/secrets/policy";
 import type { SecretRecord as ModuleSecret } from "@/secrets/versions";
 import { createSecretVersion, deleteSecret, readSecretValue } from "@/secrets/versions";
@@ -92,20 +110,15 @@ import type {
   StorageValidation,
 } from "@/storage/connection";
 import { removeConnection, validateStorageConnection } from "@/storage/connection";
-import { planDrain } from "@/vms/drain";
+import { VmFleet, type VmFleetShape, VmHostFailed } from "@/vms/actions";
+import { unsupportedSend } from "@/vms/operations";
 import { createRegistrationToken } from "@/vms/registration";
-import { isolatesFromScheduling } from "@/vms/state";
 
 // Procedures are served by PanelRpc (packages/contracts). Each one either runs its backing modules after an authorization
 // check, or dies with NotImplemented that names the missing module. Refusals of audited actions are recorded too.
 
-const DAY_MS = 86_400_000;
-
 // Ids are UUIDv7 because the database columns are uuid (apps/api/src/db/schema.ts).
 const newId = (): string => Bun.randomUUIDv7();
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 // audit/actions.ts has no entry for these names yet, so they are defined here. Move them there, then widen
 // PanelAuditAction (audit/record.ts takes only that union) and drop the cast in panelAction.
@@ -149,87 +162,63 @@ const rpcRefusal = (refusal: Refusal): ValidationError | Conflict =>
     ? refusal
     : new Conflict({ cause: refusal.cause, fix: refusal.fix });
 
-// Maps an error thrown by a pure module to the error the procedure declares. Anything else becomes a Conflict naming the cause.
+// Maps an error thrown by a pure module to the error the procedure declares. Anything else becomes a Conflict with a fixed
+// cause: the thrown text is not returned to the caller.
 const toRefusal = (error: unknown): ValidationError | Conflict =>
   error instanceof ValidationError
     ? error
     : new Conflict({
-        cause: messageOf(error),
+        cause: "the request could not be completed",
         fix: "Check the request and the stored records, then try again",
       });
 
-// Ancestry of a scope, read from the store. An id the store does not know stays empty, which authorizeProcedure refuses.
-const scopeTarget = async (store: Store, scope: Scope): Promise<Target> => {
-  if (scope.scopeType === "org") return { orgId: scope.scopeId };
-  const project = await store.projects.get(scope.scopeId);
-  return { orgId: project?.orgId ?? "", projectId: scope.scopeId };
-};
-
-const projectTarget = async (store: Store, projectId: string): Promise<Target> => {
-  const project = await store.projects.get(projectId);
-  return { orgId: project?.orgId ?? "", projectId };
-};
-
-const environmentTarget = async (store: Store, environmentId: string): Promise<Target> => {
-  const environment = await store.environments.get(environmentId);
-  if (environment === undefined) return { orgId: "", environmentId };
-  return { ...(await projectTarget(store, environment.projectId)), environmentId };
-};
-
-const serviceTarget = async (store: Store, service: ServiceRecord): Promise<Target> => {
-  if (service.envId === undefined) return { orgId: "", serviceId: service.id };
-  return { ...(await environmentTarget(store, service.envId)), serviceId: service.id };
-};
-
-// The caller's roles on the target's organization and project: the only grants authorizeProcedure reads for that target.
-const grantsOf = async (
-  store: Store,
-  userId: string,
-  target: Target,
-): Promise<ReadonlyArray<Grant>> => {
-  const grants: Array<Grant> = [];
-  if (target.orgId !== "") {
-    const member = await store.members.find({ scopeType: "org", scopeId: target.orgId }, userId);
-    if (member !== undefined)
-      grants.push({ scopeType: "org", scopeId: target.orgId, role: member.role });
-  }
-  if (target.projectId !== undefined) {
-    const member = await store.members.find(
-      { scopeType: "project", scopeId: target.projectId },
-      userId,
-    );
-    if (member !== undefined) {
-      grants.push({ scopeType: "project", scopeId: target.projectId, role: member.role });
+// For procedures whose payload names no organization: the caller must hold a role with the action somewhere.
+// An API token counts only when it is organization-scoped: these procedures name no project, so a project token has no
+// place to act from. The token's own role is what it holds.
+const actionSomewhere = (store: Store, principal: Principal, action: Action) =>
+  Effect.gen(function* () {
+    if (principal.token !== undefined && principal.token.scope.scopeType !== "org") {
+      return yield* Effect.fail(
+        new Forbidden({
+          cause: `API token of project "${principal.token.scope.scopeId}" does not cover this procedure, which names no project`,
+          fix: "Use a token issued for the organization, or sign in to the panel",
+        }),
+      );
     }
-  }
-  return grants;
-};
-
-// Runs the procedure's rule on the target's ancestry. A refusal is recorded as a denial, then returned. Returns the caller's grants.
-const authorizeCall = (
-  store: Store,
-  principal: Principal,
-  tag: ProcedureTag,
-  target: Target,
-  audited: AnyAction,
-  auditTarget: AuditTargetRef,
-) =>
-  Effect.gen(function* () {
-    const grants = yield* Effect.promise(() => grantsOf(store, principal.userId, target));
-    const refusal = authorizeProcedure(tag, { grants }, target);
-    if (refusal !== null)
-      return yield* deny(principal, audited, target.orgId, auditTarget, refusal);
-    return grants;
+    const memberships =
+      principal.token === undefined
+        ? yield* Effect.promise(() => store.members.ofUser(principal.userId))
+        : [{ role: principal.token.role }];
+    if (!memberships.some((m) => can(m.role, action))) {
+      return yield* Effect.fail(
+        new Forbidden({
+          cause: `no role of yours allows "${action}"`,
+          fix: "Ask an owner or admin of the organization for a role that includes this action",
+        }),
+      );
+    }
   });
 
-// Read procedures without an audited action: refused with the rule's Forbidden, not recorded.
-const readAccess = (store: Store, principal: Principal, tag: ProcedureTag, target: Target) =>
-  Effect.gen(function* () {
-    const grants = yield* Effect.promise(() => grantsOf(store, principal.userId, target));
-    const refusal = authorizeProcedure(tag, { grants }, target);
-    if (refusal !== null) return yield* Effect.fail(refusal);
-    return grants;
-  });
+// A service record as the contract's Service; a scope-only record (seeded without service.create) is left out.
+const toService = (service: ServiceRecord) =>
+  service.envId === undefined ||
+  service.name === undefined ||
+  service.port === undefined ||
+  service.replicas === undefined ||
+  service.exposed === undefined ||
+  service.healthCheck === undefined
+    ? []
+    : [
+        {
+          id: service.id,
+          envId: service.envId,
+          name: service.name,
+          port: service.port,
+          replicas: service.replicas,
+          exposed: service.exposed,
+          healthCheck: service.healthCheck,
+        },
+      ];
 
 // Runs the deploy engine from a fresh record, persists every phase change, and records the error of a run that did not complete.
 const runEngine = (
@@ -279,14 +268,21 @@ export type DataKey =
   | { readonly ok: false; readonly cause: string; readonly fix: string };
 export type SecretKeys = { readonly dataKey: (scope: Scope) => Promise<DataKey> };
 export type StorageProbeFactory = (input: StorageConnectionInput) => StorageProbePort;
-export type TxtLookup = (name: string) => Promise<ReadonlyArray<string>>;
 export type Ports = {
   readonly authenticator: AuthenticatorShape;
   readonly replicas: ReplicaDriver;
   readonly keys: SecretKeys;
   readonly storage: StorageProbeFactory;
-  readonly txt: TxtLookup;
   readonly restore: RestoreDriver;
+  // The custom-domain store, the TXT resolver and the VM fleet. Each defaults to the adapter over the panel store, or to
+  // the DNS lookup; PanelHandlers passes the Postgres and agent adapters the server builds.
+  readonly domains?: DomainStoreShape | undefined;
+  readonly dns?: TxtResolverShape | undefined;
+  readonly fleet?: VmFleetShape | undefined;
+  // Starts a verified domain's first certificate (the ACME issuance). Absent: verifying a domain only records it.
+  readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
+  // The agents' log windows (002-web FR-023). Absent: no window is read and logs.query finds no line.
+  readonly logs?: LogsPort | undefined;
 };
 
 const noKey: DataKey = {
@@ -304,8 +300,6 @@ const unreadableStorage: StorageProbeFactory = () => {
   };
   return { put: fail, get: fail, list: fail, remove: fail, objectLockEnabled: fail };
 };
-
-const dnsTxt: TxtLookup = async (name) => (await resolveTxt(name)).map((chunks) => chunks.join(""));
 
 const NO_RESTORE_DRIVER =
   "no restore driver is configured: the point-in-time restore runs on the database host, which is not connected";
@@ -328,8 +322,8 @@ export const defaultPorts: Omit<Ports, "authenticator"> = {
   replicas: unconfiguredReplicaDriver,
   keys: noKeys,
   storage: unreadableStorage,
-  txt: dnsTxt,
   restore: noRestore,
+  logs: noLogs,
 };
 
 const missing = (procedure: string, cause: string, fix: string) => () =>
@@ -359,13 +353,16 @@ const storageRefusal = (validation: Extract<StorageValidation, { readonly ok: fa
     ? new ValidationError({ field: "storage", cause: validation.cause, fix: validation.fix })
     : new StorageTestFailed({ cause: validation.cause, fix: validation.fix });
 
-const toStorageConnection = (record: StorageRecord) => ({
+const toStorageConnection = (record: StorageRecord, dependents: ReadonlyArray<string> = []) => ({
   id: record.id,
   orgId: record.orgId,
   name: record.name,
   endpoint: record.connection.endpoint,
   bucket: record.connection.bucket,
   status: record.connection.status,
+  objectLock: record.connection.objectLock,
+  lastTested: record.lastTested ?? null,
+  dependents: [...dependents],
 });
 
 const toDomain = (record: DomainRecord) => ({
@@ -375,6 +372,7 @@ const toDomain = (record: DomainRecord) => ({
   kind: record.kind,
   status: record.status,
   expectedTxt: record.expectedTxt,
+  certExpiresAt: record.certExpiresAt ?? null,
 });
 
 const toRestoreJob = (record: RestoreRecord) => ({
@@ -383,21 +381,6 @@ const toRestoreJob = (record: RestoreRecord) => ({
   pointInTime: record.job.pointInTime.toISOString(),
   status: record.job.phase,
 });
-
-const toAuditEvent = (record: DrainContext) => {
-  const audit = record.event.audit;
-  if (audit === undefined) return [];
-  return [
-    {
-      id: audit.hash ?? "",
-      actor: `${audit.actor.type}:${audit.actor.id}`,
-      action: audit.action,
-      target: audit.target === undefined ? "" : `${audit.target.type}:${audit.target.id}`,
-      result: audit.outcome,
-      at: record.event.timestamp,
-    },
-  ];
-};
 
 const auditFilters = (input: {
   readonly orgId: string;
@@ -411,23 +394,25 @@ const auditFilters = (input: {
   ...(input.to === undefined ? {} : { to: input.to }),
 });
 
-// Observability reads: the tenant comes from the principal, the window from the request. The store read itself is not built yet.
-const windowQuery = (
-  store: Store,
-  principal: Principal,
-  ancestry: Target,
-  build: (tenant: Tenant) => ObservabilityQuery,
-) =>
-  Effect.gen(function* () {
-    const grants = yield* Effect.promise(() => grantsOf(store, principal.userId, ancestry));
-    const tenant = tenantFor({ grants }, ancestry);
-    if (!("orgId" in tenant)) return yield* Effect.fail(tenant);
-    return yield* Effect.try({ try: () => build(tenant), catch: toRefusal });
-  });
-
 // Exported so the wiring tests can call a handler without the wire decode, which refuses an invalid slug before the rules run.
 export const buildHandlers = (store: Store, ports: Ports) => {
   const { authenticator, replicas } = ports;
+  const domains = ports.domains ?? panelStoreDomains(store);
+  const dns = ports.dns ?? dnsTxtResolver;
+  // Without an agent hub the certificate cannot be revoked, so a decommission is refused at that step.
+  const fleet =
+    ports.fleet ??
+    storeFleet({
+      store,
+      revoke: () =>
+        Effect.fail(
+          new VmHostFailed({
+            cause: "no agent hub is configured, so the VM's certificate cannot be revoked",
+            fix: "Start the panel with the agent link configured, then decommission the VM again",
+          }),
+        ),
+      send: unsupportedSend,
+    });
   return PanelRpc.of({
     "org.get": missing(
       "org.get",
@@ -513,8 +498,20 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const siblings = yield* Effect.promise(() => store.environments.list(payload.projectId));
         const free = checkEnvironmentNameFree(siblings, payload.projectId, payload.name);
         if (!free.ok) return yield* Effect.fail(rpcRefusal(free.error));
+        // The pair index is the environment's on every VM block: distinct from every other environment's (they share blocks).
+        const held = yield* Effect.promise(() => store.environments.subnetAllocs());
+        const pairIndex = firstFreeIndex(held, PAIRS_PER_VM);
+        if (pairIndex === undefined)
+          return yield* Effect.fail(
+            new Conflict({
+              cause: `all ${PAIRS_PER_VM} pair indexes of the VMs' blocks are taken`,
+              fix: "Remove an environment that is no longer used, or add a VM block",
+            }),
+          );
         const environment = { id, ...draft.value };
-        yield* Effect.promise(() => store.environments.put(environment));
+        yield* Effect.promise(() =>
+          store.environments.put({ ...environment, subnetAlloc: pairIndex }),
+        );
         recordSuccess(envCreate, subject(principal, target, project.orgId));
         return environment;
       }),
@@ -600,6 +597,8 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const free = checkServiceNameFree(named, payload.envId, payload.name);
         if (!free.ok) return yield* Effect.fail(rpcRefusal(free.error));
         // A named class stores only its name; custom stores the two numbers the caller gave.
+        const commandRefused = platformRefusal(payload);
+        if (commandRefused !== undefined) return yield* Effect.fail(commandRefused);
         const service = {
           id,
           resourceClass,
@@ -612,6 +611,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           replicas: payload.replicas,
           exposed: payload.exposed,
           healthCheck: payload.healthCheck,
+          ...platformFieldsOf(payload),
         };
         yield* Effect.promise(() =>
           store.services.put({
@@ -620,13 +620,14 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           }),
         );
         recordSuccess(serviceCreate, subject(principal, target, ancestry.orgId));
+        auditCreatedPlatform(subject(principal, target, ancestry.orgId), payload);
         return service;
       }),
-    "service.update": missing(
-      "service.update",
-      "no service update path exists yet",
-      "Add the service update path",
-    ),
+    "service.update": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        return yield* updateServiceValues(store, principal, payload, toService);
+      }),
     "member.set": missing(
       "member.set",
       "the spec defines the last-owner rule for removal only (members/rules.ts), not for role changes",
@@ -666,62 +667,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         return removed;
       }),
 
-    "apiToken.create": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const scope: Scope = { scopeType: payload.scopeType, scopeId: payload.scopeId };
-        const id = newId();
-        const target = { type: "apiToken", id };
-        const ancestry = yield* Effect.promise(() => scopeTarget(store, scope));
-        yield* authorizeCall(store, principal, "apiToken.create", ancestry, apiTokenCreate, target);
-        const expiresAt = new Date(payload.expiresAt);
-        if (Number.isNaN(expiresAt.getTime())) {
-          return yield* Effect.fail(
-            new ValidationError({
-              field: "expiresAt",
-              cause: `"${payload.expiresAt}" is not a date-time`,
-              fix: "Send an ISO 8601 date-time, for example 2027-01-31T00:00:00Z",
-            }),
-          );
-        }
-        // ponytail: the token rule counts whole days, so the expiry is rounded to the nearest day. Add an exact-timestamp rule when the spec defines one.
-        const now = new Date();
-        const expiry = createApiTokenExpiry(
-          now,
-          Math.round((expiresAt.getTime() - now.getTime()) / DAY_MS),
-        );
-        if (!expiry.ok) {
-          return yield* deny(
-            principal,
-            apiTokenCreate,
-            ancestry.orgId,
-            target,
-            new ExpiryRequired({ cause: expiry.cause, fix: expiry.fix }),
-          );
-        }
-        // The plain token is returned once and never stored: only its hash is (members/rules.ts).
-        const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
-        const expiresAtIso = expiry.value.toISOString();
-        yield* Effect.promise(() =>
-          store.apiTokens.insert({
-            id,
-            name: payload.name,
-            scope,
-            role: payload.role,
-            tokenHash: hashApiToken(token),
-            expiresAt: expiresAtIso,
-          }),
-        );
-        recordSuccess(apiTokenCreate, subject(principal, target, ancestry.orgId));
-        return { id, token, expiresAt: expiresAtIso };
-      }),
-
-    "apiToken.revoke": missing(
-      "apiToken.revoke",
-      "no revocation write exists yet (verifyApiTokenExpiry only checks a revoked flag)",
-      "Add the revoke write to the token store, then audit it with apiTokenRevoke",
-    ),
-
     "deploy.start": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);
@@ -742,8 +687,11 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           number,
           imageDigest: payload.imageDigest,
           status: "pending",
+          // Spec 003 (FR-001): the repository the digest belongs to.
+          imageRepository: payload.repository,
         };
         yield* Effect.promise(() => store.releases.put(release));
+        auditRepositorySet(subject(principal, target, ancestry.orgId));
         yield* Effect.promise(() => store.releases.put({ ...release, status: "deploying" }));
         const operation = { id: newId(), kind: "deploy" as const, targetId: service.id };
         const result = yield* runEngine(
@@ -1023,7 +971,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
             error instanceof NotFound
               ? error
               : new Conflict({
-                  cause: `secret "${payload.name}" could not be opened: ${messageOf(error)}`,
+                  cause: `secret "${payload.name}" could not be opened`,
                   fix: "Check the panel data key. No value was returned.",
                 }),
         });
@@ -1075,6 +1023,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           name: payload.name,
           declared,
           connection: validation.value,
+          lastTested: new Date().toISOString(),
         };
         yield* Effect.promise(() => store.storage.put(record));
         succeed(localActions.storageConnect, subject(principal, target, payload.orgId));
@@ -1101,7 +1050,9 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const validation = yield* Effect.promise(() =>
           validateStorageConnection(record.declared, ports.storage(record.declared)),
         );
+        const lastTested = new Date().toISOString();
         if (!validation.ok) {
+          yield* Effect.promise(() => store.storage.put({ ...record, lastTested }));
           return yield* deny(
             principal,
             localActions.storageConnect,
@@ -1110,7 +1061,9 @@ export const buildHandlers = (store: Store, ports: Ports) => {
             storageRefusal(validation),
           );
         }
-        yield* Effect.promise(() => store.storage.put({ ...record, connection: validation.value }));
+        yield* Effect.promise(() =>
+          store.storage.put({ ...record, connection: validation.value, lastTested }),
+        );
         return {
           storageId: record.id,
           passed: true,
@@ -1125,7 +1078,16 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const principal = yield* callerOf(authenticator, headers);
         yield* readAccess(store, principal, "storage.list", { orgId: payload.orgId });
         const records = yield* Effect.promise(() => store.storage.list(payload.orgId));
-        return records.map(toStorageConnection);
+        return yield* Effect.promise(() =>
+          Promise.all(
+            records.map(async (record) =>
+              toStorageConnection(
+                record,
+                (await store.databases.usingStorage(record.id)).map((database) => database.id),
+              ),
+            ),
+          ),
+        );
       }),
     "storage.remove": (payload, { headers }) =>
       Effect.gen(function* () {
@@ -1412,41 +1374,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         yield* readAccess(store, principal, "vm.get", { orgId: vm.orgId });
         return vm;
       }),
-    "vm.cordon": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const vm = yield* required(
-          "vm",
-          payload.vmId,
-          () => store.vms.get(payload.vmId),
-          "Check the VM id with vm.list",
-        );
-        const target = { type: "vm", id: payload.vmId };
-        yield* authorizeCall(
-          store,
-          principal,
-          "vm.cordon",
-          { orgId: vm.orgId },
-          localActions.vmCordon,
-          target,
-        );
-        if (!canTransition(VmState, vm.state, "cordoned")) {
-          return yield* deny(
-            principal,
-            localActions.vmCordon,
-            vm.orgId,
-            target,
-            new Conflict({
-              cause: `vm "${vm.id}" is ${vm.state}; only a ready VM can be cordoned`,
-              fix: "Wait until the VM is ready, then cordon it",
-            }),
-          );
-        }
-        const updated = { ...vm, state: "cordoned" as const };
-        yield* Effect.promise(() => store.vms.put(updated));
-        succeed(localActions.vmCordon, subject(principal, target, vm.orgId));
-        return updated;
-      }),
     "vm.uncordon": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);
@@ -1481,111 +1408,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         yield* Effect.promise(() => store.vms.put(updated));
         succeed(localActions.vmUncordon, subject(principal, target, vm.orgId));
         return updated;
-      }),
-    "vm.drain": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const vm = yield* required(
-          "vm",
-          payload.vmId,
-          () => store.vms.get(payload.vmId),
-          "Check the VM id with vm.list",
-        );
-        const target = { type: "vm", id: payload.vmId };
-        yield* authorizeCall(store, principal, "vm.drain", { orgId: vm.orgId }, vmDrain, target);
-        if (!canTransition(VmState, vm.state, "draining")) {
-          return yield* deny(
-            principal,
-            vmDrain,
-            vm.orgId,
-            target,
-            new Conflict({
-              cause: `vm "${vm.id}" is ${vm.state}; only a cordoned VM can start draining`,
-              fix: "Cordon the VM first, then drain it",
-            }),
-          );
-        }
-        const replicas = yield* Effect.promise(() => store.replicas.list());
-        const vms = yield* Effect.promise(() => store.vms.list());
-        // planDrain marks the drain set by role, not by state, so the VM being drained is marked here.
-        // VMs that are isolated from scheduling are not move targets, so they are left out of the worker list.
-        const workers = vms
-          .filter((v) => v.id === vm.id || !isolatesFromScheduling(v.state))
-          .map((v) => (v.id === vm.id ? { ...v, roles: [...v.roles, "draining"] } : v));
-        // ponytail: minAvailable has no rule in the spec yet, so 0 disables the count check; only the no-target refusal applies.
-        const drainPlan = planDrain(replicas, workers, 0);
-        if (!drainPlan.ok) {
-          return yield* deny(
-            principal,
-            vmDrain,
-            vm.orgId,
-            target,
-            new DrainWouldBreakAvailability({ cause: drainPlan.cause, fix: drainPlan.fix }),
-          );
-        }
-        return yield* Effect.die(
-          new NotImplemented({
-            cause: `vm.drain: the plan has ${drainPlan.value.length} replica moves, but the moves run on the agent (T074), which is not wired`,
-            fix: "Wire the agent drain operation, then set the VM to draining and execute the moves",
-          }),
-        );
-      }),
-    "vm.maintenance": missing(
-      "vm.maintenance",
-      "the maintenance transition returns an Operation, and Operation has no maintenance kind; the work runs on the agent (T074)",
-      "Define the maintenance operation kind in the contract, then wire the agent operation",
-    ),
-    "vm.decommission": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const vm = yield* required(
-          "vm",
-          payload.vmId,
-          () => store.vms.get(payload.vmId),
-          "Check the VM id with vm.list",
-        );
-        const target = { type: "vm", id: payload.vmId };
-        yield* authorizeCall(
-          store,
-          principal,
-          "vm.decommission",
-          { orgId: vm.orgId },
-          vmDecommission,
-          target,
-        );
-        if (!canTransition(VmState, vm.state, "decommissioned")) {
-          return yield* deny(
-            principal,
-            vmDecommission,
-            vm.orgId,
-            target,
-            new Conflict({
-              cause: `vm "${vm.id}" is ${vm.state}; decommissioning needs it draining, in maintenance or unreachable`,
-              fix: "Drain or put the VM in maintenance first",
-            }),
-          );
-        }
-        const replicas = yield* Effect.promise(() => store.replicas.list());
-        const onVm = replicas.filter((replica) => replica.vmId === vm.id).length;
-        if (onVm > 0) {
-          return yield* deny(
-            principal,
-            vmDecommission,
-            vm.orgId,
-            target,
-            new DrainWouldBreakAvailability({
-              cause: `vm "${vm.id}" still runs ${onVm} replica(s); decommission is refused until they are moved`,
-              fix: "Drain the VM with vm.drain, then decommission it",
-            }),
-          );
-        }
-        return yield* Effect.die(
-          new NotImplemented({
-            cause:
-              "vm.decommission: the state check passed, but the wipe and certificate revocation run on the agent (T074), which is not wired",
-            fix: "Wire the agent decommissionWipe operation before setting the VM to decommissioned",
-          }),
-        );
       }),
     "vm.createRegistrationToken": (payload, { headers }) =>
       Effect.gen(function* () {
@@ -1628,237 +1450,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         yield* Effect.promise(() => store.registrationTokens.insert(issued.value.record));
         recordSuccess(vmRegistrationTokenCreate, subject(principal, target, payload.orgId));
         return { token: issued.value.token, expiresAt: new Date(expiresAt).toISOString() };
-      }),
-
-    "domain.add": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const service = yield* required(
-          "service",
-          payload.serviceId,
-          () => store.services.get(payload.serviceId),
-          "Check the service id, or create the service first",
-        );
-        const id = newId();
-        const target = { type: "domain", id };
-        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
-        yield* authorizeCall(store, principal, "domain.add", ancestry, domainAdd, target);
-        const check = validateCustomHost(payload.host);
-        if (!check.ok) {
-          return yield* Effect.fail(
-            new ValidationError({ field: "host", cause: check.cause, fix: check.fix }),
-          );
-        }
-        const host = check.value;
-        const taken = yield* Effect.promise(() => store.domains.byHost(host));
-        if (taken !== undefined) {
-          return yield* Effect.fail(
-            new HostTaken({
-              cause: `host "${host}" is already registered on the panel`,
-              fix: "Use another host, or remove the existing registration first",
-            }),
-          );
-        }
-        const verificationToken = newVerificationToken();
-        const txt = txtRecordFor(host, verificationToken);
-        const record: DomainRecord = {
-          id,
-          serviceId: payload.serviceId,
-          host,
-          kind: "custom",
-          status: "pending_verification",
-          verificationToken,
-          expectedTxt: `${txt.name} TXT ${txt.value}`,
-        };
-        yield* Effect.promise(() => store.domains.insert(record));
-        recordSuccess(domainAdd, subject(principal, target, ancestry.orgId));
-        return {
-          id,
-          serviceId: record.serviceId,
-          host,
-          kind: record.kind,
-          status: record.status,
-          expectedTxt: record.expectedTxt,
-        };
-      }),
-    "domain.verify": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const service = yield* required(
-          "service",
-          payload.serviceId,
-          () => store.services.get(payload.serviceId),
-          "Check the service id, or create the service first",
-        );
-        const check = validateCustomHost(payload.host);
-        if (!check.ok) {
-          return yield* Effect.fail(
-            new ValidationError({ field: "host", cause: check.cause, fix: check.fix }),
-          );
-        }
-        const target = { type: "domain", id: check.value };
-        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
-        yield* authorizeCall(
-          store,
-          principal,
-          "domain.verify",
-          ancestry,
-          localActions.domainVerify,
-          target,
-        );
-        const record = yield* required(
-          "domain",
-          check.value,
-          () => store.domains.byHost(check.value),
-          "Add the domain with domain.add first",
-        );
-        if (record.serviceId !== payload.serviceId) {
-          return yield* Effect.fail(
-            new NotFound({
-              cause: `domain "${check.value}" is not registered on service "${payload.serviceId}"`,
-              fix: "Check the service id and host, or add the domain to this service",
-            }),
-          );
-        }
-        if (record.status !== "pending_verification") return toDomain(record);
-        const txt = txtRecordFor(record.host, record.verificationToken);
-        const lookup = yield* Effect.promise(() =>
-          ports.txt(txt.name).then(
-            (values) => ({ ok: true as const, values }),
-            (error: unknown) => ({ ok: false as const, cause: messageOf(error) }),
-          ),
-        );
-        if (!lookup.ok) {
-          yield* Effect.logWarning("domain TXT lookup failed", {
-            host: record.host,
-            cause: lookup.cause,
-          });
-          return yield* Effect.fail(
-            new NotVerified({
-              cause: `the TXT lookup for ${txt.name} failed: ${lookup.cause}`,
-              fix: "Check DNS for the host, then verify again",
-            }),
-          );
-        }
-        if (!lookup.values.includes(txt.value)) {
-          return yield* Effect.fail(
-            new NotVerified({
-              cause: `no TXT record at ${txt.name} carries the verification value`,
-              fix: `Add the TXT record ${txt.name} with the value ${txt.value}, wait for DNS to publish it, then verify again`,
-            }),
-          );
-        }
-        const verified: DomainRecord = { ...record, status: "verified" };
-        yield* Effect.promise(() => store.domains.update(verified));
-        succeed(localActions.domainVerify, subject(principal, target, ancestry.orgId));
-        return toDomain(verified);
-      }),
-    "domain.remove": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const service = yield* required(
-          "service",
-          payload.serviceId,
-          () => store.services.get(payload.serviceId),
-          "Check the service id, or create the service first",
-        );
-        const check = validateCustomHost(payload.host);
-        if (!check.ok) {
-          return yield* Effect.fail(
-            new ValidationError({ field: "host", cause: check.cause, fix: check.fix }),
-          );
-        }
-        const target = { type: "domain", id: check.value };
-        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
-        yield* authorizeCall(
-          store,
-          principal,
-          "domain.remove",
-          ancestry,
-          localActions.domainRemove,
-          target,
-        );
-        const record = yield* required(
-          "domain",
-          check.value,
-          () => store.domains.byHost(check.value),
-          "Check the host with domain.add",
-        );
-        if (record.serviceId !== payload.serviceId) {
-          return yield* Effect.fail(
-            new NotFound({
-              cause: `domain "${check.value}" is not registered on service "${payload.serviceId}"`,
-              fix: "Check the service id and host",
-            }),
-          );
-        }
-        yield* Effect.promise(() => store.domains.remove(record.id));
-        succeed(localActions.domainRemove, subject(principal, target, ancestry.orgId));
-        return undefined;
-      }),
-
-    // The log store and the stream are not built. The query is validated and tenant-scoped before the refusal.
-    "logs.tail": missing(
-      "logs.tail",
-      "no log store exists yet; observability/query.ts builds the query but nothing reads it",
-      "Add the log store and stream it from logs.tail",
-    ),
-    "logs.query": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const service = yield* required(
-          "service",
-          payload.serviceId,
-          () => store.services.get(payload.serviceId),
-          "Check the service id, or create the service first",
-        );
-        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
-        const now = new Date();
-        const query = yield* windowQuery(store, principal, ancestry, (tenant) =>
-          buildLogQuery({
-            tenant,
-            serviceId: service.id,
-            ...(payload.releaseNumber === undefined
-              ? {}
-              : { release: String(payload.releaseNumber) }),
-            ...(payload.replicaId === undefined ? {} : { replica: payload.replicaId }),
-            from: new Date(payload.since ?? now.toISOString()),
-            to: now,
-            limit: 100,
-          }),
-        );
-        return yield* Effect.die(
-          new NotImplemented({
-            cause: `logs.query: the query is valid (${query.window.from} to ${query.window.to}), but no log store is connected`,
-            fix: "Connect the log store and read it with this query",
-          }),
-        );
-      }),
-    "metrics.query": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const service = yield* required(
-          "service",
-          payload.serviceId,
-          () => store.services.get(payload.serviceId),
-          "Check the service id, or create the service first",
-        );
-        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
-        const query = yield* windowQuery(store, principal, ancestry, (tenant) =>
-          buildMetricsQuery({
-            tenant,
-            serviceId: service.id,
-            from: new Date(payload.from),
-            to: new Date(payload.to),
-            limit: 100,
-          }),
-        );
-        return yield* Effect.die(
-          new NotImplemented({
-            cause: `metrics.query: the window is valid (${query.window.from} to ${query.window.to}), but no metrics store is connected for series "${payload.series}"`,
-            fix: "Connect the metrics store and read the series with this query",
-          }),
-        );
       }),
 
     "audit.query": (payload, { headers }) =>
@@ -1957,14 +1548,182 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         succeed(localActions.auditExport, subject(principal, target, payload.orgId));
         return events;
       }),
+
+    // Lists added by spec 002-web (contracts/panel-rpc.md). A caller with no role on the resource gets NotFound (FR-047).
+    "service.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const ancestry = yield* Effect.promise(() => environmentTarget(store, payload.envId));
+        yield* listAccess(store, principal, "service.list", ancestry, "environment", payload.envId);
+        const services = yield* Effect.promise(() => store.services.list(payload.envId));
+        return services.flatMap(toService);
+      }),
+    "domain.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const service = yield* required(
+          "service",
+          payload.serviceId,
+          () => store.services.get(payload.serviceId),
+          "Check the service id with service.list",
+        );
+        const ancestry = yield* Effect.promise(() => serviceTarget(store, service));
+        yield* listAccess(store, principal, "domain.list", ancestry, "service", service.id);
+        const domains = yield* Effect.promise(() => store.domains.list(service.id));
+        return domains.map(toDomain);
+      }),
+    "database.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const ancestry = yield* Effect.promise(() => environmentTarget(store, payload.envId));
+        yield* listAccess(
+          store,
+          principal,
+          "database.list",
+          ancestry,
+          "environment",
+          payload.envId,
+        );
+        const databases = yield* Effect.promise(() => store.databases.list(payload.envId));
+        return databases.map((database) => ({
+          id: database.id,
+          envId: database.envId,
+          version: database.version,
+          sizeClass: database.sizeClass,
+          storageId: database.storageId,
+          status: database.status,
+          lastBackupAt: database.lastBackupAt ?? null,
+          walLagS: database.walLagS ?? null,
+          consumers: [...(database.consumers ?? [])],
+        }));
+      }),
+    "member.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const scope = { scopeType: payload.scope, scopeId: payload.id };
+        const ancestry = yield* Effect.promise(() => scopeTarget(store, scope));
+        yield* listAccess(store, principal, "member.list", ancestry, payload.scope, payload.id);
+        const members = yield* Effect.promise(() => store.members.list(scope));
+        return yield* Effect.promise(() =>
+          Promise.all(
+            members.map(async (member) => {
+              const person = await store.people.byId(member.userId);
+              return person === undefined ? member : { ...member, name: person.name };
+            }),
+          ),
+        );
+      }),
+    "person.findByEmail": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        yield* actionSomewhere(store, principal, "manage");
+        return yield* required(
+          "person",
+          payload.email,
+          () => store.people.byEmail(payload.email),
+          "Ask the person to sign in once, then search again",
+        );
+      }),
+    // The resource is an environment or a service; its operations are those that target it.
+    "operation.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const service = yield* Effect.promise(() => store.services.get(payload.resourceId));
+        const ancestry = yield* Effect.promise(() =>
+          service === undefined
+            ? environmentTarget(store, payload.resourceId)
+            : serviceTarget(store, service),
+        );
+        yield* listAccess(
+          store,
+          principal,
+          "operation.list",
+          ancestry,
+          "resource",
+          payload.resourceId,
+        );
+        const operations = yield* Effect.promise(() => store.operations.list(payload.resourceId));
+        // Active first: a finished operation is "done" or "rolled_back".
+        const finished = (phase: string) => phase === "done" || phase === "rolled_back";
+        return [...operations]
+          .sort((a, b) => Number(finished(a.phase)) - Number(finished(b.phase)))
+          .map((operation) => ({
+            id: operation.id,
+            kind: operation.kind,
+            targetId: operation.targetId,
+            phase: operation.phase,
+          }));
+      }),
+    "restore.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        // Admin+ is checked first, so a viewer learns nothing about which databases exist.
+        yield* actionSomewhere(store, principal, "manage");
+        const database = yield* required(
+          "database",
+          payload.databaseId,
+          () => store.databases.get(payload.databaseId),
+          "Check the database id with database.list",
+        );
+        const ancestry = yield* Effect.promise(() => environmentTarget(store, database.envId));
+        yield* listAccess(store, principal, "restore.list", ancestry, "database", database.id);
+        const restores = yield* Effect.promise(() => store.restores.list(database.id));
+        return restores.map(toRestoreJob);
+      }),
+    "vm.maintenanceExit": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const vm = yield* required(
+          "vm",
+          payload.vmId,
+          () => store.vms.get(payload.vmId),
+          "Check the VM id with vm.list",
+        );
+        yield* readAccess(store, principal, "vm.maintenanceExit", { orgId: vm.orgId });
+        if (vm.state !== "maintenance" || !canTransition(VmState, vm.state, "ready")) {
+          return yield* Effect.fail(
+            new Conflict({
+              cause: `vm "${vm.id}" is ${vm.state}; only a VM in maintenance can leave it`,
+              fix: "Check the VM state with vm.get",
+            }),
+          );
+        }
+        const updated = { ...vm, state: "ready" as const };
+        yield* Effect.promise(() => store.vms.put(updated));
+        return updated;
+      }),
+    ...apiTokenProcedures(store, authenticator),
+    ...webProcedures(store, authenticator),
+    ...webLogProcedures(store, authenticator, ports.logs ?? noLogs),
+    ...webVmProcedures(store, authenticator),
+    ...domainProcedures(store, authenticator, { domains, dns, issue: ports.issue }),
+    ...vmProcedures(store, authenticator, fleet),
   });
 };
 
 // Handler layer for PanelRpc. Requires the store and the caller principal per request; the driver ports take their default wiring.
-export const PanelHandlers = PanelRpc.toLayer(
-  Effect.gen(function* () {
-    const store = yield* PanelStore;
-    const authenticator = yield* Authenticator;
-    return buildHandlers(store, { ...defaultPorts, authenticator });
-  }),
-);
+// Overrides apply to the default ports only in tests and the e2e harness (apps/api/test/support). Production passes none.
+export const panelHandlers = (overrides: Partial<Pick<Ports, "replicas" | "issue">> = {}) =>
+  PanelRpc.toLayer(
+    Effect.gen(function* () {
+      const store = yield* PanelStore;
+      const authenticator = yield* Authenticator;
+      const domains = yield* DomainStore;
+      const dns = yield* TxtResolver;
+      const fleet = yield* VmFleet;
+      const hub = yield* AgentHub;
+      return guardDefects(
+        buildHandlers(store, {
+          ...defaultPorts,
+          ...overrides,
+          authenticator,
+          domains,
+          dns,
+          fleet,
+          logs: { read: hub.readLogs },
+        }),
+      );
+    }),
+  );
+
+export const PanelHandlers = panelHandlers();
