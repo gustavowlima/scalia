@@ -14,7 +14,19 @@ export {
 const DigestRef = Schema.String.check(Schema.isPattern(OS_DIGEST));
 
 // The boot report the agent sends at boot and after each patch wave (FR-061, FR-064). Only these fields cross the wire.
-export const AgentBootReport = Schema.Struct({ osDigest: DigestRef, ...Capabilities.fields });
+// versions and bootedAt (T047) are optional: an agent before them sends the digest and the facts only.
+export const AgentBootReport = Schema.Struct({
+  osDigest: DigestRef,
+  ...Capabilities.fields,
+  versions: Schema.optionalKey(
+    Schema.Struct({
+      agent: Schema.NullOr(Schema.String),
+      edge: Schema.NullOr(Schema.String),
+      docker: Schema.NullOr(Schema.String),
+    }),
+  ),
+  bootedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
 export type AgentBootReport = typeof AgentBootReport.Type;
 
 export const AGENT_BOOT_REPORT_PATH = "/agent/boot-report" as const;

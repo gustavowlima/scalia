@@ -12,6 +12,9 @@ import { buildBootReport } from "@/net/report";
 import type { Refusal } from "@/reconcile/types";
 import { message } from "@/reconcile/types";
 
+// The agent's version, as the panel's server detail shows it. Bumped with the agent's releases (apps/agent/package.json).
+export const AGENT_VERSION = "0.0.0";
+
 // The panel answers at once; the limit only stops a hung request from holding a session's report.
 export const BOOT_REPORT_TIMEOUT = Duration.minutes(2);
 
@@ -63,6 +66,13 @@ export const sendBootReport = (input: {
       HttpClientRequest.bodyJson({
         osDigest: report.value.osDigest,
         ...report.value.capabilities,
+        // T047: the versions and the boot time the server detail shows. Docker is podman on Scalia VMs.
+        versions: {
+          agent: AGENT_VERSION,
+          edge: host.facts?.caddy ?? null,
+          docker: host.facts?.podman ?? null,
+        },
+        bootedAt: host.facts?.bootedAt ?? null,
       }),
       Effect.mapError(
         (error): BootReportRefusal => ({

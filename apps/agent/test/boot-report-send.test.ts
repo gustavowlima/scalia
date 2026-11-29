@@ -48,7 +48,13 @@ test("the boot report posts the OS digest and the host facts to the panel, over 
   const [call] = seen;
   expect(call?.url).toBe("https://panel.test:8443/agent/boot-report");
   expect(call?.init.method).toBe("POST");
-  expect(JSON.parse(String(call?.init.body))).toEqual({ osDigest, ...hardware });
+  // T047 adds the versions and the boot time; a probe without facts sends null for each.
+  expect(JSON.parse(String(call?.init.body))).toEqual({
+    osDigest,
+    ...hardware,
+    versions: { agent: "0.0.0", edge: null, docker: null },
+    bootedAt: null,
+  });
   expect(call?.init.tls).toEqual({ cert: tls.cert, key: tls.key });
 });
 

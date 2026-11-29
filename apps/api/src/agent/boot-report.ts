@@ -64,6 +64,9 @@ const bootReport = Effect.gen(function* () {
       state: next.value,
       lastSeenAt: new Date().toISOString(),
       capabilities: { kvm, vtpm, cpus, memoryMb, diskMb },
+      // T047: the versions and boot time an agent that sends them reports; an older agent's report keeps the stored ones.
+      ...(parsed.value.versions === undefined ? {} : { versions: parsed.value.versions }),
+      ...(parsed.value.bootedAt === undefined ? {} : { bootedAt: parsed.value.bootedAt }),
     }),
   );
   return yield* HttpServerResponse.schemaJson(AgentBootReportResponse)(

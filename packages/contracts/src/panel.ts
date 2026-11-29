@@ -219,6 +219,13 @@ export const Vm = Schema.Struct({
       docker: Schema.NullOr(Schema.String),
     }),
   ),
+  // Added for the server detail (T047), all optional: the capacity the last boot report gave, the VM's mesh address, and when
+  // the host booted (the uptime is now minus that).
+  capacity: Schema.optionalKey(
+    Schema.Struct({ cpus: Schema.Number, memoryMb: Schema.Number, diskMb: Schema.Number }),
+  ),
+  address: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  bootedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 // One service that runs replicas on a VM (vm.services, spec 002-web FR-033). The fields after `status` are added for
 // the Services tab (T047); each is optional, so a panel that does not send them stays valid.

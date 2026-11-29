@@ -400,6 +400,9 @@ export const vm = pgTable("vm", {
     ],
   }).notNull(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  // The agent, edge and podman versions and the host's boot time, from the last boot report (T047).
+  versions: jsonb("versions"),
+  bootedAt: timestamp("booted_at", { withTimezone: true }),
   certSerial: text("cert_serial"),
   ...timestamps,
 });

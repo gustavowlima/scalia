@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import {
+  parseBootedAt,
   parseCpus,
   parseDiskMb,
   parseMemoryMb,
@@ -76,4 +77,12 @@ test("the probe refuses naming the field whose file has no processors", async ()
     ),
   );
   expect(field).toBe("cpus");
+});
+
+// T047: the boot time is now minus /proc/uptime; an unreadable uptime is null, never a failed probe.
+test("the boot time is read from /proc/uptime", () => {
+  expect(parseBootedAt("3600.25 7000.00\n", new Date("2026-11-29T04:00:00.000Z"))).toBe(
+    "2026-11-29T02:59:59.750Z",
+  );
+  expect(parseBootedAt("", new Date())).toBeNull();
 });

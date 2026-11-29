@@ -147,3 +147,36 @@ export const probeHardware: Effect.Effect<
     hardware: { kvm, vtpm, cpus, memoryMb, diskMb },
   })),
 );
+
+// Best-effort host facts for the server detail (T047): when the host booted (/proc/uptime), and the podman and Caddy versions.
+// A fact that cannot be read is null; it never fails the probe.
+const firstVersion = (text: string): string | null =>
+  text.match(/v?\d+\.\d+(?:\.\d+)?/)?.[0] ?? null;
+
+export const parseBootedAt = (uptime: string, now: Date): string | null => {
+  const token = uptime.trim().split(/\s+/)[0] ?? "";
+  const seconds = Number(token);
+  return token !== "" && Number.isFinite(seconds) && seconds >= 0
+    ? new Date(now.getTime() - Math.round(seconds * 1000)).toISOString()
+    : null;
+};
+
+const versionOf = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const runner = yield* CommandRunner;
+    const result = yield* runner.run(args);
+    return result.exitCode === 0 ? firstVersion(result.output) : null;
+  });
+
+export const probeFacts = Effect.all(
+  {
+    bootedAt: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const text = yield* fs.readFileString("/proc/uptime").pipe(Effect.orElseSucceed(() => ""));
+      return parseBootedAt(text, new Date());
+    }),
+    podman: versionOf(["podman", "--version"]),
+    caddy: versionOf(["caddy", "version"]),
+  },
+  { concurrency: "unbounded" },
+);

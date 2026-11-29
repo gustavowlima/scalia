@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import {
+  capacityText,
   type ServerDetailProps,
   ServerDetailView,
+  uptimeText,
 } from "@/features/servers/detail/server-detail-view";
 import { renderInRouter } from "./router";
 
@@ -227,4 +229,14 @@ test("a server with services that can all move keeps Move and no blocked callout
   expect(screen.getByRole("button", { name: "Move" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("tab", { name: /Services/ }).getAttribute("data-pending")).toBeNull();
+});
+
+// T047: uptime and capacity from the boot report.
+test("the server's uptime and capacity read in plain units @002-web @FR-033", () => {
+  const now = Date.parse("2026-11-29T04:00:00.000Z");
+  expect(uptimeText("2026-11-26T01:00:00.000Z", now)).toBe("3 d 3 h");
+  expect(uptimeText("2026-11-29T02:30:00.000Z", now)).toBe("1 h 30 min");
+  expect(capacityText({ cpus: 4, memoryMb: 8192, diskMb: 51200 })).toBe(
+    "4 CPUs · 8 GB memory · 50 GB disk",
+  );
 });

@@ -19,6 +19,7 @@ import {
   servicePlatformColumns,
   servicePlatformFromRow,
 } from "@/rpc/pg-platform-store";
+import { toVm, vmFields } from "@/rpc/pg-vm";
 import type {
   ApiTokenRecord,
   DatabaseRecord,
@@ -33,7 +34,6 @@ import type {
   StorageRecord,
   Store,
   StoredOperation,
-  VmRecord,
 } from "@/rpc/store";
 import { secretBinding } from "@/rpc/store";
 import { VM_ROLES, type VmRole } from "@/vms/registration";
@@ -90,18 +90,6 @@ const toProjectMember = (row: typeof schema.projectMember.$inferSelect): MemberR
   scopeType: "project",
   scopeId: row.projectId,
   role: checkedRole(row.id, row.role),
-});
-
-const toVm = (row: typeof schema.vm.$inferSelect): VmRecord => ({
-  id: row.id,
-  orgId: row.orgId,
-  name: row.name,
-  roles: row.roles as ReadonlyArray<string>,
-  state: row.state,
-  // Set only when the agent has reported a heartbeat (spec 002-web FR-033); nothing writes it yet.
-  ...(row.lastSeenAt === null ? {} : { lastSeenAt: row.lastSeenAt.toISOString() }),
-  ...(row.replicaBlock === null ? {} : { replicaBlock: row.replicaBlock }),
-  ...(row.wgIp === null ? {} : { wgIp: row.wgIp }),
 });
 
 const toProject = (row: typeof schema.project.$inferSelect): ProjectRecord => ({
@@ -968,23 +956,7 @@ export const createPostgresStore = (): Store => {
     },
     vms: {
       put: async (vm) => {
-        const fields = {
-          orgId: vm.orgId,
-          name: vm.name,
-          roles: vm.roles,
-          state: vm.state,
-          updatedAt: new Date(),
-          // A put without lastSeenAt keeps the stored value; with it, the agent's contact time is recorded.
-          ...(vm.lastSeenAt === undefined
-            ? {}
-            : { lastSeenAt: vm.lastSeenAt === null ? null : new Date(vm.lastSeenAt) }),
-          // A put without capabilities keeps the stored facts; the boot report writes them (agent/boot-report.ts).
-          ...(vm.capabilities === undefined ? {} : { capabilities: vm.capabilities }),
-          // A put without a replica block keeps the stored one (registration assigns it once).
-          ...(vm.replicaBlock === undefined ? {} : { replicaBlock: vm.replicaBlock }),
-          // A put without a WireGuard address keeps the stored one (registration assigns it once).
-          ...(vm.wgIp === undefined ? {} : { wgIp: vm.wgIp }),
-        };
+        const fields = vmFields(vm);
         await run((db) =>
           db
             .insert(schema.vm)

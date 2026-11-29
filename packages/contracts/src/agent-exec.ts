@@ -97,6 +97,13 @@ export type VmPublicKeys = typeof VmPublicKeys.Type;
 // For queries the fields are the query's result. `identity.key` returns the identity private key (PKCS#8, base64): it
 // travels over this local socket, which only agent-net can open (see exec-socket.ts), and agent-net keeps it in memory
 // for the link's TLS handshake only.
+export const HostFacts = Schema.Struct({
+  bootedAt: Schema.NullOr(Schema.String),
+  podman: Schema.NullOr(Schema.String),
+  caddy: Schema.NullOr(Schema.String),
+});
+export type HostFacts = typeof HostFacts.Type;
+
 export const ExecReply = Schema.Union([
   ExecRefused,
   Schema.Struct({
@@ -109,6 +116,9 @@ export const ExecReply = Schema.Union([
     op: Schema.Literal("host.probe"),
     osDigest: Schema.String,
     hardware: Capabilities,
+    // Best effort (T047): when the host booted, and the podman and Caddy versions. A fact that cannot be read is null; an older
+    // agent-exec sends none.
+    facts: Schema.optionalKey(HostFacts),
   }),
   Schema.Struct({
     ok: Schema.Literal(true),

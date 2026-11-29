@@ -1,0 +1,61 @@
+// The VM row of the Postgres store and its record (split out of pg-store.ts, which is over the file-size limit). A put writes only
+// the facts the record carries: a field it leaves out keeps the stored value.
+import type * as schema from "@/db/schema";
+import type { VmRecord } from "@/rpc/store";
+
+type VmRow = typeof schema.vm.$inferSelect;
+
+export const toVm = (row: VmRow): VmRecord => {
+  // Invariant: the boot report writes capabilities with the five host facts (agent/boot-report.ts), decoded by its contract.
+  const caps = row.capabilities as { cpus?: number; memoryMb?: number; diskMb?: number } | null;
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    // Invariant: roles is written from the registration's string array.
+    roles: row.roles as ReadonlyArray<string>,
+    name: row.name,
+    state: row.state,
+    // Set only when the agent has reported a heartbeat (spec 002-web FR-033).
+    ...(row.lastSeenAt === null ? {} : { lastSeenAt: row.lastSeenAt.toISOString() }),
+    ...(row.replicaBlock === null ? {} : { replicaBlock: row.replicaBlock }),
+    ...(row.wgIp === null ? {} : { wgIp: row.wgIp, address: row.wgIp }),
+    // T047: the server detail's capacity, versions and boot time, from the last boot report.
+    ...(caps?.cpus === undefined || caps.memoryMb === undefined || caps.diskMb === undefined
+      ? {}
+      : { capacity: { cpus: caps.cpus, memoryMb: caps.memoryMb, diskMb: caps.diskMb } }),
+    // Invariant: versions is written from the boot report's versions object, decoded by its contract.
+    ...(row.versions === null
+      ? {}
+      : {
+          versions: row.versions as {
+            agent: string | null;
+            edge: string | null;
+            docker: string | null;
+          },
+        }),
+    ...(row.bootedAt === null ? {} : { bootedAt: row.bootedAt.toISOString() }),
+  };
+};
+
+export const vmFields = (vm: VmRecord) => ({
+  orgId: vm.orgId,
+  name: vm.name,
+  roles: vm.roles,
+  state: vm.state,
+  updatedAt: new Date(),
+  // A put without lastSeenAt keeps the stored value; with it, the agent's contact time is recorded.
+  ...(vm.lastSeenAt === undefined
+    ? {}
+    : { lastSeenAt: vm.lastSeenAt === null ? null : new Date(vm.lastSeenAt) }),
+  // A put without capabilities keeps the stored facts; the boot report writes them (agent/boot-report.ts).
+  ...(vm.capabilities === undefined ? {} : { capabilities: vm.capabilities }),
+  // A put without a replica block keeps the stored one (registration assigns it once).
+  ...(vm.replicaBlock === undefined ? {} : { replicaBlock: vm.replicaBlock }),
+  // A put without a WireGuard address keeps the stored one (registration assigns it once).
+  ...(vm.wgIp === undefined ? {} : { wgIp: vm.wgIp }),
+  // The boot report's versions and boot time (T047); a put without them keeps the stored ones.
+  ...(vm.versions === undefined ? {} : { versions: vm.versions }),
+  ...(vm.bootedAt === undefined
+    ? {}
+    : { bootedAt: vm.bootedAt === null ? null : new Date(vm.bootedAt) }),
+});

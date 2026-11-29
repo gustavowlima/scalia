@@ -140,6 +140,10 @@ export function ServerDetailView(props: ServerDetailProps) {
     services === undefined
       ? undefined
       : `${services.length} ${services.length === 1 ? "service" : "services"}`,
+    // T047: from the last boot report.
+    vm.bootedAt ? `Up ${uptimeText(vm.bootedAt, Date.now())}` : undefined,
+    vm.capacity ? capacityText(vm.capacity) : undefined,
+    vm.address ? `Mesh address ${vm.address}` : undefined,
   ].filter((fact) => fact !== undefined);
 
   const act = (action: VmAction, label: string, title: string, desc: string, danger = false) => (
@@ -242,7 +246,11 @@ export function ServerDetailView(props: ServerDetailProps) {
                   desc="Managed by the agent"
                   trailing={<VersionText value={vm.versions?.edge} />}
                 />
-                <ListRow title="Docker" trailing={<VersionText value={vm.versions?.docker} />} />
+                <ListRow
+                  title="Docker"
+                  desc="Podman, the container runtime"
+                  trailing={<VersionText value={vm.versions?.docker} />}
+                />
               </RowGroup>
             </div>
             <div className="flex flex-col gap-2">
@@ -448,3 +456,21 @@ function MetricChart({ label, range, state }: { label: string; range: Range; sta
     />
   );
 }
+
+// How long the host has been up, in its two largest units (T047).
+export const uptimeText = (bootedAt: string, now: number): string => {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(bootedAt)) / 60_000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return `${days} d ${hours} h`;
+  if (hours > 0) return `${hours} h ${minutes % 60} min`;
+  return `${minutes} min`;
+};
+
+// The capacity the last boot report gave: CPUs, memory and free disk of the state volume (T047).
+export const capacityText = (capacity: {
+  readonly cpus: number;
+  readonly memoryMb: number;
+  readonly diskMb: number;
+}): string =>
+  `${capacity.cpus} ${capacity.cpus === 1 ? "CPU" : "CPUs"} · ${Math.round(capacity.memoryMb / 1024)} GB memory · ${Math.round(capacity.diskMb / 1024)} GB disk`;

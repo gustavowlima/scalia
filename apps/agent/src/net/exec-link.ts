@@ -12,6 +12,7 @@ import {
   ExecReply as ExecReplySchema,
   type ExecRequest,
   type ExecSuccess,
+  type HostFacts,
   type ReplicaLogsQuery,
   type ReplicaStats,
   type ReplicaWire,
@@ -58,7 +59,7 @@ export type ExecLinkService = {
   readonly replicas: () => Effect.Effect<ReadonlyArray<ReplicaWire>, ExecLinkError>;
   readonly secretsRestore: () => Effect.Effect<void, ExecLinkError>;
   readonly hostProbe: () => Effect.Effect<
-    { readonly osDigest: string; readonly hardware: HostHardware },
+    { readonly osDigest: string; readonly hardware: HostHardware; readonly facts?: HostFacts },
     ExecLinkError
   >;
   readonly keysProvision: () => Effect.Effect<VmPublicKeys, ExecLinkError>;
@@ -193,7 +194,11 @@ export const makeExecLink = (socketPath: string): ExecLinkService => ({
     call(socketPath, { op: "host.probe" }).pipe(
       Effect.flatMap((reply) =>
         reply.op === "host.probe"
-          ? Effect.succeed({ osDigest: reply.osDigest, hardware: reply.hardware })
+          ? Effect.succeed({
+              osDigest: reply.osDigest,
+              hardware: reply.hardware,
+              ...(reply.facts === undefined ? {} : { facts: reply.facts }),
+            })
           : Effect.fail(unexpected("host.probe", reply)),
       ),
     ),
