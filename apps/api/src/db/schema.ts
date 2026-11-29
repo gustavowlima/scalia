@@ -260,6 +260,8 @@ export const apiToken = pgTable("api_token", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   // The person who created the token (spec 002-web FR-043). Null for tokens created before the column existed.
   ownerUserId: text("owner_user_id"),
+  // The create request's idempotencyKey (bug api-token-idempotency); unique, so a repeat is refused. Null when none was sent.
+  idempotencyKey: text("idempotency_key").unique(),
   ...timestamps,
 });
 

@@ -150,6 +150,31 @@ describe.skipIf(!hasDb)("postgres store", () => {
     expect(await countRows("api_token", "id", id)).toBe(1);
   });
 
+  // Bug api-token-idempotency: the create request's key is recorded and found again; the column refuses a second token with it.
+  test("an API token's idempotency key is recorded, found again, and not reused", async () => {
+    const { projectId } = await seedProject();
+    const key = `key-${crypto.randomUUID()}`;
+    const record = {
+      id: crypto.randomUUID(),
+      name: "ci",
+      scope: { scopeType: "project", scopeId: projectId },
+      role: "deployer",
+      tokenHash: `sha256:${crypto.randomUUID()}`,
+      expiresAt: "2030-01-31T00:00:00.000Z",
+      idempotencyKey: key,
+    } as const;
+    await store.apiTokens.insert(record);
+    expect((await store.apiTokens.byIdempotencyKey(key))?.id).toBe(record.id);
+    expect(
+      store.apiTokens.insert({
+        ...record,
+        id: crypto.randomUUID(),
+        tokenHash: `sha256:${crypto.randomUUID()}`,
+      }),
+    ).rejects.toThrow();
+    expect(await store.apiTokens.byIdempotencyKey(`key-${crypto.randomUUID()}`)).toBeUndefined();
+  });
+
   test("a domain is written and read back with its expected TXT record", async () => {
     const { serviceId } = await seedProject();
     const id = crypto.randomUUID();

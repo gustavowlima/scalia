@@ -16,7 +16,7 @@ import {
   type Principal,
 } from "@/rpc/ports";
 import type { ApiTokenRecord, Store } from "@/rpc/store";
-import { callAs, seededStore, serve } from "./support/web-rpc";
+import { callAs, failureTag, seededStore, serve } from "./support/web-rpc";
 
 const FUTURE = () => new Date(Date.now() + 30 * 86_400_000).toISOString();
 
@@ -418,6 +418,32 @@ describe("API token procedures over HTTP", () => {
           : panel.authenticate(credential),
     };
   };
+
+  // Bug api-token-idempotency: a retry with the same idempotencyKey made a second token with another secret. Only the hash is
+  // kept, so the first secret cannot be returned again: the repeat is refused, naming the token the first request made.
+  test("a repeated apiToken.create with the same key is refused, naming the token the first one made", async () => {
+    const store = await seededStore();
+    const handlers = await serve(store, { authenticator: withSession(store) });
+    try {
+      const request = {
+        name: "ci",
+        scopeType: "org",
+        scopeId: "org_acme",
+        role: "viewer",
+        expiresAt: FUTURE(),
+        idempotencyKey: "key-create-once",
+      };
+      const first = await callAs(handlers.url, "tok-owner", "apiToken.create", request);
+      expect(first._tag).toBe("Success");
+      const { id } = (first as unknown as { value: { id: string } }).value;
+      const again = await callAs(handlers.url, "tok-owner", "apiToken.create", request);
+      expect(failureTag(again)).toBe("DuplicateRequest");
+      expect(JSON.stringify(again)).toContain(id);
+      expect((await store.apiTokens.list()).filter((token) => token.name === "ci")).toHaveLength(1);
+    } finally {
+      await handlers.dispose();
+    }
+  });
 
   test("apiToken.create returns the plain token once; apiToken.list never returns it @002-web @FR-043", async () => {
     const store = await seededStore();

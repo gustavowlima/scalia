@@ -50,6 +50,8 @@ export type ApiTokenRecord = {
   readonly revokedAt?: string;
   // The person who created the token (spec 002-web FR-043). Absent when the store does not know.
   readonly ownerUserId?: string;
+  // The create request's idempotencyKey (bug api-token-idempotency): a repeat with it is refused. Absent when none was sent.
+  readonly idempotencyKey?: string;
 };
 
 export type ProjectRecord = {
@@ -196,6 +198,8 @@ export type Store = {
     readonly get: (id: string) => Promise<ApiTokenRecord | undefined>;
     // The authenticator's lookup: the hash is unique, so at most one token matches.
     readonly byHash: (tokenHash: string) => Promise<ApiTokenRecord | undefined>;
+    // The token a create request with this idempotencyKey made, if any.
+    readonly byIdempotencyKey: (key: string) => Promise<ApiTokenRecord | undefined>;
     readonly revoke: (id: string, revokedAt: string) => Promise<void>;
   };
   // Holds the hash only (vms/registration.ts). The handler returns the plain token once and never passes it here.
@@ -353,6 +357,8 @@ export const createInMemoryStore = (): Store => {
       list: async () => [...apiTokens.values()],
       get: async (id) => apiTokens.get(id),
       byHash: async (tokenHash) => [...apiTokens.values()].find((t) => t.tokenHash === tokenHash),
+      byIdempotencyKey: async (key) =>
+        [...apiTokens.values()].find((t) => t.idempotencyKey === key),
       revoke: async (id, revokedAt) => {
         const token = apiTokens.get(id);
         if (token !== undefined) apiTokens.set(id, { ...token, revokedAt });

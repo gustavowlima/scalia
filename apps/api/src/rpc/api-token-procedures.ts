@@ -2,6 +2,7 @@
 // it, list never returns it, and revoke ends the token at once: its next request is refused by the authenticator.
 // handlers.ts registers them with one spread.
 import {
+  DuplicateRequest,
   ExpiryRequired,
   Forbidden,
   NotFound,
@@ -113,6 +114,20 @@ export const apiTokenProcedures = (store: Store, authenticator: AuthenticatorSha
             new ExpiryRequired({ cause: expiry.cause, fix: expiry.fix }),
           );
         }
+        // A repeat of a create request (same idempotencyKey) is refused, naming the token the first one made: only the hash
+        // is kept, so its secret cannot be returned again (bug api-token-idempotency).
+        const key = payload.idempotencyKey;
+        const earlier =
+          key === undefined
+            ? undefined
+            : yield* Effect.promise(() => store.apiTokens.byIdempotencyKey(key));
+        if (earlier !== undefined)
+          return yield* Effect.fail(
+            new DuplicateRequest({
+              cause: `this request already created API token ${earlier.id}; its secret was shown once and is not kept`,
+              fix: `Use that token, or revoke ${earlier.id} and send a new request (a new idempotencyKey) for another one`,
+            }),
+          );
         // The plain token is returned once and never stored: only its hash is (members/rules.ts).
         const token = mintApiToken();
         const expiresAtIso = expiresAt.toISOString();
@@ -125,6 +140,7 @@ export const apiTokenProcedures = (store: Store, authenticator: AuthenticatorSha
             tokenHash: hashApiToken(token),
             expiresAt: expiresAtIso,
             ownerUserId: principal.userId,
+            ...(key === undefined ? {} : { idempotencyKey: key }),
           }),
         );
         recordSuccess(apiTokenCreate, subject(principal, target, ancestry.orgId));

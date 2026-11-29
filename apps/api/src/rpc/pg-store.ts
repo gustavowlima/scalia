@@ -13,6 +13,7 @@ import * as schema from "@/db/schema";
 import type { DeployPhase, ForwardStep } from "@/deploy/operation";
 import { txtRecordFor } from "@/domains/custom";
 import type { HealthCheck } from "@/projects/rules";
+import { apiTokensOf } from "@/rpc/pg-api-tokens";
 import {
   releasePlatformColumns,
   releasePlatformFromRow,
@@ -20,6 +21,7 @@ import {
   servicePlatformFromRow,
 } from "@/rpc/pg-platform-store";
 import { registrationTokensOf } from "@/rpc/pg-registration-tokens";
+import { dbScopeType, storeScopeType } from "@/rpc/pg-scope";
 import { vmsOf } from "@/rpc/pg-vm";
 import type {
   ApiTokenRecord,
@@ -40,32 +42,12 @@ import { secretBinding } from "@/rpc/store";
 
 type Db = Effect.Success<typeof makePanelDrizzle>;
 
-// The store names the organization scope "org"; the schema names it "organization". Only secrets carry a service scope
-// (secretScopeType); members, service rows and API tokens never do, so a service here is a bug and throws.
-const dbScopeType = (scopeType: Scope["scopeType"]): "organization" | "project" => {
-  if (scopeType === "service") throw new Error("only secrets can be scoped to a service");
-  return scopeType === "org" ? "organization" : "project";
-};
 const secretScopeType = (scopeType: Scope["scopeType"]) =>
   scopeType === "org"
     ? ("organization" as const)
     : scopeType === "service"
       ? ("service" as const)
       : ("project" as const);
-const storeScopeType = (scopeType: "organization" | "project" | "service"): Scope["scopeType"] =>
-  scopeType === "organization" ? "org" : scopeType;
-
-// The store record of an api_token row. The hash stays in the record for the authenticator; no handler returns it.
-const tokenRecordOf = (row: typeof schema.apiToken.$inferSelect): ApiTokenRecord => ({
-  id: row.id,
-  name: row.name,
-  scope: { scopeType: storeScopeType(row.scopeType), scopeId: row.scopeId },
-  role: row.role,
-  tokenHash: row.hash,
-  expiresAt: row.expiresAt.toISOString(),
-  ...(row.revokedAt === null ? {} : { revokedAt: row.revokedAt.toISOString() }),
-  ...(row.ownerUserId === null ? {} : { ownerUserId: row.ownerUserId }),
-});
 
 // Organization members live in the Better Auth "member" table; project members live in "project_member" (ADR-036).
 const isRole = (role: string): role is Role => (ROLES as ReadonlyArray<string>).includes(role);
@@ -705,48 +687,7 @@ export const createPostgresStore = (): Store => {
         return row === undefined ? undefined : { id: row.id, name: row.name, email: row.email };
       },
     },
-    apiTokens: {
-      // Revoked tokens are listed too (shown as inactive, FR-030); the hash never leaves the store.
-      list: async () => (await run((db) => db.select().from(schema.apiToken))).map(tokenRecordOf),
-      get: async (id) => {
-        const [row] = await run((db) =>
-          db.select().from(schema.apiToken).where(eq(schema.apiToken.id, id)).limit(1),
-        );
-        return row === undefined ? undefined : tokenRecordOf(row);
-      },
-      byHash: async (tokenHash) => {
-        const [row] = await run((db) =>
-          db.select().from(schema.apiToken).where(eq(schema.apiToken.hash, tokenHash)).limit(1),
-        );
-        return row === undefined ? undefined : tokenRecordOf(row);
-      },
-      revoke: async (id, revokedAt) => {
-        await run((db) =>
-          db
-            .update(schema.apiToken)
-            .set({ revokedAt: new Date(revokedAt) })
-            .where(eq(schema.apiToken.id, id)),
-        );
-      },
-      // Only the hash is written; the plain token never reaches the store.
-      insert: async (record) => {
-        await run((db) =>
-          db
-            .insert(schema.apiToken)
-            .values({
-              id: record.id,
-              name: record.name,
-              hash: record.tokenHash,
-              scopeType: dbScopeType(record.scope.scopeType),
-              scopeId: record.scope.scopeId,
-              role: record.role,
-              expiresAt: new Date(record.expiresAt),
-              ownerUserId: record.ownerUserId ?? null,
-            })
-            .onConflictDoNothing({ target: schema.apiToken.id }),
-        );
-      },
-    },
+    apiTokens: apiTokensOf(run),
     orgs: {
       get: async (orgId) => {
         const [row] = await run((db) =>
