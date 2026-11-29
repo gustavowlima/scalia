@@ -10,7 +10,9 @@ import { type DatabaseRecord, PanelStore, type StorageRecord, type Store } from 
 
 export type StorageProbe = (storage: StorageRecord) => Effect.Effect<boolean>;
 
-// Every database of every organization that owns a VM, through the store's project, environment and database lists.
+// Every database of every organization that owns a VM, through the store's project, environment and database lists. A preview
+// database with no backup storage never has a backup, so it is not watched (bug preview-backup-alert); outside preview a
+// database cannot be created without storage.
 const allDatabases = (store: Store): Effect.Effect<ReadonlyArray<DatabaseRecord>> =>
   Effect.promise(async () => {
     const orgs = [...new Set((await store.vms.list()).map((vm) => vm.orgId))];
@@ -18,9 +20,14 @@ const allDatabases = (store: Store): Effect.Effect<ReadonlyArray<DatabaseRecord>
     const environments = (
       await Promise.all(projects.map((project) => store.environments.list(project.id)))
     ).flat();
-    return (
-      await Promise.all(environments.map((environment) => store.databases.list(environment.id)))
-    ).flat();
+    const lists = await Promise.all(
+      environments.map(async (environment) =>
+        (await store.databases.list(environment.id)).filter(
+          (database) => environment.kind !== "preview" || database.storageId !== null,
+        ),
+      ),
+    );
+    return lists.flat();
   });
 
 // A database's facts: the store's fields, and storage reachability from the probe when one is given.

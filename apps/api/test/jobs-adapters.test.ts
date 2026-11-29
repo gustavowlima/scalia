@@ -71,6 +71,31 @@ test("the backup adapter lists every database under an organization that owns a 
   expect(byId.get("d-2")?.lastBackupAt).toBeInstanceOf(Date);
 });
 
+// Bug preview-backup-alert: a preview database may have no backup storage, so it never has a backup, and the job logged
+// "backup_stale" for it every minute. Such a database has nothing to watch; one with storage is watched as any other.
+test("a preview database without backup storage is not watched; one with storage is", async () => {
+  const store = await seededStore();
+  await store.environments.put({ id: "e-pr", projectId: "p-1", name: "pr-1", kind: "preview" });
+  const preview = {
+    envId: "e-pr",
+    version: "18",
+    sizeClass: "small",
+    status: "running",
+    walLagS: null,
+  };
+  await store.databases.put({ ...preview, id: "d-pr", storageId: null, lastBackupAt: null });
+  await store.databases.put({ ...preview, id: "d-pr-s", storageId: "s-1", lastBackupAt: null });
+  const databases = await Effect.runPromise(
+    Effect.gen(function* () {
+      const health = yield* BackupHealth;
+      return yield* health.databases;
+    }).pipe(
+      Effect.provide(storeBackupHealth().pipe(Layer.provide(Layer.succeed(PanelStore, store)))),
+    ),
+  );
+  expect(databases.map((database) => database.id).sort()).toEqual(["d-1", "d-2", "d-pr-s"]);
+});
+
 test("the backup job evaluates each database and runs once per schedule step without failing", async () => {
   const store = await seededStore();
   const layer = storeBackupHealth().pipe(Layer.provide(Layer.succeed(PanelStore, store)));
