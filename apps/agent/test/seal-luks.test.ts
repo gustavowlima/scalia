@@ -609,3 +609,22 @@ test("vault.provision replaces a none record with a backend, and refuses a none 
   expect(refusal).toMatchObject({ kind: "record-exists" });
   expect(kept.files).toEqual([]);
 });
+
+// Bug state-mapper-shared-kernel: the volume's device-mapper name was the fixed "scalia-state", and the device-mapper namespace
+// belongs to the kernel. Two VMs on one kernel (OrbStack, LXD system containers) collided: the second could not open its
+// volume ("Device scalia-state already exists"). The name carries the VM's machine id, as the boot unit's %m does.
+test("the state volume's mapper name carries the VM's machine id, so VMs sharing a kernel do not collide", async () => {
+  const id = "0123456789abcdef0123456789abcdef";
+  const host = fakeHost(provisionAnswer, { "/etc/machine-id": `${id}\n` });
+  await Effect.runPromise(provisionStateVolume(false).pipe(Effect.provide(host.layer)));
+  expect(host.calls).toContainEqual([
+    "cryptsetup",
+    "open",
+    "--key-file",
+    PASSPHRASE_FILE,
+    LOOP,
+    `scalia-state-${id}`,
+  ]);
+  expect(host.calls).toContainEqual(["mkfs.ext4", "-q", "-F", `/dev/mapper/scalia-state-${id}`]);
+  expect(host.calls).toContainEqual(["cryptsetup", "close", `scalia-state-${id}`]);
+});

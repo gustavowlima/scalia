@@ -17,8 +17,8 @@ import {
   probeTpm,
   ROOT_DISK_CONFIRM,
   recordVault,
-  STATE_MAPPER,
   STATE_VOLUME_FILE,
+  stateMapper,
   VAULT_RECORD_FILE,
   type VaultRecord,
   VaultRecordJson,
@@ -260,7 +260,7 @@ export class SealVault extends Context.Service<SealVault>()("agent/SealVault", {
     // The LUKS backend writes only inside the volume, so the sealed directory must be mounted from the volume's mapper
     // device. A tmpfs or any other mount on the directory is not the volume, and an unmounted directory is a plain
     // directory on the root disk: both are refused, so the write never lands there.
-    const volumeSource = `/dev/mapper/${STATE_MAPPER}`;
+    const volumeSource = `/dev/mapper/${yield* stateMapper}`;
     const notInVolume = (cause: string) =>
       fail(
         "volume-missing",

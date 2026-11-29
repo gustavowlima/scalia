@@ -10,6 +10,8 @@ import { join } from "node:path";
 const UNIT = `${import.meta.dir}/../../../images/bootc/app/config/systemd/scalia-state-luks.service`;
 const LOOP = "/dev/loop7";
 const LOOP_LINE = /^\/dev\/loop\d+$/;
+const MACHINE_ID = "0123456789abcdef0123456789abcdef";
+const MAPPER = `scalia-state-${MACHINE_ID}`;
 
 // The shell script of one unit line (`Key=[-]/bin/sh -c '<script>'`), with the absolute tool paths pointed at `binDir`.
 const scriptOf = (unit: string, key: string, binDir: string): string => {
@@ -18,7 +20,11 @@ const scriptOf = (unit: string, key: string, binDir: string): string => {
   const body = line.slice(key.length + 1).replace(/^-/, "");
   if (!body.startsWith("/bin/sh -c '")) throw new Error(`${key} is not a sh -c line`);
   const script = body.slice(body.indexOf("'") + 1, body.lastIndexOf("'"));
-  return script.replaceAll("/usr/bin/", `${binDir}/`).replaceAll("/usr/sbin/", `${binDir}/`);
+  // systemd expands %m to the machine id before the shell runs; the test does the same (bug state-mapper-shared-kernel).
+  return script
+    .replaceAll("%m", MACHINE_ID)
+    .replaceAll("/usr/bin/", `${binDir}/`)
+    .replaceAll("/usr/sbin/", `${binDir}/`);
 };
 
 // Every fake answers the calls the unit makes. losetup keeps the loop devices of the volume file in FAKE_LOOPS, so a
@@ -112,10 +118,10 @@ test("a clean start attaches, opens, settles and mounts; a clean stop unmounts, 
     expect(start.calls).toEqual([
       "losetup -j /var/lib/scalia-exec/state.luks -n -O NAME",
       "losetup --find --show /var/lib/scalia-exec/state.luks",
-      "cryptsetup open --type luks2 --key-file /var/lib/scalia-exec/state.passphrase /dev/loop7 scalia-state",
+      `cryptsetup open --type luks2 --key-file /var/lib/scalia-exec/state.passphrase /dev/loop7 ${MAPPER}`,
       "rm -f /run/scalia/luks/state.key",
       "udevadm settle",
-      "mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/scalia-state /var/lib/scalia-exec/sealed",
+      `mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/${MAPPER} /var/lib/scalia-exec/sealed`,
       // The EXIT trap of the start script removes the key again.
       "rm -f /run/scalia/luks/state.key",
     ]);
@@ -125,7 +131,7 @@ test("a clean start attaches, opens, settles and mounts; a clean stop unmounts, 
     expect(stop.code).toBe(0);
     expect(stop.calls).toEqual([
       "umount /var/lib/scalia-exec/sealed",
-      "cryptsetup close scalia-state",
+      `cryptsetup close ${MAPPER}`,
       "losetup -j /var/lib/scalia-exec/state.luks -n -O NAME",
       "losetup --detach /dev/loop7",
     ]);
@@ -158,11 +164,11 @@ test("a failed cryptsetup open leaves the loop device attached until ExecStopPos
     const post = await runLine(env, "ExecStopPost");
     expect(post.code).toBe(0);
     expect(post.calls).toEqual([
-      "cryptsetup close scalia-state",
+      `cryptsetup close ${MAPPER}`,
       "losetup -j /var/lib/scalia-exec/state.luks -n -O NAME",
       "losetup --detach /dev/loop7",
       "rm -f /run/scalia/luks/state.key",
-      "cryptsetup status scalia-state",
+      `cryptsetup status ${MAPPER}`,
     ]);
     expect(await attached(env)).toEqual([]);
   } finally {
@@ -189,10 +195,10 @@ test("ExecStopPost with nothing attached only closes, finds no loop device, and 
     const post = await runLine(env, "ExecStopPost");
     expect(post.code).toBe(0);
     expect(post.calls).toEqual([
-      "cryptsetup close scalia-state",
+      `cryptsetup close ${MAPPER}`,
       "losetup -j /var/lib/scalia-exec/state.luks -n -O NAME",
       "rm -f /run/scalia/luks/state.key",
-      "cryptsetup status scalia-state",
+      `cryptsetup status ${MAPPER}`,
     ]);
   } finally {
     rmSync(env.dir, { recursive: true, force: true });

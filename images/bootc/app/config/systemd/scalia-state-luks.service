@@ -26,17 +26,17 @@ Type=oneshot
 RemainAfterExit=yes
 User=root
 Group=root
-ExecStartPre=-/usr/sbin/cryptsetup close scalia-state
+ExecStartPre=-/usr/sbin/cryptsetup close scalia-state-%m
 ExecStartPre=/usr/bin/install -d -m 0700 /run/scalia/luks
 ExecStartPre=/usr/bin/install -d -m 0700 /var/lib/scalia-exec/sealed
 # The mapper node can appear after udevadm settle returns (spike VM: 2 starts in 15 found it missing at mount), so the
 # mount is retried for up to 2 s; a mount that still fails is a failed start, and ExecStopPost cleans up as before.
-ExecStart=/bin/sh -c 'set -eu; trap "rm -f /run/scalia/luks/state.key" EXIT; key=/var/lib/scalia-exec/state.passphrase; if [ -e /var/lib/scalia-exec/state.key.cred ]; then key=/run/scalia/luks/state.key; /usr/bin/systemd-creds decrypt --name=scalia-state /var/lib/scalia-exec/state.key.cred "$key"; fi; dev=$(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME | sed -n 1p); if [ -z "$dev" ]; then dev=$(/usr/sbin/losetup --find --show /var/lib/scalia-exec/state.luks); fi; /usr/sbin/cryptsetup open --type luks2 --key-file "$key" "$dev" scalia-state; rm -f /run/scalia/luks/state.key; /usr/bin/udevadm settle; i=0; until /usr/bin/mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/scalia-state /var/lib/scalia-exec/sealed; do i=$((i+1)); if [ "$i" -ge 20 ]; then exit 1; fi; sleep 0.1; done'
+ExecStart=/bin/sh -c 'set -eu; trap "rm -f /run/scalia/luks/state.key" EXIT; key=/var/lib/scalia-exec/state.passphrase; if [ -e /var/lib/scalia-exec/state.key.cred ]; then key=/run/scalia/luks/state.key; /usr/bin/systemd-creds decrypt --name=scalia-state /var/lib/scalia-exec/state.key.cred "$key"; fi; dev=$(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME | sed -n 1p); if [ -z "$dev" ]; then dev=$(/usr/sbin/losetup --find --show /var/lib/scalia-exec/state.luks); fi; /usr/sbin/cryptsetup open --type luks2 --key-file "$key" "$dev" scalia-state-%m; rm -f /run/scalia/luks/state.key; /usr/bin/udevadm settle; i=0; until /usr/bin/mount -t ext4 -o nodev,nosuid,noexec /dev/mapper/scalia-state-%m /var/lib/scalia-exec/sealed; do i=$((i+1)); if [ "$i" -ge 20 ]; then exit 1; fi; sleep 0.1; done'
 # ExecStop is a failed stop when the umount fails (set -e): the volume is then left open and the stop is reported.
-ExecStop=/bin/sh -c 'set -eu; /usr/bin/umount /var/lib/scalia-exec/sealed; /usr/sbin/cryptsetup close scalia-state; for d in $(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME); do /usr/sbin/losetup --detach "$d"; done'
+ExecStop=/bin/sh -c 'set -eu; /usr/bin/umount /var/lib/scalia-exec/sealed; /usr/sbin/cryptsetup close scalia-state-%m; for d in $(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME); do /usr/sbin/losetup --detach "$d"; done'
 # ExecStopPost runs after a failed start too. The prefix "-" keeps a failure here from failing the unit a second time, so the
 # cleanup goes on past a failed close; the last check then writes a warning to the journal when the mapper is still open.
-ExecStopPost=-/bin/sh -c 'set -u; /usr/sbin/cryptsetup close scalia-state; for d in $(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME); do /usr/sbin/losetup --detach "$d"; done; /usr/bin/rm -f /run/scalia/luks/state.key; if /usr/sbin/cryptsetup status scalia-state >/dev/null 2>&1; then echo "scalia-state: the mapper is still open after the close (cryptsetup close failed). Fix: run cryptsetup close scalia-state as root, and check that nothing holds /dev/mapper/scalia-state open" >&2; fi'
+ExecStopPost=-/bin/sh -c 'set -u; /usr/sbin/cryptsetup close scalia-state-%m; for d in $(/usr/sbin/losetup -j /var/lib/scalia-exec/state.luks -n -O NAME); do /usr/sbin/losetup --detach "$d"; done; /usr/bin/rm -f /run/scalia/luks/state.key; if /usr/sbin/cryptsetup status scalia-state-%m >/dev/null 2>&1; then echo "scalia-state: the mapper is still open after the close (cryptsetup close failed). Fix: run cryptsetup close scalia-state-<machine id> as root, and check that nothing holds its /dev/mapper node open" >&2; fi'
 # Hardening. Applied: NoNewPrivileges, which changes nothing this unit does (it runs no setuid helper).
 # Not applied, and why: ProtectSystem=, ProtectHome=, PrivateTmp= and PrivateMounts= each give the unit its own mount
 # namespace. The mount this unit makes must stay visible to agent-exec, which needs the propagation set (MountFlags=shared)

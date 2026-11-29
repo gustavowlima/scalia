@@ -8,8 +8,8 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import { CommandRunner } from "@/exec/command";
 import {
   PASSPHRASE_FILE,
-  STATE_MAPPER,
   STATE_VOLUME_FILE,
+  stateMapper,
   TPM_KEY_FILE,
   VAULT_RECORD_FILE,
 } from "@/exec/luks";
@@ -248,7 +248,8 @@ export const wipeState: Effect.Effect<void, WipeRefusal, Services> = Effect.gen(
     if (yield* existsOrRefuse(key)) yield* overwriteWithZeros(key);
   }
 
-  const mapper = `/dev/mapper/${STATE_MAPPER}`;
+  const mapperName = yield* stateMapper;
+  const mapper = `/dev/mapper/${mapperName}`;
   if (yield* existsOrRefuse(mapper)) {
     const mounted = yield* runner.run(["mountpoint", "-q", SEALED_DIR]);
     if (mounted.exitCode === 0) {
@@ -261,11 +262,11 @@ export const wipeState: Effect.Effect<void, WipeRefusal, Services> = Effect.gen(
           ),
         );
     }
-    const closed = yield* runner.run(["cryptsetup", "close", STATE_MAPPER]);
+    const closed = yield* runner.run(["cryptsetup", "close", mapperName]);
     if (closed.exitCode !== 0)
       return yield* Effect.fail(
         refuse(
-          `cryptsetup close ${STATE_MAPPER} exited ${closed.exitCode}: ${closed.output.slice(0, 1000)}`,
+          `cryptsetup close ${mapperName} exited ${closed.exitCode}: ${closed.output.slice(0, 1000)}`,
           "stop the processes that use the state volume, then send disk.wipe again",
         ),
       );

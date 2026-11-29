@@ -26,7 +26,20 @@ export type LuksRefusal = Refusal<
 
 export const STATE_DIR = "/var/lib/scalia-exec";
 export const STATE_VOLUME_FILE = `${STATE_DIR}/state.luks`;
-export const STATE_MAPPER = "scalia-state";
+// The device-mapper name of the state volume. The device-mapper namespace is the kernel's, so the name carries this VM's machine
+// id: VMs that share a kernel (LXD system containers, OrbStack) do not collide (bug state-mapper-shared-kernel). The boot unit
+// opens the same name with systemd's %m specifier. A host with no readable machine id keeps the plain name.
+export const MACHINE_ID_FILE = "/etc/machine-id";
+export const stateMapperOf = (machineId: string): string => {
+  const id = machineId.trim();
+  return /^[0-9a-f]{32}$/.test(id) ? `scalia-state-${id}` : "scalia-state";
+};
+export const stateMapper = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return stateMapperOf(
+    yield* fs.readFileString(MACHINE_ID_FILE).pipe(Effect.orElseSucceed(() => "")),
+  );
+});
 // The volume key sealed by systemd-creds to the TPM, and the passphrase file where no TPM is usable. The boot unit loads
 // whichever exists under the credential names state.tpm-key and state.passphrase.
 export const TPM_KEY_FILE = `${STATE_DIR}/state.key.cred`;
@@ -124,7 +137,7 @@ const step = (args: ReadonlyArray<string>, cause: string, fix: string) =>
 // file, not by the name losetup printed, so a loop that was attached but not parsed is released too.
 const detach = Effect.gen(function* () {
   const runner = yield* CommandRunner;
-  yield* runner.run(["cryptsetup", "close", STATE_MAPPER]);
+  yield* runner.run(["cryptsetup", "close", yield* stateMapper]);
   const listed = yield* runner.run(["losetup", "-j", STATE_VOLUME_FILE, "-n", "-O", "NAME"]);
   for (const line of listed.output.split("\n")) {
     const device = line.trim();
@@ -256,8 +269,9 @@ export const provisionStateVolume = (
             "could not format the volume",
             "check the key file exists and cryptsetup is installed (cryptsetup --version)",
           );
+          const mapper = yield* stateMapper;
           yield* step(
-            ["cryptsetup", "open", "--key-file", keyFile, device, STATE_MAPPER],
+            ["cryptsetup", "open", "--key-file", keyFile, device, mapper],
             "could not open the new volume",
             "check the key file matches the volume that was just formatted",
           );
@@ -268,14 +282,14 @@ export const provisionStateVolume = (
             "check that systemd-udevd is running (systemctl is-active systemd-udevd)",
           );
           yield* step(
-            ["mkfs.ext4", "-q", "-F", `/dev/mapper/${STATE_MAPPER}`],
+            ["mkfs.ext4", "-q", "-F", `/dev/mapper/${mapper}`],
             "could not make a filesystem in the volume",
             "check that mkfs.ext4 is installed on the VM (e2fsprogs)",
           );
           yield* step(
-            ["cryptsetup", "close", STATE_MAPPER],
+            ["cryptsetup", "close", mapper],
             "could not close the new volume",
-            "check that nothing holds /dev/mapper/scalia-state open",
+            `check that nothing holds /dev/mapper/${mapper} open`,
           );
         }).pipe(Effect.ensuring(detach));
       });
