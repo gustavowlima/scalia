@@ -13,8 +13,13 @@ export type PlanErrorCode =
   | "DUPLICATE_HOLDER";
 
 export type InitStep =
-  | { readonly kind: "generate-root-ca-key"; readonly where: "offline" }
-  | { readonly kind: "create-root-certificate"; readonly commonName: string }
+  | {
+      readonly kind: "create-agent-ca";
+      readonly rootCommonName: string;
+      readonly rootDir: string;
+      readonly certPath: string;
+      readonly keyPath: string;
+    }
   | { readonly kind: "generate-kek" }
   | { readonly kind: "split-kek"; readonly threshold: number; readonly shares: number }
   | { readonly kind: "create-first-admin"; readonly organization: string; readonly email: string }
@@ -34,6 +39,11 @@ export type PlanInput = {
   readonly shareHolders: readonly string[];
   readonly threshold: number;
   readonly kekFile: string;
+  // The operator's offline directory (removable media) for the root CA key and certificate.
+  readonly rootCaDir: string;
+  // Where the panel reads the intermediate agent CA (SCALIA_AGENT_CA_CERT, SCALIA_AGENT_CA_KEY).
+  readonly agentCaCert: string;
+  readonly agentCaKey: string;
 };
 
 // A function declaration, so TypeScript narrows the types after each call that refuses.
@@ -80,6 +90,9 @@ export const planInit = (input: PlanInput): InitPlan => {
   requireText("the organization", organization);
   requireText("the root CA common name", rootCaCommonName);
   requireText("the KEK file path", kekFile);
+  requireText("the root CA directory", input.rootCaDir);
+  requireText("the agent CA certificate path", input.agentCaCert);
+  requireText("the agent CA key path", input.agentCaKey);
   if (!EMAIL.test(adminEmail)) {
     throw new InitError<PlanErrorCode>(
       "INVALID_ADMIN_EMAIL",
@@ -98,8 +111,14 @@ export const planInit = (input: PlanInput): InitPlan => {
 
   const shares = shareHolders.length;
   const steps: InitStep[] = [
-    { kind: "generate-root-ca-key", where: "offline" },
-    { kind: "create-root-certificate", commonName: rootCaCommonName },
+    // The CA comes first: it uses nothing else, and a later failure before the admin exists removes its files (run.ts).
+    {
+      kind: "create-agent-ca",
+      rootCommonName: rootCaCommonName,
+      rootDir: input.rootCaDir,
+      certPath: input.agentCaCert,
+      keyPath: input.agentCaKey,
+    },
     { kind: "generate-kek" },
     { kind: "split-kek", threshold, shares },
     // The KEK file comes before the admin: the admin is the first use of the KEK, so the key is on disk before any row

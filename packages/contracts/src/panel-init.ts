@@ -83,3 +83,21 @@ export const FirstAdminRefusal = Schema.Struct({
   fix: Schema.String,
 });
 export type FirstAdminRefusal = typeof FirstAdminRefusal.Type;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Agent CA. `scalia init` runs apps/api/src/cli/agent-ca.ts the same way: the request on stdin, the PEMs on stdout (a pipe,
+// never a file or argv), a FirstAdminRefusal-shaped refusal on stderr. The CLI writes the files.
+
+export const AgentCaRequest = Schema.Struct({
+  rootCommonName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  intermediateCommonName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+});
+export type AgentCaRequest = typeof AgentCaRequest.Type;
+
+export const AgentCaResult = Schema.Struct({
+  rootCertificatePem: Schema.String,
+  rootKeyPem: Schema.String,
+  intermediateCertificatePem: Schema.String,
+  intermediateKeyPem: Schema.String,
+});
+export type AgentCaResult = typeof AgentCaResult.Type;

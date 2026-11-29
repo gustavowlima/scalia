@@ -14,11 +14,13 @@ const newKeys = (extractable: boolean): Promise<CaKeys> =>
     "verify",
   ]) as Promise<CaKeys>;
 
+// extractable is true only for `scalia init` (apps/api/src/cli/agent-ca.ts), which hands the keys to the operator once.
 export const createRootCa = async (
   commonName: string,
   years = 10,
+  extractable = false,
 ): Promise<{ cert: x509.X509Certificate; keys: CaKeys }> => {
-  const keys = await newKeys(false);
+  const keys = await newKeys(extractable);
   const notBefore = new Date();
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
     serialNumber: "01",
@@ -41,8 +43,9 @@ export const createIntermediateCa = async (
   root: { cert: x509.X509Certificate; keys: CaKeys },
   commonName: string,
   years = 5,
+  extractable = false,
 ): Promise<{ cert: x509.X509Certificate; keys: CaKeys }> => {
-  const keys = await newKeys(false);
+  const keys = await newKeys(extractable);
   const notBefore = new Date();
   const cert = await x509.X509CertificateGenerator.create({
     serialNumber: "02",
@@ -105,6 +108,10 @@ export const loadIntermediateCa = async (
   const publicKey = await cert.publicKey.export({ name: "ECDSA", namedCurve: "P-256" }, ["verify"]);
   return { cert, keys: { publicKey, privateKey } };
 };
+
+// The PKCS#8 PEM of an extractable private key: the format loadIntermediateCa reads.
+export const privateKeyPem = async (key: CryptoKey): Promise<string> =>
+  x509.PemConverter.encode(await crypto.subtle.exportKey("pkcs8", key), "PRIVATE KEY");
 
 // Imports the public key of an agent's CSR (SubjectPublicKeyInfo PEM). Only P-256 is accepted: the agent's keys are P-256.
 export const importAgentPublicKey = (spkiPem: string): Promise<CryptoKey> =>

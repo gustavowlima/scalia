@@ -26,6 +26,9 @@ const validPlan: PlanInput = {
   organization: "Acme",
   adminEmail: "ana@example.com",
   rootCaCommonName: "Scalia Root CA",
+  rootCaDir: "/media/offline",
+  agentCaCert: "/etc/scalia/agent-ca.pem",
+  agentCaKey: "/etc/scalia/agent-ca.key",
   shareHolders: ["Ana", "Bruno", "Carla"],
   threshold: 2,
   kekFile: "/var/lib/scalia/kek",
@@ -92,9 +95,10 @@ describe("planInit", () => {
     const plan = planInit(validPlan);
     expect(plan.threshold).toBe(2);
     expect(plan.shares).toBe(3);
+    // Before T021 created the CA in the run, the first two steps were the operator's "generate-root-ca-key" and
+    // "create-root-certificate".
     expect(plan.steps.map((step) => step.kind)).toEqual([
-      "generate-root-ca-key",
-      "create-root-certificate",
+      "create-agent-ca",
       "generate-kek",
       "split-kek",
       "write-kek-file",
@@ -104,7 +108,7 @@ describe("planInit", () => {
       "print-share",
     ]);
     expect(
-      plan.steps.slice(6).map((step) => (step.kind === "print-share" ? step.holder : "")),
+      plan.steps.slice(5).map((step) => (step.kind === "print-share" ? step.holder : "")),
     ).toEqual(["Ana", "Bruno", "Carla"]);
   });
 
@@ -113,6 +117,20 @@ describe("planInit", () => {
       kind: "write-kek-file",
       path: "/var/lib/scalia/kek",
     });
+  });
+
+  test("the CA step carries the root name and the three paths", () => {
+    expect(planInit(validPlan).steps[0]).toEqual({
+      kind: "create-agent-ca",
+      rootCommonName: "Scalia Root CA",
+      rootDir: "/media/offline",
+      certPath: "/etc/scalia/agent-ca.pem",
+      keyPath: "/etc/scalia/agent-ca.key",
+    });
+  });
+
+  test("an empty root CA directory is refused", async () => {
+    expect(await refusal(() => planInit({ ...validPlan, rootCaDir: "" }))).toBe("EMPTY_FIELD");
   });
 
   test("an empty KEK file path is refused", async () => {

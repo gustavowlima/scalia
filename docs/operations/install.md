@@ -29,7 +29,7 @@ Rules:
 
 1. Create the S3 bucket with Object Lock and its credential. Under ADR-030 the panel will generate a minimal policy scoped to the bucket and prefix, without `DeleteBucket`. Without Object Lock, the panel will warn that the backup can be deleted by anyone holding the credential. Pending (T064).
 2. Build the images and bring up the etcd members (three, mTLS) and the panel Postgres with Patroni on the control VMs, with the witness VM for etcd (T023, T024, T025). Configure Zot with S3 (T026). All pending.
-3. Run `scalia init` (pending, T021). It creates the root CA, the KEK, the intermediate agent CA and the first admin. The panel reads the intermediate CA from two files (section 3 says how this is still open).
+3. Run `scalia init` as root on the first control VM, with removable media mounted for `--root-ca-dir`. It creates the root CA, the intermediate agent CA, the KEK and the first admin (section 3).
 4. Render the environment files on each control VM: `/etc/scalia/migrate.env` (only `SCALIA_DB_URL`), `/etc/scalia/panel.env` (the panel's settings, with the Better Auth secret), `/etc/scalia/panel-proxy.env` and the others listed in [processes.md](processes.md#4-first-boot-order). Each one is owned by root and rendered from a template in `images/bootc/control/config/env/`: mode `0600` for every file that holds a secret, and `0644` for `control.env`, which holds only the WireGuard address.
 5. Start the control VM. The migrate unit applies the database migrations on its own before the panel starts (`scalia-panel-migrate.service`, [processes.md](processes.md#schema-step-migrate)). The panel then refuses to start while any migration is pending, so the order is enforced, not left to the operator. Then the panel, then its TLS proxy. The panel refuses with a message for each missing variable. Pending (T028 for the proxy on a VM). Start order: [processes.md, section 4](processes.md#4-first-boot-order).
 6. Log in to the CLI with the device flow (pending, T047 and T052). The CLI does not connect to a panel yet.
@@ -37,18 +37,19 @@ Rules:
 8. Remove `SCALIA_REGISTRATION_TOKEN` from `/etc/scalia/agent.env` after the VM has registered, and restart `scalia-agent-net.service`.
 9. Each organization connects its own storage with `scalia storage connect`. Validation is pending (T064).
 
-## 3. What `scalia init` will do
+## 3. What `scalia init` does
 
-Pending (T021). The steps below come from ADR-024 and ADR-030. The plan in `apps/api/src/init/plan.ts` lists them in this order:
+`apps/cli/src/init/plan.ts` lists the steps, in this order:
 
-- generate the root CA and keep it offline;
+- create the root CA and the intermediate agent CA in memory (`apps/api/src/cli/agent-ca.ts`). The root key and certificate are written only to `--root-ca-dir` (`root-ca.key` at 0400, `root-ca.pem`); take that media off the host after the run. The intermediate goes to `--agent-ca-cert` and `--agent-ca-key` (defaults `/etc/scalia/agent-ca.pem` and `/etc/scalia/agent-ca.key`, the key at 0400 owned by the panel's user), the files `SCALIA_AGENT_CA_CERT` and `SCALIA_AGENT_CA_KEY` name;
 - generate the KEK and split it into Shamir shares;
-- seal the KEK and the intermediate CA to the TPM of each control VM;
+- write the KEK file (`--kek-file`, 0400, owned by the panel's user);
 - create the first admin;
-- connect the operator's storage, used by backups of the panel, Zot and the audit trail (ADR-030);
-- register the control VMs.
+- print one share per holder.
 
-Open point: the panel reads the intermediate CA from files (`SCALIA_AGENT_CA_CERT` and `SCALIA_AGENT_CA_KEY`), but the plan seals it to the TPM. How the sealed key becomes those files is not defined yet (T020 and T021). Until it is, the files come from provisioning.
+Every file is created exclusively: a second run never overwrites a CA or a KEK. A run that stops before the admin exists removes the files it wrote, so the rerun starts clean.
+
+Not done by `scalia init`: the operator's own storage (ADR-030) is connected afterwards with `scalia storage connect`, and the other control VMs get the intermediate files and the KEK file from the operator. No TPM sealing (the user's decision: LUKS file vault).
 
 ## 4. After installation
 

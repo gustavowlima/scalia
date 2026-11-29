@@ -1,7 +1,7 @@
 // Runs the init plan (T021). The plan (plan.ts) lists the steps, and each step runs through one port; the runner stops at
-// the first failure. The KEK file is written before the first administrator, and removed again when that administrator is
-// not created, so a failed run leaves nothing that would refuse the rerun. The offline root CA steps are the operator's ceremony: they are listed for the operator and never run
-// here.
+// the first failure. The CA files and the KEK file are written before the first administrator, and removed again when that
+// administrator is not created, so a failed run leaves nothing that would refuse the rerun. Once the administrator exists the
+// files are kept: rows are encrypted with that KEK.
 //
 // Key material: the KEK exists only in memory during the run. It leaves in two places only: the KEK file the panel reads
 // at start (written once, mode 0400), and the shares handed to the printer, one per holder, once. Nothing is written to the
@@ -21,15 +21,19 @@ export type InitPorts = {
     readonly organization: string;
     readonly email: string;
   }) => Promise<void>;
+  // Writes the agent CA files and returns their paths.
+  readonly createAgentCa: (
+    step: Extract<InitStep, { readonly kind: "create-agent-ca" }>,
+  ) => Promise<ReadonlyArray<string>>;
   readonly writeKekFile: (kek: KeyBytes, path: string) => Promise<void>;
-  readonly removeKekFile: (path: string) => Promise<void>;
+  readonly removeFile: (path: string) => Promise<void>;
   readonly printShare: (holder: string, share: Uint8Array) => void;
 };
 
 export type InitOutcome =
   | {
       readonly ok: true;
-      readonly operatorSteps: ReadonlyArray<InitStep>;
+      readonly caFiles: ReadonlyArray<string>;
       readonly sharesPrinted: number;
     }
   | { readonly ok: false; readonly cause: string; readonly fix: string };
@@ -57,17 +61,19 @@ export const runInit = async (
   ports: InitPorts,
   newKey: () => KeyBytes = newKek,
 ): Promise<InitOutcome> => {
-  const operatorSteps: InitStep[] = [];
   let kek: KeyBytes | undefined;
   let shares: ReadonlyArray<Uint8Array> = [];
   let printed = 0;
-  let kekPath: string | undefined;
+  let caFiles: ReadonlyArray<string> = [];
+  // Files this run wrote, removed when the run stops before the administrator exists.
+  const written: string[] = [];
+  let adminCreated = false;
   try {
     for (const step of plan.steps) {
       switch (step.kind) {
-        case "generate-root-ca-key":
-        case "create-root-certificate":
-          operatorSteps.push(step);
+        case "create-agent-ca":
+          caFiles = await ports.createAgentCa(step);
+          written.push(...caFiles);
           break;
         case "generate-kek":
           kek = newKey();
@@ -78,22 +84,15 @@ export const runInit = async (
           shares = await ports.splitKek(kek, { threshold: step.threshold, shares: step.shares });
           break;
         case "create-first-admin":
-          try {
-            await ports.createFirstAdmin({ organization: step.organization, email: step.email });
-          } catch (error) {
-            // The first administrator is the first use of the KEK. Without it the KEK file this run wrote holds a key nothing
-            // is encrypted with, and it would refuse the rerun, so it is removed. Best effort: the admin error is the one the
-            // operator reads. No share has been printed yet.
-            if (kekPath !== undefined) await ports.removeKekFile(kekPath).catch(() => undefined);
-            throw error;
-          }
+          await ports.createFirstAdmin({ organization: step.organization, email: step.email });
+          adminCreated = true;
           break;
         case "write-kek-file":
           // Invariant: planInit puts generate-kek before write-kek-file, so kek is set here.
           if (kek === undefined)
             throw new Error("the plan writes a KEK file before it is generated");
           await ports.writeKekFile(kek, step.path);
-          kekPath = step.path;
+          written.push(step.path);
           break;
         case "print-share": {
           // Invariant: planInit adds one print-share step per holder, in the order of the shares split-kek made.
@@ -106,7 +105,11 @@ export const runInit = async (
       }
     }
   } catch (error) {
+    // Before the administrator, the files hold keys nothing uses yet, and they would refuse the rerun, so they are removed.
+    // Best effort: the step's error is the one the operator reads. No share has been printed yet.
+    if (!adminCreated)
+      for (const path of written) await ports.removeFile(path).catch(() => undefined);
     return { ok: false, ...failureOf(error) };
   }
-  return { ok: true, operatorSteps, sharesPrinted: printed };
+  return { ok: true, caFiles, sharesPrinted: printed };
 };

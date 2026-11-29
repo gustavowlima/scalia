@@ -70,7 +70,7 @@
 
 - [x] T019 Implementar CA intermediária (emissão de certificados de 24 h, revogação) com `@peculiar/x509` em `apps/api/src/pki/`
 - [x] T020 Implementar KEK selada (`systemd-creds`, fallback arquivo em LUKS), versionamento de KEK e DEK por projeto (AES-256-GCM) em `apps/api/src/crypto/` — envelope AES-256-GCM feito em apps/api/src/crypto/envelope.ts; selagem no TPM via systemd-creds fica como melhoria futura: decisão do dono em 2026-11-28 aceitou o fallback arquivo em LUKS (`SCALIA_KEK_FILE`) para VMs sem TPM, e o cofre do agente em `file` está em uso com as chaves seladas de identidade, entrega e WireGuard
-- [~] T021 Implementar `scalia init` (CA raiz offline, KEK + fragmentos Shamir, primeiro admin, conexão de storage da operadora) em `apps/api/src/cli/init.ts` — pendente: scalia init, geração de fragmentos Shamir e primeiro admin
+- [x] T021 Implementar `scalia init` (CA raiz offline, KEK + fragmentos Shamir, primeiro admin, conexão de storage da operadora) em `apps/api/src/cli/init.ts` — feito em `apps/cli/src/init/` com os passos do painel em `apps/api/src/cli/{first-admin,agent-ca}.ts`: CA raiz e intermediária criadas na execução, chave raiz só no diretório offline (`--root-ca-dir`); o storage da operadora é conectado depois com `scalia storage connect`
 
 ### Imagens e infraestrutura das VMs
 

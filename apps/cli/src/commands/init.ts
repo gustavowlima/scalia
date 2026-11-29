@@ -6,6 +6,7 @@ import { Console, Effect, FileSystem } from "effect";
 import { Command, Flag } from "effect/cli";
 import { PlatError } from "@/client";
 import { emit, runCommand } from "@/commands/output";
+import { createAgentCaFiles } from "@/init/agent-ca";
 import { createFirstAdminProcess } from "@/init/first-admin";
 import { kekOwnerOf, writeKekFile } from "@/init/kek-file";
 import { type InitPlan, planInit } from "@/init/plan";
@@ -15,10 +16,8 @@ import { splitKek } from "@/init/shamir";
 const describeStep = (step: InitPlan["steps"][number], index: number): string => {
   const number = `${index + 1}.`;
   switch (step.kind) {
-    case "generate-root-ca-key":
-      return `${number} Generate the root CA key offline (operator)`;
-    case "create-root-certificate":
-      return `${number} Create the root certificate "${step.commonName}" offline (operator)`;
+    case "create-agent-ca":
+      return `${number} Create the root CA "${step.rootCommonName}" (key to ${step.rootDir}, take it offline) and the agent CA (${step.certPath}, ${step.keyPath})`;
     case "generate-kek":
       return `${number} Generate the key-encryption key (KEK) in memory`;
     case "split-kek":
@@ -69,6 +68,21 @@ const init = Command.make(
     rootCaName: Flag.String("root-ca-name").pipe(
       Flag.withDescription("Common name of the root CA certificate"),
     ),
+    rootCaDir: Flag.String("root-ca-dir").pipe(
+      Flag.withDescription(
+        "Directory for the root CA key and certificate, on removable media. Take it off the host after the run",
+      ),
+    ),
+    agentCaCert: Flag.String("agent-ca-cert").pipe(
+      Flag.withDescription(
+        "Path of the agent CA certificate the panel reads (SCALIA_AGENT_CA_CERT)",
+      ),
+      Flag.withDefault("/etc/scalia/agent-ca.pem"),
+    ),
+    agentCaKey: Flag.String("agent-ca-key").pipe(
+      Flag.withDescription("Path of the agent CA key the panel reads (SCALIA_AGENT_CA_KEY)"),
+      Flag.withDefault("/etc/scalia/agent-ca.key"),
+    ),
     holders: Flag.String("holders").pipe(
       Flag.withDescription("Comma-separated names of the share holders, one share each"),
     ),
@@ -85,6 +99,9 @@ const init = Command.make(
     kekFile,
     kekOwner,
     rootCaName,
+    rootCaDir,
+    agentCaCert,
+    agentCaKey,
     holders,
     threshold,
   }) =>
@@ -99,6 +116,9 @@ const init = Command.make(
               shareHolders: split(holders),
               threshold,
               kekFile,
+              rootCaDir,
+              agentCaCert,
+              agentCaKey,
             }),
           catch: (error) =>
             new PlatError({
@@ -128,6 +148,12 @@ const init = Command.make(
         const outcome = yield* Effect.promise(() =>
           runInit(plan, {
             splitKek,
+            createAgentCa: (step) =>
+              Effect.runPromise(
+                createAgentCaFiles(step.rootCommonName, step, owner).pipe(
+                  Effect.provide(BunServices.layer),
+                ),
+              ),
             createFirstAdmin: (step) =>
               Effect.runPromise(
                 createFirstAdminProcess({
@@ -141,7 +167,7 @@ const init = Command.make(
               Effect.runPromise(
                 writeKekFile(path, kek, owner).pipe(Effect.provide(BunServices.layer)),
               ),
-            removeKekFile: (path) => Effect.runPromise(fs.remove(path).pipe(Effect.ignore)),
+            removeFile: (path) => Effect.runPromise(fs.remove(path).pipe(Effect.ignore)),
             printShare: (holder, share) =>
               Effect.runSync(Console.log(`share for ${holder}: ${share.toBase64()}`)),
           }),
@@ -157,17 +183,17 @@ const init = Command.make(
         yield* emit(
           json,
           "init",
-          { sharesPrinted: outcome.sharesPrinted, operatorSteps: outcome.operatorSteps.length },
+          { sharesPrinted: outcome.sharesPrinted, caFiles: outcome.caFiles },
           [
             `Printed ${outcome.sharesPrinted} share(s). Give each one to its holder and store it apart.`,
-            "Create the root CA certificate offline before the first agent registers.",
+            `Wrote ${outcome.caFiles.join(", ")}. Take the root CA directory (${rootCaDir}) off this host now.`,
           ],
         );
       }),
     ),
 ).pipe(
   Command.withDescription(
-    "Run the first-time setup: root CA plan, KEK shares, the first admin and the KEK file.",
+    "Run the first-time setup: the agent CA, KEK shares, the first admin and the KEK file.",
   ),
 );
 
