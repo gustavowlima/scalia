@@ -35,6 +35,16 @@ export interface Deployment {
   readonly service: string;
   readonly release: number;
   readonly phases: ReadonlyArray<Phase>;
+  // The panel's operation for the rollout: followOperation watches its phases.
+  readonly operationId?: string;
+}
+
+// The health check the panel probes a service's replicas with.
+export interface HealthCheckInput {
+  readonly path: string;
+  readonly intervalSeconds: number;
+  readonly timeoutSeconds: number;
+  readonly threshold: number;
 }
 
 export interface Release {
@@ -151,6 +161,11 @@ export interface PanelClient {
     readonly project: string;
     readonly environment: string;
     readonly name: string;
+    readonly port: number;
+    readonly replicas: number;
+    readonly exposed: boolean;
+    readonly healthCheck: HealthCheckInput;
+    readonly resourceClass: string;
   }): Call<Service>;
   getService(input: { readonly name: string }): Call<Service>;
   updateService(input: {
@@ -161,7 +176,13 @@ export interface PanelClient {
   deploy(input: { readonly service: string; readonly image: string }): Call<Deployment>;
   rollback(input: { readonly service: string; readonly release: number }): Call<Deployment>;
   listReleases(input: { readonly service: string }): Call<ReadonlyArray<Release>>;
-  status(): Call<ReadonlyArray<ServiceStatus>>;
+  // The services of <project>/<environment>, each with its live release.
+  status(input: { readonly env: string }): Call<ReadonlyArray<ServiceStatus>>;
+  // Watches an operation until it ends, calling onPhase on each change; answers with the last phase.
+  followOperation(input: {
+    readonly operationId: string;
+    readonly onPhase: (phase: string, step: string) => Effect.Effect<void>;
+  }): Call<string>;
   streamLogs(input: {
     readonly service: string;
     readonly follow: boolean;
@@ -263,6 +284,7 @@ export const NotConnectedClient: PanelClient = {
   rollback: () => failNotConnected,
   listReleases: () => failNotConnected,
   status: () => failNotConnected,
+  followOperation: () => failNotConnected,
   streamLogs: () => Stream.fail(notConnected),
   metrics: () => failNotConnected,
   setSecret: () => failNotConnected,

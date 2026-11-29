@@ -1,6 +1,6 @@
-import { Effect, Option } from "effect";
+import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { PanelService } from "@/client";
+import { PanelService, PlatError } from "@/client";
 import { emit, runCommand } from "@/commands/output";
 import { requireDigest } from "@/commands/validate";
 
@@ -82,12 +82,68 @@ const serviceCreate = Command.make(
     name: Argument.String("name"),
     project: projectFlag,
     environment: Flag.String("env").pipe(Flag.withDescription("Environment name")),
+    port: Flag.Int("port").pipe(
+      Flag.withDescription("Port the service listens on in its container"),
+    ),
+    replicas: Flag.Int("replicas").pipe(
+      Flag.withDefault(1),
+      Flag.withDescription("Number of replicas"),
+    ),
+    exposed: Flag.Boolean("exposed").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Serve the service on the internet through the edges"),
+    ),
+    healthPath: Flag.String("health-path").pipe(
+      Flag.withDescription("HTTP path the health check probes, for example /healthz"),
+    ),
+    healthInterval: Flag.Int("health-interval").pipe(
+      Flag.withDefault(10),
+      Flag.withDescription("Seconds between health probes"),
+    ),
+    healthTimeout: Flag.Int("health-timeout").pipe(
+      Flag.withDefault(2),
+      Flag.withDescription("Seconds a health probe may take"),
+    ),
+    healthThreshold: Flag.Int("health-threshold").pipe(
+      Flag.withDefault(3),
+      Flag.withDescription("Failed probes in a row before a replica is unhealthy"),
+    ),
+    size: Flag.Literals("size", ["nano", "micro", "small", "medium", "large"]).pipe(
+      Flag.withDefault("small"),
+      Flag.withDescription("Resource class of each replica"),
+    ),
   },
-  ({ name, project, environment }) =>
+  ({
+    name,
+    project,
+    environment,
+    port,
+    replicas,
+    exposed,
+    healthPath,
+    healthInterval,
+    healthTimeout,
+    healthThreshold,
+    size,
+  }) =>
     runCommand("service create", (json) =>
       Effect.gen(function* () {
         const client = yield* PanelService;
-        const service = yield* client.createService({ project, environment, name });
+        const service = yield* client.createService({
+          project,
+          environment,
+          name,
+          port,
+          replicas,
+          exposed,
+          healthCheck: {
+            path: healthPath,
+            intervalSeconds: healthInterval,
+            timeoutSeconds: healthTimeout,
+            threshold: healthThreshold,
+          },
+          resourceClass: size,
+        });
         yield* emit(json, "service create", { service }, [
           `Created service ${service.name} in ${environment}.`,
         ]);
@@ -135,7 +191,43 @@ export const service = Command.make("service").pipe(
   Command.withSubcommands([serviceCreate, serviceGet, serviceUpdate]),
 );
 
-const serviceFlag = Flag.String("service").pipe(Flag.withDescription("Service name"));
+const serviceFlag = Flag.String("service").pipe(
+  Flag.withDescription("Service, as <project>/<environment>/<service>"),
+);
+
+const noWaitFlag = Flag.Boolean("no-wait").pipe(
+  Flag.withDefault(false),
+  Flag.withDescription("Return once the rollout starts, without following its phases"),
+);
+
+// Follows the rollout's phases until it ends, printing each change; answers with the last phase.
+const follow = (json: boolean, operationId: string | undefined) =>
+  Effect.gen(function* () {
+    if (operationId === undefined) return undefined;
+    const client = yield* PanelService;
+    return yield* client.followOperation({
+      operationId,
+      onPhase: (phase, step) => (json ? Effect.void : Console.log(`  - ${phase} (${step})`)),
+    });
+  });
+
+const outcomeLines = (phase: string | undefined): ReadonlyArray<string> =>
+  phase === undefined
+    ? []
+    : phase === "done"
+      ? ["Done: the new release serves all traffic."]
+      : [`Ended in ${phase}.`];
+
+// A rollout the panel rolled back is a failed command: the previous release keeps serving.
+const rolledBack = (service: string) =>
+  Effect.fail(
+    new PlatError({
+      message: `the rollout of ${service} was rolled back`,
+      cause:
+        "The new release did not pass its health check, so the previous release keeps serving.",
+      fix: `Read the replica logs with scalia logs --service ${service}, fix the release, then deploy again.`,
+    }),
+  );
 
 export const deploy = Command.make(
   "deploy",
@@ -144,18 +236,23 @@ export const deploy = Command.make(
       Flag.withDescription("Image digest reference, name@sha256:<digest>"),
     ),
     service: serviceFlag,
+    noWait: noWaitFlag,
   },
-  ({ image, service }) =>
+  ({ image, service, noWait }) =>
     runCommand("deploy", (json) =>
       Effect.gen(function* () {
         // Refused before the panel is called: a tag is never a valid deploy target.
         yield* requireDigest(image);
         const client = yield* PanelService;
         const deployment = yield* client.deploy({ service, image });
-        yield* emit(json, "deploy", { deployment }, [
-          `Release ${deployment.release} of ${service} is rolling out.`,
-          ...phaseLines(deployment.phases),
+        if (!json)
+          yield* Console.log(`Release ${deployment.release} of ${service} is rolling out.`);
+        const phase = noWait ? undefined : yield* follow(json, deployment.operationId);
+        yield* emit(json, "deploy", { deployment, ...(phase === undefined ? {} : { phase }) }, [
+          ...(phase === undefined ? phaseLines(deployment.phases) : []),
+          ...outcomeLines(phase),
         ]);
+        if (phase === "rolled_back") return yield* rolledBack(service);
       }),
     ),
 ).pipe(Command.withDescription("Deploy an image digest to a service."));
@@ -165,16 +262,23 @@ export const rollback = Command.make(
   {
     service: serviceFlag,
     release: Flag.Int("release").pipe(Flag.withDescription("Release number")),
+    noWait: noWaitFlag,
   },
-  ({ service, release }) =>
+  ({ service, release, noWait }) =>
     runCommand("rollback", (json) =>
       Effect.gen(function* () {
         const client = yield* PanelService;
         const deployment = yield* client.rollback({ service, release });
-        yield* emit(json, "rollback", { deployment }, [
-          `Rolling ${service} back to release ${release} (now release ${deployment.release}).`,
-          ...phaseLines(deployment.phases),
+        if (!json)
+          yield* Console.log(
+            `Rolling ${service} back to release ${release} (now release ${deployment.release}).`,
+          );
+        const phase = noWait ? undefined : yield* follow(json, deployment.operationId);
+        yield* emit(json, "rollback", { deployment, ...(phase === undefined ? {} : { phase }) }, [
+          ...(phase === undefined ? phaseLines(deployment.phases) : []),
+          ...outcomeLines(phase),
         ]);
+        if (phase === "rolled_back") return yield* rolledBack(service);
       }),
     ),
 ).pipe(Command.withDescription("Roll a service back to an earlier release."));
@@ -199,21 +303,25 @@ export const releases = Command.make("releases", { service: serviceFlag }, ({ se
   ),
 ).pipe(Command.withDescription("List the releases of a service."));
 
-export const status = Command.make("status", {}, () =>
-  runCommand("status", (json) =>
-    Effect.gen(function* () {
-      const client = yield* PanelService;
-      const services = yield* client.status();
-      yield* emit(
-        json,
-        "status",
-        { services },
-        services.length === 0
-          ? ["No services."]
-          : services.map(
-              (s) => `${s.name}: ${s.status}${s.release === null ? "" : ` (release ${s.release})`}`,
-            ),
-      );
-    }),
-  ),
-).pipe(Command.withDescription("Show the status of this VM's services."));
+export const status = Command.make(
+  "status",
+  { env: Flag.String("env").pipe(Flag.withDescription("Environment, as <project>/<environment>")) },
+  ({ env }) =>
+    runCommand("status", (json) =>
+      Effect.gen(function* () {
+        const client = yield* PanelService;
+        const services = yield* client.status({ env });
+        yield* emit(
+          json,
+          "status",
+          { services },
+          services.length === 0
+            ? ["No services."]
+            : services.map(
+                (s) =>
+                  `${s.name}: ${s.status}${s.release === null ? "" : ` (release ${s.release})`}`,
+              ),
+        );
+      }),
+    ),
+).pipe(Command.withDescription("Show the services of an environment and their live release."));

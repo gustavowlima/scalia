@@ -70,20 +70,6 @@ const slugOf = (name: string): Effect.Effect<string, PlatError> => {
   return Effect.succeed(slug);
 };
 
-const notOffered = (operation: string, cause: string) =>
-  new PlatError({
-    message: `${operation} is not offered by the panel yet`,
-    cause,
-    fix: "Use the panel's web console for this action, or upgrade the panel to a version that offers it.",
-  });
-
-const needsInput = (operation: string, cause: string) =>
-  new PlatError({
-    message: `${operation} needs input this CLI does not take yet`,
-    cause,
-    fix: "Ask for the missing settings to be added to this command, or set them in the panel console.",
-  });
-
 // How often `scalia logs --follow` reads the window again.
 const LOG_POLL = Duration.seconds(2);
 
@@ -220,14 +206,50 @@ const releasesOf = (serviceId: string) =>
 const deploymentOf = (
   ref: string,
   serviceId: string,
-  operation: { readonly kind: string; readonly phase: string },
+  operation: { readonly id: string; readonly kind: string; readonly phase: string },
 ) =>
   releasesOf(serviceId).pipe(
     Effect.map((releases) => ({
       service: ref,
       release: releases.reduce((newest, release) => Math.max(newest, release.number), 0),
       phases: [{ name: operation.kind, status: operation.phase }],
+      operationId: operation.id,
     })),
+  );
+
+// A rollout takes minutes; the watch ends when the operation does, so its limit is only a guard against a hung panel.
+const WATCH_TIMEOUT = Duration.minutes(30);
+
+// <project>/<environment>, as status and the environment flags name it.
+const withEnvironment = <A>(
+  ref: string,
+  use: (env: { readonly id: string; readonly name: string }) => Panel<A>,
+): Panel<A> =>
+  orgCall((orgId) =>
+    Effect.gen(function* () {
+      const [projectName, envName, ...rest] = ref.split("/");
+      if (
+        projectName === undefined ||
+        envName === undefined ||
+        rest.length > 0 ||
+        projectName === "" ||
+        envName === ""
+      )
+        return yield* Effect.fail(
+          new PlatError({
+            message: `"${ref}" is not an environment reference`,
+            cause: "An environment is named by its project and its own name.",
+            fix: "Name the environment as <project>/<environment>, for example web/production.",
+          }),
+        );
+      const project = yield* projectNamed(orgId, projectName);
+      const env = yield* envsIn(project.id).pipe(
+        Effect.flatMap((items) =>
+          pickOne("environment", envName, items, `scalia env list --project ${projectName}`),
+        ),
+      );
+      return yield* use(env);
+    }),
   );
 
 const domainOf = (serviceId: string, host: string) =>
@@ -324,12 +346,38 @@ export const panelClient: PanelClient = {
         return items.map((environment) => toEnvironment(found.name, environment));
       }),
     ),
-  // Creating a service needs a port, replicas, exposure and a health check; the command takes none of them yet.
-  createService: () =>
-    Effect.fail(
-      needsInput(
-        "service create",
-        "The panel needs a port, a replica count, an exposure setting and a health check for a service; scalia service create takes none of them yet.",
+  createService: ({
+    project,
+    environment,
+    name,
+    port,
+    replicas,
+    exposed,
+    healthCheck,
+    resourceClass,
+  }) =>
+    withEnvironment(`${project}/${environment}`, (env) =>
+      callPanel(PanelRpc, (client) =>
+        client["service.create"]({
+          envId: env.id,
+          name,
+          port,
+          replicas,
+          exposed,
+          healthCheck,
+          // Invariant: the command offers only the class names the contract lists (commands/deploy.ts).
+          resourceClass: resourceClass as "nano" | "micro" | "small" | "medium" | "large",
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).pipe(
+        Effect.map((created) => ({
+          name: created.name,
+          project,
+          environment,
+          image: null,
+          replicas: created.replicas,
+          port: created.port,
+        })),
       ),
     ),
   getService: ({ name }) =>
@@ -408,12 +456,41 @@ export const panelClient: PanelClient = {
         ),
       ),
     ),
-  status: () =>
-    Effect.fail(
-      notOffered(
-        "status",
-        "The panel has no procedure that summarizes the status of every service.",
-      ),
+  status: ({ env: ref }) =>
+    withEnvironment(ref, (env) =>
+      Effect.gen(function* () {
+        const services = yield* callPanel(PanelRpc, (client) =>
+          client["service.list"]({ envId: env.id }),
+        );
+        return yield* Effect.forEach(
+          services,
+          (service) =>
+            releasesOf(service.id).pipe(
+              Effect.map((releases) => {
+                const live = releases.find((release) => release.status === "live");
+                const newest = [...releases].sort((a, b) => b.number - a.number)[0];
+                return {
+                  name: service.name,
+                  status: live !== undefined ? "live" : (newest?.status ?? "no release"),
+                  release: (live ?? newest)?.number ?? null,
+                };
+              }),
+            ),
+          { concurrency: 4 },
+        );
+      }),
+    ),
+  followOperation: ({ operationId, onPhase }) =>
+    callPanel(
+      PanelRpc,
+      (client) =>
+        client["operation.watch"]({ operationId }).pipe(
+          Stream.runFoldEffect(
+            () => "pending",
+            (_, event) => onPhase(event.phase, event.step).pipe(Effect.as(event.phase)),
+          ),
+        ),
+      { timeout: WATCH_TIMEOUT },
     ),
   // Without --follow, the window the panel holds; with it, the same read every LOG_POLL, printing only lines not printed yet
   // (each line is keyed by its replica and its sequence number in that replica, so a re-read never prints a line twice).

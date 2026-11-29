@@ -127,18 +127,6 @@ describe("panel client", () => {
     expect(error.fix).toContain("Rename");
   });
 
-  test("a method without a panel procedure fails with a not-offered error and sends nothing", async () => {
-    // No config is needed: the refusal happens before any call leaves the VM.
-    Reflect.deleteProperty(process.env, "SCALIA_CONFIG_DIR");
-    process.env.SCALIA_CONFIG_DIR = join(dir, "empty");
-
-    const error = await failureOf(panelClient.status());
-
-    expect(error.message).toBe("status is not offered by the panel yet");
-    expect(String(error.cause)).toContain("status");
-    expect(error.fix).toContain("upgrade the panel");
-  });
-
   test("a missing organization in the config fails with an explanation", async () => {
     await runWithFiles(writeConfig({ panelUrl, panelToken: TOKEN }));
 

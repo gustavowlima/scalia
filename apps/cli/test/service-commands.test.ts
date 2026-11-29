@@ -189,6 +189,8 @@ test("deploy sends the digest and repository apart, with an idempotency key, and
     service: "web/production/api",
     release: 2,
     phases: [{ name: "deploy", status: "done" }],
+    // T045: the operation the CLI follows with operation.watch (scalia deploy waits for its phases).
+    operationId: "op-1",
   });
   const sent = Schema.decodeUnknownSync(DeployStartRequest)(
     asked.find((call) => call.tag === "deploy.start")?.payload,
