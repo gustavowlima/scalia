@@ -236,6 +236,25 @@ describe.skipIf(!hasDb)("postgres store", () => {
     expect(await countRows("vm", "id", vm.id)).toBe(1);
   });
 
+  // Bug contact-overwrites-ready: the contact writes last_seen_at alone, so it never carries a state over another write.
+  test("touching a VM writes only its last contact", async () => {
+    const { orgId } = await seedProject();
+    const vm = {
+      id: Bun.randomUUIDv7(),
+      orgId,
+      name: "w",
+      roles: ["worker"],
+      state: "registering",
+    } as const;
+    await store.vms.put(vm);
+    await store.vms.put({ ...vm, state: "ready" });
+    await store.vms.touch(vm.id, "2026-11-29T12:00:00.000Z");
+    const read = await store.vms.get(vm.id);
+    expect(read?.state).toBe("ready");
+    expect(read?.lastSeenAt).toBe("2026-11-29T12:00:00.000Z");
+    await store.vms.touch(Bun.randomUUIDv7(), "2026-11-29T12:00:00.000Z");
+  });
+
   test("a replica is written and read back by its VM", async () => {
     const { orgId } = await seedProject();
     const vmId = Bun.randomUUIDv7();

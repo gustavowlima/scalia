@@ -239,12 +239,15 @@ const planFor = (
       );
     // The Quadlet file goes once the unit stopped (bug replica-stop-keeps-unit): it is WantedBy=multi-user.target, so a reboot
     // would start the replica again. ponytail: the generated unit stays loaded until the next daemon-reload (quadlet.apply runs one).
+    // A replica that never loaded has nothing to stop: only its file goes (bug refused-start-leaves-unit).
     case "replica.stop":
       return checkReplicaStop(op).pipe(
-        Effect.as({
-          ...planOperation({ op: "service.stop", unit: op.replicaId }),
+        Effect.map((found) => ({
+          ...(found === "running"
+            ? planOperation({ op: "service.stop", unit: op.replicaId })
+            : { files: [], commands: [] }),
           removes: [`${QUADLET_DIR}/${op.replicaId}.container`],
-        }),
+        })),
       );
     default:
       return Effect.succeed(planOperation(op));

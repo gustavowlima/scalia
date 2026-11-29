@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 // Shared shapes for the local reconciler (T029). Every refusal carries a kind, a cause and a fix.
 
 export type Replica = { readonly id: string; readonly image: string };
@@ -25,8 +25,16 @@ export type Executor = {
 export const fail = <K extends string>(kind: K, cause: string, fix: string) =>
   ({ ok: false, error: { kind, cause, fix } }) as const;
 
+// A failure that is not an Error (a typed failure decoded from the panel, a plain object) gives its own message field, or its
+// JSON: String() of an object printed "[object Object]" and lost the cause (seen on the metrics push).
 export const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+  error instanceof Error
+    ? error.message
+    : Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
+      ? error.message
+      : Predicate.isObject(error)
+        ? JSON.stringify(error)
+        : String(error);
 
 // The fix an error carries (the executor's ExecutorError, a SecretsRestoreError), or the fallback for an error without one.
 export const fixOf = (error: unknown, fallback: string): string =>

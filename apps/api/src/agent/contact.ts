@@ -5,15 +5,11 @@
 import { Duration, Effect, Stream } from "effect";
 import type { Store } from "@/rpc/store";
 
-// ponytail: the record is read, changed and written back through store.vms.put (the same write boot-report makes). A state
-// change in the same instant can be overwritten by it. One UPDATE of last_seen_at closes that; it needs a store method.
 export const CONTACT_EVERY = Duration.seconds(15);
 
+// lastSeenAt only: a read-change-write put carried a stale state over a boot report's (bug contact-overwrites-ready).
 export const recordContact = (store: Store, vmId: string, now: Date) =>
-  Effect.promise(async () => {
-    const vm = await store.vms.get(vmId);
-    if (vm !== undefined) await store.vms.put({ ...vm, lastSeenAt: now.toISOString() });
-  });
+  Effect.promise(() => store.vms.touch(vmId, now.toISOString()));
 
 // Contact now, then every CONTACT_EVERY for as long as the stream runs. Drain it and merge it beside the events.
 export const contactWhileOpen = (store: Store, vmId: string) =>

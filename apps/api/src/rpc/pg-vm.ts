@@ -1,9 +1,14 @@
 // The VM row of the Postgres store and its record (split out of pg-store.ts, which is over the file-size limit). A put writes only
 // the facts the record carries: a field it leaves out keeps the stored value.
-import type * as schema from "@/db/schema";
-import type { VmRecord } from "@/rpc/store";
+import { eq, isNotNull } from "drizzle-orm";
+import type { Effect } from "effect";
+import type { makePanelDrizzle } from "@/db/client";
+import * as schema from "@/db/schema";
+import type { Store, VmRecord } from "@/rpc/store";
 
 type VmRow = typeof schema.vm.$inferSelect;
+type Db = Effect.Success<typeof makePanelDrizzle>;
+type Run = <A>(use: (db: Db) => Effect.Effect<A, unknown>) => Promise<A>;
 
 export const toVm = (row: VmRow): VmRecord => {
   // Invariant: the boot report writes capabilities with the five host facts (agent/boot-report.ts), decoded by its contract.
@@ -66,4 +71,41 @@ export const vmFields = (vm: VmRecord) => ({
   ...(vm.bootedAt === undefined
     ? {}
     : { bootedAt: vm.bootedAt === null ? null : new Date(vm.bootedAt) }),
+});
+
+export const vmsOf = (run: Run): Store["vms"] => ({
+  put: async (vm) => {
+    const fields = vmFields(vm);
+    await run((db) =>
+      db
+        .insert(schema.vm)
+        .values({ id: vm.id, ...fields })
+        .onConflictDoUpdate({ target: schema.vm.id, set: fields }),
+    );
+  },
+  get: async (vmId) => {
+    const [row] = await run((db) =>
+      db.select().from(schema.vm).where(eq(schema.vm.id, vmId)).limit(1),
+    );
+    return row === undefined ? undefined : toVm(row);
+  },
+  list: async () => (await run((db) => db.select().from(schema.vm))).map(toVm),
+  // One UPDATE of last_seen_at: the contact never writes the state (bug contact-overwrites-ready).
+  touch: async (vmId, at) => {
+    await run((db) =>
+      db
+        .update(schema.vm)
+        .set({ lastSeenAt: new Date(at) })
+        .where(eq(schema.vm.id, vmId)),
+    );
+  },
+  replicaBlocks: async () =>
+    (
+      await run((db) =>
+        db
+          .select({ replicaBlock: schema.vm.replicaBlock })
+          .from(schema.vm)
+          .where(isNotNull(schema.vm.replicaBlock)),
+      )
+    ).flatMap((row) => (row.replicaBlock === null ? [] : [Number(row.replicaBlock)])),
 });

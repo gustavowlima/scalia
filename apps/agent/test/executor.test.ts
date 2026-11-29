@@ -4,14 +4,16 @@
 import { expect, test } from "bun:test";
 import { Effect, FileSystem, Layer, PlatformError } from "effect";
 import { QUADLET_DIR } from "@/exec/agent-exec";
-import { listReplicas } from "@/exec/replicas";
+import { listReplicas, REPLICA_DESCRIPTION } from "@/exec/replicas";
 import { ExecutorError, execExecutor } from "@/reconcile/executor";
 import { withExecServer } from "./support/exec-server";
 import { fakeCommandRunner } from "./support/fake-host";
 import { fakeLink } from "./support/fake-link";
 
 const IMAGE = `registry.internal/app@sha256:${"c".repeat(64)}`;
-const unitFile = (image: string) => `[Unit]\nDescription=x\n\n[Container]\nImage=${image}\n`;
+// A replica unit as renderReplicaUnit writes it: its description is the replica marker.
+const unitFile = (image: string) =>
+  `[Unit]\nDescription=${REPLICA_DESCRIPTION}x\n\n[Container]\nImage=${image}\n`;
 
 const notFound = (method: string, path: string) =>
   PlatformError.systemError({
@@ -53,6 +55,30 @@ test("the running replicas are the installed units whose service is active, with
   expect(running).toEqual([{ id: "api-1", image: IMAGE }]);
   // systemctl is asked about the two units that carry an image, in order, and about nothing else.
   expect(runner.calls).toEqual([["systemctl", "is-active", "api-1.service", "api-2.service"]]);
+});
+
+// Bug agent-units-listed-as-replicas: the agent's own Quadlet services (agent-net, the edge Caddy) and an operator's unit
+// carry an image too. Only a unit with the replica marker is a replica.
+test("the agent's own Quadlet services and an operator's unit are not replicas", async () => {
+  const runner = fakeCommandRunner(() => ({
+    exitCode: 0,
+    output: "active\nactive\nactive\nactive",
+  }));
+  const other = (description: string) =>
+    `[Unit]\nDescription=${description}\n\n[Container]\nImage=${IMAGE}\n`;
+  const layer = Layer.mergeAll(
+    runner.layer,
+    quadlets({
+      [`${QUADLET_DIR}/api-1.container`]: unitFile(IMAGE),
+      [`${QUADLET_DIR}/scalia-agent-net.container`]: other(
+        "Scalia agent-net (panel link, registration, DNS; unprivileged)",
+      ),
+      [`${QUADLET_DIR}/scalia-caddy.container`]: other("Caddy edge proxy (Scalia)"),
+      [`${QUADLET_DIR}/grafana.container`]: other("the operator's own service"),
+    }),
+  );
+  const running = await Effect.runPromise(listReplicas.pipe(Effect.provide(layer)));
+  expect(running).toEqual([{ id: "api-1", image: IMAGE }]);
 });
 
 test("with no installed units, nothing is running and systemctl is not asked", async () => {

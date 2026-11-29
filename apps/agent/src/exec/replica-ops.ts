@@ -475,15 +475,23 @@ export const startReplica = (op: ReplicaStartOperation): Effect.Effect<void, OpR
   });
 
 // replica.stop: the replica must run here. A copy that is not here is refused, so a retry is visible, not a no-op.
+// What replica.stop finds: a running unit, or only its Quadlet file. A start refused before it loaded the unit (the signature
+// check) leaves the file, which is WantedBy=multi-user.target: the stop removes it, or a reboot starts the copy unchecked (bug
+// refused-start-leaves-unit). Neither: refused. A file that cannot be checked counts as absent, so the stop is refused.
 export const checkReplicaStop = (
   op: ReplicaStopOperation,
-): Effect.Effect<void, OpRefusal, Services> =>
+): Effect.Effect<"running" | "installed", OpRefusal, Services> =>
   Effect.gen(function* () {
-    if (!(yield* runningHere(op.replicaId)))
-      return yield* Effect.fail(
-        refuse(
-          `replica ${op.replicaId} does not run on this VM`,
-          "the copy is already stopped or was never started here; check the replica's place with the panel",
-        ),
-      );
+    if (yield* runningHere(op.replicaId)) return "running";
+    const fs = yield* FileSystem.FileSystem;
+    const installed = yield* fs
+      .exists(`${QUADLET_DIR}/${op.replicaId}${SUFFIX}`)
+      .pipe(Effect.orElseSucceed(() => false));
+    if (installed) return "installed";
+    return yield* Effect.fail(
+      refuse(
+        `replica ${op.replicaId} does not run on this VM`,
+        "the copy is already stopped or was never started here; check the replica's place with the panel",
+      ),
+    );
   });

@@ -205,7 +205,7 @@ export const recordVault = (fs: FileSystem.FileSystem, record: VaultRecord) =>
   });
 
 // Makes the state volume once. Refuses to touch an existing one, so a re-run never destroys the sealed copy.
-// Returns the record that was written. The volume is left closed and detached: the boot unit opens it.
+// Returns the record that was written. The volume is opened and mounted by its unit (scalia-state-luks.service), started last.
 export const provisionStateVolume = (
   tpm: boolean,
 ): Effect.Effect<VaultRecord, LuksRefusal, CommandRunner | FileSystem.FileSystem | Path.Path> =>
@@ -320,8 +320,27 @@ export const provisionStateVolume = (
         yield* writeOwned(fs, PASSPHRASE_FILE, newKey, 0o400);
         keyFile = PASSPHRASE_FILE;
       }
-      yield* formatWith(keyFile);
-      return yield* recordVault(fs, { option: "luks", key });
+      // A failed run removes the volume and key it made (bug vault-failed-provision-leftover): they never held a sealed copy, since
+      // the record is written last, and left behind they would refuse every retry. requireNoVolume above guarantees they are
+      // this run's own. formatWith has released the loop device by then.
+      yield* formatWith(keyFile).pipe(
+        Effect.onError(() =>
+          Effect.all(
+            [STATE_VOLUME_FILE, key === "tpm2" ? TPM_KEY_FILE : PASSPHRASE_FILE].map((file) =>
+              fs.remove(file, { force: true }).pipe(Effect.ignore),
+            ),
+          ),
+        ),
+      );
+      const record = yield* recordVault(fs, { option: "luks", key });
+      // The opener ran at boot, before the volume existed, and was skipped (bug vault-volume-closed-after-provision): start it
+      // now, so the first seal lands in the volume. The record stays on a failed start: the volume is good, the unit can retry.
+      yield* step(
+        ["systemctl", "start", "scalia-state-luks.service"],
+        "could not open the new volume with its unit",
+        "check the unit with journalctl -u scalia-state-luks.service, then start it again (systemctl start scalia-state-luks.service)",
+      );
+      return record;
     });
     return yield* body.pipe(Effect.ensuring(fs.remove(stage, { force: true }).pipe(Effect.ignore)));
   });

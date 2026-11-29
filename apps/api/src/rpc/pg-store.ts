@@ -20,7 +20,7 @@ import {
   servicePlatformFromRow,
 } from "@/rpc/pg-platform-store";
 import { registrationTokensOf } from "@/rpc/pg-registration-tokens";
-import { toVm, vmFields } from "@/rpc/pg-vm";
+import { vmsOf } from "@/rpc/pg-vm";
 import type {
   ApiTokenRecord,
   DatabaseRecord,
@@ -930,33 +930,7 @@ export const createPostgresStore = (): Store => {
           .filter((row) => row.kind === "custom")
           .map(toDomain),
     },
-    vms: {
-      put: async (vm) => {
-        const fields = vmFields(vm);
-        await run((db) =>
-          db
-            .insert(schema.vm)
-            .values({ id: vm.id, ...fields })
-            .onConflictDoUpdate({ target: schema.vm.id, set: fields }),
-        );
-      },
-      get: async (vmId) => {
-        const [row] = await run((db) =>
-          db.select().from(schema.vm).where(eq(schema.vm.id, vmId)).limit(1),
-        );
-        return row === undefined ? undefined : toVm(row);
-      },
-      list: async () => (await run((db) => db.select().from(schema.vm))).map(toVm),
-      replicaBlocks: async () =>
-        (
-          await run((db) =>
-            db
-              .select({ replicaBlock: schema.vm.replicaBlock })
-              .from(schema.vm)
-              .where(isNotNull(schema.vm.replicaBlock)),
-          )
-        ).flatMap((row) => (row.replicaBlock === null ? [] : [Number(row.replicaBlock)])),
-    },
+    vms: vmsOf(run),
     replicas: {
       // ReplicaRef carries id and vm id only; release, IP and status stay NULL until the replica create path sets them.
       put: async (replica) => {

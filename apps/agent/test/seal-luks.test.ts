@@ -132,6 +132,42 @@ test("the volume key never appears in an argv, in the output the tests can see, 
   }
 });
 
+// Bug vault-failed-provision-leftover: a provisioning that failed after the volume file was made left it (and its key) behind
+// with no record, so every retry was refused (volume-exists) and the VM never registered. The volume never held a sealed copy
+// (the record is written last), so a failed run removes what it made, after the loop device is released.
+test("a provisioning that fails after making the volume removes the volume and key files, so the retry starts clean", async () => {
+  for (const tpm of [false, true]) {
+    const host = fakeHost((args) =>
+      args[0] === "mkfs.ext4" ? { exitCode: 1, output: "no such node" } : provisionAnswer(args),
+    );
+    const refusal = await Effect.runPromise(
+      provisionStateVolume(tpm).pipe(Effect.provide(host.layer), Effect.flip),
+    );
+    expect(JSON.stringify(refusal)).toContain("no such node");
+    const keyFile = tpm ? TPM_KEY_FILE : PASSPHRASE_FILE;
+    expect(host.removed).toContain(STATE_VOLUME_FILE);
+    expect(host.removed).toContain(keyFile);
+    const detachAt = host.timeline.findIndex((entry) => entry.includes("losetup --detach"));
+    expect(detachAt).toBeGreaterThan(-1);
+    expect(host.timeline.indexOf(`remove ${STATE_VOLUME_FILE}`)).toBeGreaterThan(detachAt);
+  }
+});
+
+// Bug vault-volume-closed-after-provision: the boot unit that opens the volume ran before the volume existed (skipped), and
+// nothing opened it after provisioning, so a fresh host refused every seal until a reboot. Provisioning starts the opener once
+// the record is written.
+test("a fresh provisioning starts the unit that opens the volume, after the record is written", async () => {
+  for (const tpm of [false, true]) {
+    const host = fakeHost(provisionAnswer);
+    await Effect.runPromise(provisionStateVolume(tpm).pipe(Effect.provide(host.layer)));
+    const start = "run systemctl start scalia-state-luks.service";
+    expect(host.timeline).toContain(start);
+    expect(host.timeline.indexOf(start)).toBeGreaterThan(
+      host.timeline.findIndex((entry) => entry.includes(VAULT_RECORD_FILE)),
+    );
+  }
+});
+
 test("provisioning refuses to touch an existing volume", async () => {
   const host = fakeHost(provisionAnswer, { [STATE_VOLUME_FILE]: "" });
   const error = await Effect.runPromise(

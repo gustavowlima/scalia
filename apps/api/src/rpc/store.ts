@@ -252,6 +252,9 @@ export type Store = {
     readonly put: (vm: VmRecord) => Promise<void>;
     readonly get: (vmId: string) => Promise<VmRecord | undefined>;
     readonly list: () => Promise<ReadonlyArray<VmRecord>>;
+    // Records the agent's contact: writes lastSeenAt only, so a state written meanwhile is kept (bug contact-overwrites-ready).
+    // An unknown VM is left alone.
+    readonly touch: (vmId: string, at: string) => Promise<void>;
     // The replica blocks every VM holds, as indexes.
     readonly replicaBlocks: () => Promise<ReadonlyArray<number>>;
   };
@@ -441,6 +444,10 @@ export const createInMemoryStore = (): Store => {
       },
       get: async (vmId) => vms.get(vmId),
       list: async () => [...vms.values()],
+      touch: async (vmId, at) => {
+        const vm = vms.get(vmId);
+        if (vm !== undefined) vms.set(vmId, { ...vm, lastSeenAt: at });
+      },
       replicaBlocks: async () =>
         [...vms.values()].flatMap((vm) =>
           vm.replicaBlock === undefined ? [] : [Number(vm.replicaBlock)],

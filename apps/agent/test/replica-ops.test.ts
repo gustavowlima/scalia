@@ -436,6 +436,17 @@ test("replica.stop removes the replica's Quadlet file after the unit stops", asy
   expect(running.removed).toContain("/etc/containers/systemd/web-1.container");
 });
 
+// Bug refused-start-leaves-unit: a start refused before it loaded the unit (the signature check) left the Quadlet file, and the
+// rollback's stop was refused (not running). The file is WantedBy=multi-user.target, so a reboot would start the unverified copy.
+test("replica.stop removes the Quadlet file of a replica that is installed but never ran", async () => {
+  const installed = hostFor({ unit: reference });
+  expect(await installed.run(replicaStop)).toEqual({ ok: true, op: "replica.stop" });
+  expect(installed.removed).toContain("/etc/containers/systemd/web-1.container");
+  expect(installed.calls.filter((args) => args[0] === "systemctl" && args[1] === "stop")).toEqual(
+    [],
+  );
+});
+
 test("two requests that touch the same replica run one after the other: the second waits for the first", async () => {
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {

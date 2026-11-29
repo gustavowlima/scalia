@@ -3,7 +3,7 @@
 // and systemctl), not kept in memory, so a restarted agent sees what really runs. It runs in agent-exec, and agent-net
 // asks for it over the exec socket (the replicas.list query).
 
-import { DATABASE_UNIT_PREFIX } from "@scalia/contracts";
+import { DATABASE_UNIT_PREFIX, REPLICA_DESCRIPTION } from "@scalia/contracts";
 import { Effect, FileSystem } from "effect";
 import { CommandRunner } from "@/exec/command";
 import type { Refusal, Replica } from "@/reconcile/types";
@@ -17,9 +17,15 @@ const UNIT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const IMAGE_KEY = /^\s*Image\s*=/;
 const IMAGE_LINE = /^Image=(\S+)$/;
 export const SUFFIX = ".container";
+
 // The description renderReplicaUnit writes into every replica unit: how a loaded replica is told from another service.
 // The description the renderer writes (packages/contracts/src/replica-unit.ts): one definition, re-exported here.
-export { REPLICA_DESCRIPTION } from "@scalia/contracts";
+export { REPLICA_DESCRIPTION };
+
+// Whether a unit text is a replica's: its Description= line starts with the marker renderReplicaUnit writes. The agent's own
+// Quadlet services and the operator's units carry an image too (bug agent-units-listed-as-replicas).
+const isReplicaUnit = (text: string): boolean =>
+  text.split("\n").some((line) => line.startsWith(`Description=${REPLICA_DESCRIPTION}`));
 
 // How many Image= lines a unit text has, in any form. A Quadlet unit runs one image; the agent reads an image only when
 // there is exactly one such line, because it cannot tell which of several systemd would run.
@@ -241,7 +247,9 @@ export const listReplicas: Effect.Effect<
       return fs.readFileString(`${QUADLET_DIR}/${file}`).pipe(
         Effect.map((text) => {
           const image = imageOfUnit(text);
-          return UNIT.test(name) && image !== undefined ? { id: name, image } : undefined;
+          return UNIT.test(name) && image !== undefined && isReplicaUnit(text)
+            ? { id: name, image }
+            : undefined;
         }),
         Effect.orElseSucceed(() => undefined),
       );

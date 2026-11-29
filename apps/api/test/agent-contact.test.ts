@@ -31,6 +31,39 @@ test("recording contact writes lastSeenAt and keeps the VM's state @002-web @FR-
   expect(vm?.state).toBe("cordoned");
 });
 
+// Bug contact-overwrites-ready: the link's first contact read the VM (registering), the boot report wrote ready, and the contact
+// wrote its stale copy back, so a fresh VM stayed registering. A contact changes lastSeenAt only, whatever was read before.
+test("a contact that read the VM before a state change does not undo the change", async () => {
+  const store = await seedVm();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // The read answers the copy as it was, and the contact's write waits until the state has changed.
+  const racing = {
+    ...store,
+    vms: {
+      ...store.vms,
+      get: async (vmId: string) => {
+        const read = await store.vms.get(vmId);
+        await gate;
+        return read;
+      },
+    },
+  };
+  const contact = Effect.runPromise(
+    recordContact(racing, "vm1", new Date("2026-11-28T12:00:00.000Z")),
+  );
+  const current = await store.vms.get("vm1");
+  if (current === undefined) throw new Error("seeded VM missing");
+  await store.vms.put({ ...current, state: "ready" });
+  release();
+  await contact;
+  const vm = await store.vms.get("vm1");
+  expect(vm?.state).toBe("ready");
+  expect(vm?.lastSeenAt).toBe("2026-11-28T12:00:00.000Z");
+});
+
 // The open sync stream records contact at once, so a VM that connects is not "not answering" for a whole interval.
 test("an open sync link records contact at once @002-web @FR-033", async () => {
   const store = await seedVm();
