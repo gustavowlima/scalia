@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcServer } from "effect/rpc";
 import { agentHandlers, vmIdFromSubject } from "@/agent/rpc";
+import { PanelStore } from "@/rpc/store";
 
 export const AGENT_SYNC_PATH = "/agent/sync";
 
@@ -19,6 +20,11 @@ export const agentSyncRoute = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const vmId = vmIdFromSubject(request.headers["x-client-cert-subject"]);
     if (vmId === undefined) return HttpServerResponse.empty({ status: 401 });
+    // A decommissioned VM's certificate is revoked. The hub's revocation is in memory, so the persisted state is checked here:
+    // after a restart the VM's still-valid certificate does not open the link again (bug decommission-revocation-memory).
+    const store = yield* PanelStore;
+    const vm = yield* Effect.promise(() => store.vms.get(vmId));
+    if (vm?.state === "decommissioned") return HttpServerResponse.empty({ status: 403 });
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
     yield* RpcServer.make(AgentRpc.merge(AgentLogsRpc, AgentMetricsRpc)).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),

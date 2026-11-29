@@ -137,3 +137,50 @@ test("after a panel restart the unacknowledged events take the agent's cursor, s
   );
   expect(seen).toEqual([7, 8]);
 });
+
+// Bug decommission-revocation-memory: the revocation of a decommissioned VM lived only in the hub's memory. After a panel restart
+// the VM, whose certificate stays valid for up to 24 hours, could open /agent/sync again. The decommissioned state is persisted, so
+// the route refuses that VM before any upgrade.
+test("GET /agent/sync from a decommissioned VM is refused with 403, even with a fresh hub", async () => {
+  const store = createInMemoryStore();
+  const vmId = "3c1f2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b";
+  await store.vms.put({
+    id: vmId,
+    orgId: "org-1",
+    name: "old",
+    roles: ["worker"],
+    state: "decommissioned",
+  });
+  const port = 36000 + Math.floor(Math.random() * 20000);
+  const server = HttpRouter.serve(agentSyncRoute, { disableLogger: true }).pipe(
+    Layer.provideMerge(BunHttpServer.layer({ port, hostname: "127.0.0.1" })),
+    Layer.provideMerge(AgentHub.layer),
+    Layer.provideMerge(RpcSerialization.layerJson),
+    Layer.provideMerge(Layer.succeed(CertificateIssuer, { renew: () => Effect.die("unused") })),
+    Layer.provideMerge(Layer.succeed(PanelStore, store)),
+    Layer.provideMerge(Layer.succeed(MetricsStore, unconfiguredMetricsStore)),
+  );
+  const status = await Effect.runPromise(
+    Effect.scoped(
+      Layer.launch(server).pipe(
+        Effect.forkScoped,
+        Effect.andThen(
+          Effect.promise(async () => {
+            for (let attempt = 0; attempt < 50; attempt++) {
+              try {
+                const response = await fetch(`http://127.0.0.1:${port}/agent/sync`, {
+                  headers: { "x-client-cert-subject": `CN=vm-${vmId}` },
+                });
+                return response.status;
+              } catch {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+              }
+            }
+            return -1;
+          }),
+        ),
+      ),
+    ),
+  );
+  expect(status).toBe(403);
+});
