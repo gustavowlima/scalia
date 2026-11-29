@@ -51,8 +51,14 @@ export type EdgeStoreShape = {
   readonly orgOf: (host: string) => Effect.Effect<string | null>;
   readonly vmsOf: (orgId: string) => Effect.Effect<ReadonlyArray<EdgeVm>>;
   readonly hostTargetsOf: (orgId: string) => Effect.Effect<ReadonlyArray<HostTarget>>;
-  // The hosts of the organization whose certificate pair is stored and on its edges (pg-edge-store.ts certificateHostsOf).
+  // The hosts of the organization whose certificate pair is stored and on its edges (pg-edge-store.ts certificateHostsOf), and
+  // the platform's wildcard once it is stored (spec auto-subdomain).
   readonly certificateHostsOf: (orgId: string) => Effect.Effect<ReadonlyArray<string>>;
+  // The organizations that own an edge VM: the platform's wildcard is installed on each one's edges (spec auto-subdomain).
+  readonly edgeOrgs: Effect.Effect<ReadonlyArray<string>>;
+  // Records the automatic host of an exposed service (spec auto-subdomain, FR-003) and answers it; null when the panel has no
+  // base domain, the service is not exposed, or its name makes no valid host.
+  readonly ensureAutoHost: (serviceId: string) => Effect.Effect<string | null>;
 };
 
 export class EdgeStore extends Context.Service<EdgeStore, EdgeStoreShape>()(
@@ -133,11 +139,22 @@ export const planEdges = (host: string): Effect.Effect<EdgePlan, Conflict, EdgeS
         cause: `no custom domain "${host}"`,
         fix: "Add the domain with domain.add before its certificate is renewed",
       });
+    return yield* planOrg(orgId, host);
+  });
+
+// The plan for one organization's edges. With a host, that host must have a route (a renewal or a traffic shift for it); without
+// one (the platform's wildcard install, spec auto-subdomain), the edges load every routed host of the organization.
+export const planOrg = (
+  orgId: string,
+  host?: string,
+): Effect.Effect<EdgePlan, Conflict, EdgeStore> =>
+  Effect.gen(function* () {
+    const store = yield* EdgeStore;
     const now = yield* Clock.currentTimeMillis;
     const { candidates, reachable, stale } = splitEdges(yield* store.vmsOf(orgId), now);
     if (candidates.length === 0)
       return yield* new Conflict({
-        cause: `the organization has no edge VM in the ready state, so no edge can present the challenge for ${host}`,
+        cause: `the organization has no edge VM in the ready state, so no edge can serve ${host ?? "its hosts"}`,
         fix: "Register a VM with the edge role and wait until it reports ready, then renew again",
       });
     if (reachable.length === 0)
@@ -149,11 +166,14 @@ export const planEdges = (host: string): Effect.Effect<EdgePlan, Conflict, EdgeS
       [store.hostTargetsOf(orgId), store.certificateHostsOf(orgId)],
       { concurrency: "unbounded" },
     );
-    const routes = routesFor(host, targets);
+    const routes: Result<ReadonlyArray<EdgeRoute>> =
+      host === undefined
+        ? { ok: true, value: targets.filter(isRouted).map(toRoute) }
+        : routesFor(host, targets);
     if (!routes.ok) return yield* new Conflict({ cause: routes.cause, fix: routes.fix });
     if (stale.length > 0)
       yield* Effect.logWarning(
-        `edge VMs not heard from are left out of the renewal of ${host}: ${stale.map(describeVm).join("; ")}`,
+        `edge VMs not heard from are left out of the plan for ${host ?? `organization ${orgId}`}: ${stale.map(describeVm).join("; ")}`,
       );
     return {
       edges: reachable.map((vm) => ({

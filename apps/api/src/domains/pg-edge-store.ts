@@ -3,11 +3,12 @@
 // columns are written by their own paths: last_seen_at (agent/contact.ts), delivery_public_key (agent/delivery-key.ts),
 // replica.ip (network/replica-address.ts, not yet called) and the certificate columns (domains/pg-domain-store.ts).
 import { HealthCheck } from "@scalia/contracts";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import type { makePanelDrizzle } from "@/db/client";
 import * as schema from "@/db/schema";
 import type { EdgeStoreShape, EdgeVm, HostTarget } from "@/domains/edge-routes";
+import { autoHostFor, wildcardHostFor } from "@/domains/platform-certificate";
 
 type Db = Effect.Success<typeof makePanelDrizzle>;
 
@@ -47,7 +48,11 @@ const domainsOfOrg = (db: Db, orgId: string) =>
     );
   });
 
-export const makeEdgeStore = (db: Db): EdgeStoreShape => ({
+// base: the platform's base domain (spec auto-subdomain); absent, no automatic host is made and no wildcard is loaded.
+export const makeEdgeStore = (
+  db: Db,
+  options: { readonly base?: string } = {},
+): EdgeStoreShape => ({
   orgOf: (host) =>
     Effect.gen(function* () {
       const [row] = yield* db
@@ -135,15 +140,60 @@ export const makeEdgeStore = (db: Db): EdgeStoreShape => ({
   // The hosts of the organization whose stored pair is on its edges: a serving status and the sealed material present. A
   // domain with no stored pair (its first install has not run) is left out, so the edges' reload does not load a file they lack.
   certificateHostsOf: (orgId) =>
-    domainsOfOrg(db, orgId).pipe(
-      Effect.map((rows) =>
-        rows
-          .filter(
-            (row) =>
-              SERVING.has(row.status) && row.certItems !== null && row.certWrappedDek !== null,
-          )
-          .map((row) => row.host),
-      ),
+    Effect.gen(function* () {
+      const own = (yield* domainsOfOrg(db, orgId))
+        .filter(
+          (row) => SERVING.has(row.status) && row.certItems !== null && row.certWrappedDek !== null,
+        )
+        .map((row) => row.host);
+      if (options.base === undefined) return own;
+      const wildcard = wildcardHostFor(options.base);
+      const stored = yield* db
+        .select({ host: schema.platformCertificate.host })
+        .from(schema.platformCertificate)
+        .where(eq(schema.platformCertificate.host, wildcard));
+      return stored.length === 0 ? own : [...own, wildcard];
+    }).pipe(Effect.orDie),
+
+  edgeOrgs: db
+    .selectDistinct({ orgId: schema.vm.orgId })
+    .from(schema.vm)
+    .where(sql`${schema.vm.roles} \? 'edge'`)
+    .pipe(
+      Effect.map((rows) => rows.map((row) => row.orgId)),
       Effect.orDie,
     ),
+
+  ensureAutoHost: (serviceId) =>
+    Effect.gen(function* () {
+      const base = options.base;
+      if (base === undefined) return null;
+      const [row] = yield* db
+        .select({
+          service: schema.service.name,
+          exposed: schema.service.exposed,
+          environment: schema.environment.name,
+          project: schema.project.slug,
+        })
+        .from(schema.service)
+        .innerJoin(schema.environment, eq(schema.service.envId, schema.environment.id))
+        .innerJoin(schema.project, eq(schema.environment.projectId, schema.project.id))
+        .where(eq(schema.service.id, serviceId));
+      if (row === undefined || row.exposed !== true || row.service === null) return null;
+      const host = autoHostFor(base, { ...row, service: row.service });
+      if (host === undefined) return null;
+      // An automatic host needs no verification: the platform owns the base. Its certificate is the wildcard, so its own
+      // certificate columns stay empty. A row that exists is kept as it is.
+      yield* db
+        .insert(schema.domain)
+        .values({
+          serviceId,
+          host,
+          kind: "auto",
+          verificationToken: crypto.randomUUID(),
+          status: "active",
+        })
+        .onConflictDoNothing({ target: schema.domain.host });
+      return host;
+    }).pipe(Effect.orDie),
 });

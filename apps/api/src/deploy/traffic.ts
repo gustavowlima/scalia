@@ -9,7 +9,7 @@ import { makeAgentTransport } from "@/agent/transport";
 import {
   certificateFilesFor,
   EDGE_ADMIN_LISTEN,
-  type EdgeStore,
+  EdgeStore,
   planEdges,
 } from "@/domains/edge-routes";
 import { PanelStore } from "@/rpc/store";
@@ -19,6 +19,8 @@ export const routeServiceTraffic = (
 ): Effect.Effect<void, Conflict, PanelStore | EdgeStore | AgentHub> =>
   Effect.gen(function* () {
     const store = yield* PanelStore;
+    // An exposed service has its automatic host (spec auto-subdomain): recorded before the domains are read, so it is routed.
+    yield* (yield* EdgeStore).ensureAutoHost(serviceId);
     const domains = yield* Effect.promise(() => store.domains.list(serviceId));
     for (const domain of domains) {
       const plan = yield* planEdges(domain.host);

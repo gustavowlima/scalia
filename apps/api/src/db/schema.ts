@@ -600,6 +600,17 @@ export const domain = pgTable("domain", {
   ...timestamps,
 });
 
+// The platform's wildcard certificate, *.<base> (spec auto-subdomain): sealed like a domain's (cert_items under its own DEK, that
+// DEK wrapped under the KEK), written only after every edge installed it (domains/platform-certificate.ts).
+export const platformCertificate = pgTable("platform_certificate", {
+  host: text("host").primaryKey(),
+  certItems: jsonb("cert_items").$type<ReadonlyArray<DeliverableSecret>>().notNull(),
+  certWrappedDek: jsonb("cert_wrapped_dek").$type<Sealed>().notNull(),
+  version: integer("version").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  ...timestamps,
+});
+
 export const operation = pgTable("operation", {
   id,
   kind: text("kind", {

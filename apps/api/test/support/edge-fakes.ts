@@ -18,6 +18,8 @@ export const fakeEdgeStore = (world: EdgeWorld): EdgeStoreShape => ({
   vmsOf: (orgId) => Effect.succeed(world.vms[orgId] ?? []),
   hostTargetsOf: (orgId) => Effect.succeed(world.targets[orgId] ?? []),
   certificateHostsOf: (orgId) => Effect.succeed(world.certificates?.[orgId] ?? []),
+  edgeOrgs: Effect.succeed(Object.keys(world.vms)),
+  ensureAutoHost: () => Effect.succeed(null),
 });
 
 // `refuse` names operations (by their op) that this VM refuses with the given cause, whatever `ok` says: a refusal of one

@@ -16,6 +16,7 @@ import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Fiber, Layer, Predicate } from "effect";
 import { FileSystem } from "effect/FileSystem";
+import { FetchHttpClient } from "effect/http";
 import { initLogger } from "evlog";
 import { composeDrains } from "evlog/toolkit";
 import { vmDeliveryKeyPostgres } from "@/agent/delivery-key";
@@ -48,10 +49,13 @@ import { applyLiveFirewalls } from "@/deploy/vm-firewall";
 import { AcmeAccountPgLive } from "@/domains/acme-account-pg";
 import { renewWithAccount } from "@/domains/acme-account-renewal";
 import { acmeHttpGateway } from "@/domains/acme-http";
+import { cloudflareDnsProvider } from "@/domains/cloudflare-dns";
 import { EdgeStore, edgeRenewalPorts } from "@/domains/edge-routes";
 import { issuedCertificates, PgDomainStoreLive } from "@/domains/pg-domain-store";
 import { makeEdgeStore } from "@/domains/pg-edge-store";
+import { platformCertificatesPg, runPlatformCertificate } from "@/domains/platform-certificate";
 import { type CertificateRenewal, renewalJob } from "@/domains/renew";
+import { dnsTxtResolver } from "@/domains/txt-dns";
 import { storeBackupHealth } from "@/jobs/backup-health";
 import { certificateRenewalLayer } from "@/jobs/certificate-renewal";
 import { type Job, runJobs } from "@/jobs/runner";
@@ -95,6 +99,12 @@ export type StartupConfig = {
   // The Scalia Postgres image by digest (images/postgres): managed databases run it. Unset: database.create records a database
   // that provisioning then fails with the fix (databases/provision.ts).
   readonly postgresImage: string | undefined;
+  // The platform's base domain for automatic subdomains, and the file of the Cloudflare API token that writes its DNS-01 records
+  // (spec auto-subdomain). Both set: the panel issues *.<base> and every exposed service gets <service>-<env>-<project>.<base>.
+  // cloudflareApi points the adapter elsewhere (the OrbStack stand-in); absent, Cloudflare's API.
+  readonly baseDomain: string | undefined;
+  readonly cloudflareTokenFile: string | undefined;
+  readonly cloudflareApi: string | undefined;
 };
 
 // The ACME directory the renewal orders certificates from. Production unless SCALIA_ACME_DIRECTORY names another one.
@@ -155,6 +165,9 @@ export const readStartupConfig = (
       panelVersion: env.SCALIA_PANEL_VERSION ?? "0.0.0",
       metricsUrl: env.SCALIA_METRICS_URL || undefined,
       postgresImage: env.SCALIA_POSTGRES_IMAGE || undefined,
+      baseDomain: env.SCALIA_BASE_DOMAIN || undefined,
+      cloudflareTokenFile: env.SCALIA_CLOUDFLARE_TOKEN_FILE || undefined,
+      cloudflareApi: env.SCALIA_CLOUDFLARE_API || undefined,
     },
   };
 };
@@ -264,7 +277,10 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
       ).pipe(Layer.provide(PanelDbLive), Layer.orDie);
       // The edges of the organization, for the traffic step of an exposed service (deploy/traffic.ts).
       const panelDb = yield* makePanelDrizzle;
-      const edgeStore = makeEdgeStore(panelDb);
+      const edgeStore = makeEdgeStore(
+        panelDb,
+        config.baseDomain === undefined ? {} : { base: config.baseDomain },
+      );
       // The data key of each secret scope, wrapped by the KEK the preflight loaded (ADR-019, T054).
       const secretKeys = scopeKeysPostgres(panelDb, kek);
       // A replica's secrets are sealed to the delivery key its VM registered (T056).
@@ -439,6 +455,30 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           Effect.provide(databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
         ),
       );
+      // The platform's wildcard *.<base> for the automatic subdomains (spec auto-subdomain), through DNS-01 on Cloudflare. The token
+      // is read from its file here and handed only to the DNS adapter.
+      const base = config.baseDomain;
+      const tokenFile = config.cloudflareTokenFile;
+      if (base !== undefined && tokenFile !== undefined) {
+        const token = (yield* (yield* FileSystem).readFileString(tokenFile)).trim();
+        const provider = yield* cloudflareDnsProvider({
+          token,
+          ...(config.cloudflareApi === undefined ? {} : { api: config.cloudflareApi }),
+        }).pipe(Effect.provide(FetchHttpClient.layer));
+        yield* Effect.forkScoped(
+          runPlatformCertificate({
+            base,
+            directoryUrl: config.acmeDirectory,
+            kek,
+            gateway: (accountKeyPem) =>
+              acmeHttpGateway({ directoryUrl: config.acmeDirectory, accountKeyPem }),
+            provider,
+            resolver: dnsTxtResolver,
+            store: platformCertificatesPg(panelDb),
+            edges: { store: edgeStore, hub },
+          }).pipe(Effect.provide(AcmeAccountPgLive.pipe(Layer.orDie))),
+        );
+      }
       // Databases database.delete marked are taken off their VM, then removed (spec database-delete).
       yield* Effect.forkScoped(
         runDatabaseRemoval().pipe(
