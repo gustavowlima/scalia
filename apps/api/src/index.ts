@@ -34,6 +34,7 @@ import { databaseUrlsFor } from "@/databases/consumer-url";
 import { DatabaseRows, databaseRowsPostgres } from "@/databases/database-rows";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
 import { runDatabaseProvisioning } from "@/databases/provision";
+import { runDatabaseRemoval } from "@/databases/remove";
 import { makePanelDrizzle, PanelDbLive } from "@/db/client";
 import { migrationsFolder, pendingMigrations } from "@/db/migrate";
 import { vm } from "@/db/schema";
@@ -434,6 +435,13 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           deliveryKeyOf,
           image: config.postgresImage,
         }).pipe(
+          Effect.provideContext(replicaContext),
+          Effect.provide(databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
+        ),
+      );
+      // Databases database.delete marked are taken off their VM, then removed (spec database-delete).
+      yield* Effect.forkScoped(
+        runDatabaseRemoval().pipe(
           Effect.provideContext(replicaContext),
           Effect.provide(databaseRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
         ),

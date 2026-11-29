@@ -252,3 +252,24 @@ test("deploy.start with a driver that completes makes the release live", async (
     ),
   ).toEqual(["live"]);
 });
+
+// spec database-delete (FR-001): database.delete records the database as deleting; the removal loop (databases/remove.ts)
+// takes it off its VM and only then removes the row. Before, the row went at once and the instance stayed on the VM.
+test("database.delete marks the database deleting instead of removing its row", async () => {
+  const store = await seed();
+  await store.databases.put({
+    id: "db_1",
+    envId: "env_prod",
+    version: "18",
+    sizeClass: "small",
+    storageId: null,
+    status: "ready",
+  });
+  const handlers = buildHandlers(store, { ...defaultPorts, authenticator });
+  const exit = await callAs(handlers, "tok-owner", "database.delete", {
+    databaseId: "db_1",
+    idempotencyKey: "k-1",
+  });
+  expect(Exit.isSuccess(exit)).toBe(true);
+  expect((await store.databases.get("db_1"))?.status).toBe("deleting");
+});

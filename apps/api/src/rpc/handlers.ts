@@ -1170,7 +1170,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           localActions.databaseDelete,
           target,
         );
-        yield* Effect.promise(() => store.databases.remove(database.id));
+        yield* Effect.promise(() => store.databases.put({ ...database, status: "deleting" }));
         succeed(localActions.databaseDelete, subject(principal, target, ancestry.orgId));
         return undefined;
       }),

@@ -15,7 +15,7 @@ import { Effect, FileSystem, Layer, ManagedRuntime, Option, type Path, Schema } 
 import { applyCaddyConfig, type CaddyRefusal } from "@/exec/caddy";
 import { installCertificate } from "@/exec/certificate-install";
 import { type CommandResult, CommandRunner } from "@/exec/command";
-import { createDatabase } from "@/exec/database";
+import { createDatabase, deleteDatabase } from "@/exec/database";
 import { isRestoreOperation, runRestoreOperation } from "@/exec/database-restore";
 import { ExecLock } from "@/exec/exec-lock";
 import { provisionVault } from "@/exec/luks";
@@ -107,6 +107,7 @@ type OwnSteps = Extract<
       | "certificate.install"
       | "secrets.deliver"
       | "db.create"
+      | "db.delete"
       | "pitr.restore"
       | "pitr.start"
       | "pitr.check"
@@ -301,6 +302,10 @@ const execute = (
     }
     if (op.op === "db.create") {
       yield* createDatabase(op);
+      return op.op;
+    }
+    if (op.op === "db.delete") {
+      yield* deleteDatabase(op);
       return op.op;
     }
     if (op.op === "certificate.install") {

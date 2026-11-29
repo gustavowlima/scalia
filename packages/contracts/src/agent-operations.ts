@@ -239,6 +239,14 @@ export const DbCreateOperation = Schema.Struct({
 });
 export type DbCreateOperation = typeof DbCreateOperation.Type;
 const DbBackupCheck = Schema.Struct({ op: Schema.Literal("db.backupCheck"), instance: InstanceId });
+// Removes a managed database from its VM (spec database-delete, FR-002): the unit, its data volume, its pgBackRest directory and
+// its secrets. The backups in the storage stay. The confirmation is a literal, like disk.wipe's, so it is never sent by accident.
+export const DbDeleteOperation = Schema.Struct({
+  op: Schema.Literal("db.delete"),
+  instance: InstanceId,
+  confirm: Schema.Literal("delete-database"),
+});
+export type DbDeleteOperation = typeof DbDeleteOperation.Type;
 
 export const AgentOperation = Schema.Union([
   QuadletApply,
@@ -264,6 +272,7 @@ export const AgentOperation = Schema.Union([
   SecretsDeliver,
   DbCreateOperation,
   DbBackupCheck,
+  DbDeleteOperation,
 ]);
 export type AgentOperation = typeof AgentOperation.Type;
 
@@ -303,4 +312,5 @@ export const OPERATION_NAMES = [
   "secrets.deliver",
   "db.create",
   "db.backupCheck",
+  "db.delete",
 ] as const;

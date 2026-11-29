@@ -9,6 +9,7 @@
 import {
   DATABASE_SECRET_NAMES,
   type DbCreateOperation,
+  type DbDeleteOperation,
   databaseUnitOf,
   SECRETS_ROOT,
 } from "@scalia/contracts";
@@ -22,6 +23,8 @@ import {
   renderPostgresUnit,
 } from "@/exec/postgres";
 import { QUADLET_DIR, SUFFIX } from "@/exec/replicas";
+import type { SealVault } from "@/exec/seal";
+import { forgetSecrets } from "@/exec/secrets";
 import type { Refusal } from "@/reconcile/types";
 import { fail, message } from "@/reconcile/types";
 
@@ -116,4 +119,37 @@ export const createDatabase = (
       "the first full backup",
       repoFix,
     );
+  });
+
+// db.delete (spec database-delete, FR-002, FR-005): the instance leaves this VM. The unit stops, then its Quadlet file, its data
+// volume, its pgBackRest directory and its secrets go. Each step is safe to repeat, so a second send after a partial run
+// finishes the removal: a unit that is not loaded (systemctl exit 5) and a volume that does not exist count as gone. Nothing
+// touches the storage: the backups stay until their retention expires.
+const NOT_LOADED = 5;
+export const deleteDatabase = (
+  op: DbDeleteOperation,
+): Effect.Effect<void, DatabaseRefusal, CommandRunner | FileSystem.FileSystem | SealVault> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const runner = yield* CommandRunner;
+    const unit = databaseUnitOf(op.instance);
+    const again = "fix the cause, then send db.delete again";
+    const stopped = yield* runner.run(["systemctl", "stop", `${unit}.service`]);
+    if (stopped.exitCode !== 0 && stopped.exitCode !== NOT_LOADED)
+      return yield* Effect.fail(
+        refuse(`stopping ${unit} failed: ${stopped.output.slice(-1000)}`, again),
+      );
+    const remove = (path: string, what: string) =>
+      fs
+        .remove(path, { recursive: true, force: true })
+        .pipe(
+          Effect.mapError((error) => refuse(`could not remove ${what}: ${message(error)}`, again)),
+        );
+    yield* remove(`${QUADLET_DIR}/${unit}${SUFFIX}`, "the database unit");
+    yield* run(["systemctl", "daemon-reload"], "systemctl daemon-reload", again);
+    const volume = yield* runner.run(["podman", "volume", "exists", unit]);
+    if (volume.exitCode === 0)
+      yield* run(["podman", "volume", "rm", unit], `removing the volume ${unit}`, again);
+    yield* remove(`${DATABASE_ROOT}/${op.instance}`, "the instance directory");
+    yield* forgetSecrets(unit).pipe(Effect.mapError((refusal) => refuse(refusal.cause, again)));
   });

@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { makePanelDrizzle } from "@/db/client";
-import { managedDatabase } from "@/db/schema";
+import { databaseConsumer, managedDatabase, restoreJob } from "@/db/schema";
 
 export type DatabasePlacement = {
   readonly vmId: string | null;
@@ -20,6 +20,12 @@ export class DatabaseRows extends Context.Service<
     // Records the VM and the address once, while the database is still creating: a placement is never repeated.
     readonly place: (databaseId: string, vmId: string, ip: string) => Effect.Effect<void>;
     readonly setStatus: (databaseId: string, status: "ready" | "failed") => Effect.Effect<void>;
+    // The databases database.delete marked, with their VM (null when never placed) (spec database-delete).
+    readonly deleting: Effect.Effect<
+      ReadonlyArray<{ readonly id: string; readonly vmId: string | null }>
+    >;
+    // Removes the row with its consumer links and restore jobs, in one transaction: no half-removed database is left behind.
+    readonly remove: (databaseId: string) => Effect.Effect<void>;
   }
 >()("api/databases/DatabaseRows") {}
 
@@ -60,6 +66,21 @@ export const databaseRowsPostgres = Layer.effect(
           .update(managedDatabase)
           .set({ status, updatedAt: new Date() })
           .where(eq(managedDatabase.id, databaseId))
+          .pipe(Effect.orDie, Effect.asVoid),
+      deleting: db
+        .select({ id: managedDatabase.id, vmId: managedDatabase.vmId })
+        .from(managedDatabase)
+        .where(eq(managedDatabase.status, "deleting"))
+        .pipe(Effect.orDie),
+      remove: (databaseId) =>
+        db
+          .transaction((tx) =>
+            Effect.gen(function* () {
+              yield* tx.delete(databaseConsumer).where(eq(databaseConsumer.databaseId, databaseId));
+              yield* tx.delete(restoreJob).where(eq(restoreJob.databaseId, databaseId));
+              yield* tx.delete(managedDatabase).where(eq(managedDatabase.id, databaseId));
+            }),
+          )
           .pipe(Effect.orDie, Effect.asVoid),
     });
   }),

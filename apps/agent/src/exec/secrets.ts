@@ -196,6 +196,34 @@ export const deliverSecrets = (
     return dir;
   });
 
+// A unit leaves the VM (db.delete, spec database-delete): its entry leaves the sealed index, so a boot does not write its files
+// again, and its directory is removed. A unit with no entry and no directory changes nothing.
+export const forgetSecrets = (
+  unit: string,
+): Effect.Effect<void, SecretsRefusal, SealVault | FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const index = yield* readIndex;
+    if (unit in index) {
+      const { [unit]: _gone, ...rest } = index;
+      const vault = yield* SealVault;
+      yield* vault
+        .seal(INDEX_NAME, JSON.stringify(rest))
+        .pipe(Effect.mapError((error) => refuse("vault", error.cause, error.fix)));
+    }
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs
+      .remove(`${SECRETS_ROOT}/${unit}`, { recursive: true, force: true })
+      .pipe(
+        Effect.mapError((error) =>
+          refuse(
+            "files",
+            `could not remove the secrets of ${unit}: ${message(error)}`,
+            "check that the agent runs as root",
+          ),
+        ),
+      );
+  });
+
 // Boot (before the panel is reachable): reads the sealed index and refills every unit's directory. Returns the
 // directories. A unit whose sealed copy is damaged fails the whole restore, so the error names the cause.
 export const restoreSecrets: Effect.Effect<
