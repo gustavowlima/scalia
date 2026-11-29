@@ -428,6 +428,14 @@ test("replica.stop stops a replica that runs here, and refuses one that does not
   expect(absent.calls.filter((args) => args[0] === "systemctl" && args[1] === "stop")).toEqual([]);
 });
 
+// Bug replica-stop-keeps-unit: replica.stop only stopped the unit. Its Quadlet file stayed, with WantedBy=multi-user.target, so a
+// reboot started every stopped replica again, on an address a live replica may have been given since. The stop removes the file.
+test("replica.stop removes the replica's Quadlet file after the unit stops", async () => {
+  const running = hostFor({ running: ["web-1"] });
+  expect(await running.run(replicaStop)).toEqual({ ok: true, op: "replica.stop" });
+  expect(running.removed).toContain("/etc/containers/systemd/web-1.container");
+});
+
 test("two requests that touch the same replica run one after the other: the second waits for the first", async () => {
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {

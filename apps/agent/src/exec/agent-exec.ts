@@ -236,9 +236,14 @@ const planFor = (
       return wireguardPlan(op).pipe(
         Effect.mapError((refusal) => executorRefusal(refusal.cause, refusal.fix)),
       );
+    // The Quadlet file goes once the unit stopped (bug replica-stop-keeps-unit): it is WantedBy=multi-user.target, so a reboot
+    // would start the replica again. ponytail: the generated unit stays loaded until the next daemon-reload (quadlet.apply runs one).
     case "replica.stop":
       return checkReplicaStop(op).pipe(
-        Effect.as(planOperation({ op: "service.stop", unit: op.replicaId })),
+        Effect.as({
+          ...planOperation({ op: "service.stop", unit: op.replicaId }),
+          removes: [`${QUADLET_DIR}/${op.replicaId}.container`],
+        }),
       );
     default:
       return Effect.succeed(planOperation(op));
@@ -352,7 +357,7 @@ const execute = (
             Effect.fail(
               executorRefusal(
                 `${op.op} could not remove ${path}: ${message(error)}`,
-                "check that agent-exec, running as root, can remove the path; the wipe is not complete",
+                `check that agent-exec, running as root, can remove the path, then send ${op.op} again`,
               ),
             ),
           ),
