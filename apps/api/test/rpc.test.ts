@@ -290,19 +290,31 @@ test("a viewer cannot set the platform values: Forbidden, and the denial is reco
   }
 });
 
-test("service.update with a field this feature does not implement keeps NotImplemented", async () => {
+// FR-022: the web drawer edits port, replicas, exposure and health check. Before, service.update answered NotImplemented for
+// them (the drawer showed "Something went wrong"); now they are recorded with the platform values, and apply at the next deploy.
+test("service.update records port, replicas, exposure and health check with the platform values", async () => {
   const store = await seededStore();
   await fullService(store);
   const { url, dispose } = await serve(store);
   try {
+    const healthCheck = { path: "/ready", intervalSeconds: 5, timeoutSeconds: 1, threshold: 2 };
     const exit = await callAs(url, "tok-owner", "service.update", {
       serviceId: "svc_full",
       port: 9090,
+      replicas: 3,
+      exposed: false,
+      healthCheck,
       runUser: 10001,
       idempotencyKey: "k-platform-3",
     });
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect((await store.services.get("svc_full"))?.runUser).toBeUndefined();
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(await store.services.get("svc_full")).toMatchObject({
+      port: 9090,
+      replicas: 3,
+      exposed: false,
+      healthCheck,
+      runUser: 10001,
+    });
   } finally {
     await dispose();
   }

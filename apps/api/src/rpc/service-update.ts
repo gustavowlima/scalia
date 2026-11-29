@@ -1,12 +1,13 @@
-// service.update for the three platform values (spec 003, Decision 3). The other update fields (port, replicas, exposed,
-// healthCheck) are not implemented yet and keep their NotImplemented answer; this procedure checks for them first.
+// service.update (FR-022): the three platform values (spec 003, Decision 3) and the service settings: port, replicas, exposure
+// and health check. The settings are recorded and take effect at the next deploy: the running release keeps its replicas, and
+// the next deploy places, probes and routes by the recorded values (the engine reads them when it starts).
 // The procedure lives here, not in handlers.ts, which is already over the file-size limit (AGENTS.md): the handler only
 // calls updateServiceValues.
 import { NotFound, type ServiceUpdateRequest } from "@scalia/contracts";
 import { Effect } from "effect";
 import { serviceUpdate } from "@/audit/actions";
+import { recordSuccess } from "@/audit/record";
 import { authorizeCall, required, serviceTarget, subject } from "@/rpc/access";
-import { NotImplemented } from "@/rpc/errors";
 import {
   auditPlatformChanges,
   checkCommandLength,
@@ -15,11 +16,18 @@ import {
 import type { Principal } from "@/rpc/ports";
 import type { ServiceRecord, Store } from "@/rpc/store";
 
-const OTHER_UPDATE_FIELDS = ["port", "replicas", "exposed", "healthCheck"] as const;
-
-// The fields the request sets that this feature does not implement (empty when only platform values are sent).
-export const unimplementedUpdateFields = (payload: ServiceUpdateRequest): ReadonlyArray<string> =>
-  OTHER_UPDATE_FIELDS.filter((field) => payload[field] !== undefined);
+// The settings the request changes, for the audit: each names the field and its old and new value (none is secret).
+const settingChanges = (
+  current: ServiceRecord,
+  payload: ServiceUpdateRequest,
+): ReadonlyArray<string> =>
+  (["port", "replicas", "exposed", "healthCheck"] as const).flatMap((field) => {
+    const next = payload[field];
+    if (next === undefined || JSON.stringify(next) === JSON.stringify(current[field])) return [];
+    return [
+      `field=${field} from=${JSON.stringify(current[field] ?? null)} to=${JSON.stringify(next)}`,
+    ];
+  });
 
 // Writes the platform values the request carries; a value it does not carry is kept as recorded. A refused command is
 // never written.
@@ -35,13 +43,16 @@ const applyPlatformUpdate = (store: Store, current: ServiceRecord, payload: Serv
       ...(payload.command === undefined ? {} : { command: payload.command }),
       ...(payload.runUser === undefined ? {} : { runUser: payload.runUser }),
       ...(payload.pidsLimit === undefined ? {} : { pidsLimit: payload.pidsLimit }),
+      ...(payload.port === undefined ? {} : { port: payload.port }),
+      ...(payload.replicas === undefined ? {} : { replicas: payload.replicas }),
+      ...(payload.exposed === undefined ? {} : { exposed: payload.exposed }),
+      ...(payload.healthCheck === undefined ? {} : { healthCheck: payload.healthCheck }),
     };
     yield* Effect.promise(() => store.services.put(updated));
     return { updated, changes };
   });
 
-// The whole service.update: the service must exist, the caller must be allowed to manage it, the other fields are refused as
-// not implemented, the platform values are written and audited, and the updated service is returned as the contract's
+// The whole service.update: the service must exist, the caller must be allowed to manage it, the values are written and audited, and the updated service is returned as the contract's
 // Service (toView: the handler's view of a record; empty when the record is not complete enough to read back).
 export const updateServiceValues = <A>(
   store: Store,
@@ -59,16 +70,11 @@ export const updateServiceValues = <A>(
     const target = { type: "service", id: current.id };
     const ancestry = yield* Effect.promise(() => serviceTarget(store, current));
     yield* authorizeCall(store, principal, "service.update", ancestry, serviceUpdate, target);
-    const unimplemented = unimplementedUpdateFields(payload);
-    if (unimplemented.length > 0)
-      return yield* Effect.die(
-        new NotImplemented({
-          cause: `service.update: ${unimplemented.join(", ")} not implemented yet`,
-          fix: "Send only command, runUser and pidsLimit",
-        }),
-      );
+    const settings = settingChanges(current, payload);
     const { updated, changes } = yield* applyPlatformUpdate(store, current, payload);
-    auditPlatformChanges(subject(principal, target, ancestry.orgId), changes);
+    const who = subject(principal, target, ancestry.orgId);
+    auditPlatformChanges(who, changes);
+    for (const detail of settings) recordSuccess(serviceUpdate, who, detail);
     const [view] = toView(updated);
     if (view === undefined)
       return yield* Effect.fail(

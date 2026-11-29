@@ -1657,9 +1657,11 @@ export const buildHandlers = (store: Store, ports: Ports) => {
 };
 
 // Handler layer for PanelRpc. Requires the store and the caller principal per request; the driver ports take their default wiring.
-// Overrides apply to the default ports only in tests and the e2e harness (apps/api/test/support). Production passes none.
+// server.ts passes the production ports it builds (index.ts); tests and the e2e harness (apps/api/test/support) pass fakes.
 export const panelHandlers = (
-  overrides: Partial<Pick<Ports, "replicas" | "issue" | "metrics" | "keys" | "storage">> = {},
+  overrides: Partial<
+    Pick<Ports, "replicas" | "issue" | "metrics" | "keys" | "storage" | "restore">
+  > = {},
 ) =>
   PanelRpc.toLayer(
     Effect.gen(function* () {

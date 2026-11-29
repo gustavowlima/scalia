@@ -131,6 +131,10 @@ export function ServiceDrawer({
           }
         >
           {refusal && <ErrorNotice error={refusal} />}
+          {changed && (
+            // service.update records the settings; the running release keeps its replicas until the next deploy (FR-022).
+            <p className="text-small text-text-muted">Saved changes apply at the next deploy.</p>
+          )}
           <TabsContent value="source">
             <SourceTab serviceId={serviceId} canDeploy={canEdit} />
           </TabsContent>
