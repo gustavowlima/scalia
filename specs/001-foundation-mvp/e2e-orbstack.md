@@ -145,3 +145,24 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
   réplicas: `install.sh --check` recusa uma faixa já configurada com menos de 4194304 ids.
 - Ambiente (não é produto): o gVisor copiado precisa dos auxiliares de `/usr/bin/gvisor-bin`, e o gerador `lxc` do OrbStack põe
   um drop-in em todo serviço, que o agente recusa com razão. Os dois foram resolvidos à mão nas máquinas novas.
+
+## Plano de controle em alta disponibilidade (specs control-install e registry-pull, 29/11/2026)
+
+Três máquinas novas Ubuntu 26.04 (scalia-c1, scalia-c2, scalia-wit), instaladas só com `packaging/control/bundle.sh`,
+`build-panel.sh` e `install.sh`:
+
+- etcd com três membros (mTLS) saudável; Patroni elegeu c1 e c2 replica por streaming (lag 0). `scalia init` rodou em c1 com
+  os binários dos passos (`SCALIA_INIT_STEPS_DIR`); KEK e CA dos agentes copiados para c2; os dois painéis com `/health` 200.
+- Login de administrador (2FA) e `scalia login` pela CLI pelo proxy de c2; um agente (w3, Ubuntu 24.04) registrou pelo proxy de
+  c1 e ficou `ready`.
+- Failover: c1 desligada às 17:13:11; c2 virou líder às 17:13:40 (~29 s). Leitura (`vm list`) e escrita (`vm token`) pelo painel
+  de c2. c1 religada voltou como réplica por streaming (lag 0), com todos os serviços ativos.
+- Zot com S3 (SeaweedFS de teste): push do CI com o certificado `ci-push` pelo proxy de c1; a mesma imagem servida pelo proxy de
+  c2 (bucket compartilhado); cliente sem certificado recusado no handshake. A VM w3 (`--registry-host`) puxou a imagem com o
+  próprio certificado: chave em `/run/scalia/registry` (tmpfs, 0600), `/etc/containers/certs.d` só com links.
+- Achado e corrigido no caminho: Patroni (Python 3.13) exige Authority Key Identifier nos certificados; o gateway HTTP do etcd
+  usa o certificado de servidor como cliente (`clientAuth`); `python3-etcd` (não `python3-etcd3`); Zot recusa dedupe com S3 sem
+  cache remoto; o binário do Caddy tem capability de arquivo (`NET_BIND_SERVICE` precisa ficar no conjunto); o roteador HAProxy
+  não checava os servidores (faltava `check`) e mandava conexões à réplica, achado graças ao log de requisições com falha do
+  painel (bug `silent-http-500`); o painel passou a querer (não exigir) o passo de migração.
+- Ambiente: o host ficou sem memória com onze máquinas e um Zot em laço de reinício; w3 foi parada enquanto isso.

@@ -65,6 +65,11 @@ export type ExecLinkService = {
   >;
   readonly keysProvision: () => Effect.Effect<VmPublicKeys, ExecLinkError>;
   readonly identityKey: () => Effect.Effect<string, ExecLinkError>;
+  // spec registry-pull: agent-exec writes Podman's client credentials for the registry host from this certificate.
+  readonly registryCredentials: (
+    host: string,
+    certificatePem: string,
+  ) => Effect.Effect<void, ExecLinkError>;
   // The replica's newest lines (agent-exec runs podman logs). A poll, not a stream: one request, one reply.
   readonly replicaLogs: (
     query: Omit<ReplicaLogsQuery, "op">,
@@ -219,6 +224,14 @@ export const makeExecLink = (socketPath: string): ExecLinkService => ({
           : Effect.fail(unexpected("identity.key", reply)),
       ),
     ),
+  registryCredentials: (host, certificatePem) =>
+    call(socketPath, { op: "registry.credentials", host, certificatePem }).pipe(
+      Effect.flatMap((reply) =>
+        reply.op === "registry.credentials"
+          ? Effect.void
+          : Effect.fail(unexpected("registry.credentials", reply)),
+      ),
+    ),
   replicaLogs: (query) =>
     call(socketPath, { ...query, op: "replica.logs" }).pipe(
       Effect.flatMap((reply) =>
@@ -255,6 +268,8 @@ export const retryingLink = (
     hostProbe: () => retried(link.hostProbe()),
     keysProvision: () => retried(link.keysProvision()),
     identityKey: () => retried(link.identityKey()),
+    registryCredentials: (host, certificatePem) =>
+      retried(link.registryCredentials(host, certificatePem)),
     replicaLogs: (query) => retried(link.replicaLogs(query)),
     replicaStats: (replicaId) => retried(link.replicaStats(replicaId)),
   };

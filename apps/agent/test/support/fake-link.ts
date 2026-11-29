@@ -93,6 +93,11 @@ export const fakeLink = (answers: FakeLinkAnswers = {}) => {
     hostProbe: () => query("host.probe", answers.host),
     keysProvision: () => query("keys.provision", answers.keys),
     identityKey: () => query("identity.key", answers.identityKey),
+    registryCredentials: (host) =>
+      attempt(`registry.credentials ${host}`, () => {
+        const refused = refusedBy("registry.credentials");
+        return refused === undefined ? Effect.void : Effect.fail(refused);
+      }),
     replicaStats: (replicaId) =>
       attempt(`replica.stats ${replicaId}`, () => {
         const stats = answers.stats?.[replicaId];

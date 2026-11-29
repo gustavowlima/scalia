@@ -25,6 +25,7 @@ export const QUERY_NAMES = [
   "identity.key",
   "replica.logs",
   "replica.stats",
+  "registry.credentials",
 ] as const;
 
 const Query = <Op extends string>(op: Op) => Schema.Struct({ op: Schema.Literal(op) });
@@ -57,6 +58,22 @@ export const ReplicaStats = Schema.Struct({
 });
 export type ReplicaStats = typeof ReplicaStats.Type;
 
+// spec registry-pull: agent-net gives agent-exec the registry host and the VM's current certificate; agent-exec adds the
+// identity key from the vault and writes Podman's client credentials for that host (RAM only, linked from certs.d).
+export const RegistryCredentialsQuery = Schema.Struct({
+  op: Schema.Literal("registry.credentials"),
+  // hostname[:port], lowercase: it names a directory under /etc/containers/certs.d.
+  host: Schema.String.check(
+    Schema.isPattern(/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$/),
+  ),
+  certificatePem: Schema.String.check(
+    Schema.isPattern(
+      /^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+-----END CERTIFICATE-----\n?$/,
+    ),
+  ),
+});
+export type RegistryCredentialsQuery = typeof RegistryCredentialsQuery.Type;
+
 export const ExecQuery = Schema.Union([
   Query("replicas.list"),
   Query("secrets.restore"),
@@ -65,6 +82,7 @@ export const ExecQuery = Schema.Union([
   Query("identity.key"),
   ReplicaLogsQuery,
   ReplicaStatsQuery,
+  RegistryCredentialsQuery,
 ]);
 export type ExecQuery = typeof ExecQuery.Type;
 
@@ -73,7 +91,7 @@ export const ExecRequest = Schema.Union([AgentOperation, ExecQuery]);
 export type ExecRequest = typeof ExecRequest.Type;
 
 // The names an operation or secrets.restore answers with: the operation list and the one query that answers this way.
-const ACKNOWLEDGED = [...OPERATION_NAMES, "secrets.restore"] as const;
+const ACKNOWLEDGED = [...OPERATION_NAMES, "secrets.restore", "registry.credentials"] as const;
 
 export const EXEC_REQUEST_NAMES: ReadonlyArray<string> = [...OPERATION_NAMES, ...QUERY_NAMES];
 

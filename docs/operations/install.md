@@ -1,8 +1,8 @@
 # Installation
 
-Status: **pending**. Installation does not work end to end yet. `scalia init` does not exist as a command (T021), the control VMs have no installer yet (T023 to T026; their units and configs are in `packaging/control/`), the agent link has not run against a control VM (T028), and CLI login is a stub (T052).
+Status: **validated on OrbStack**. The agent installer (section 5) and the control plane installer (section 6) ran on fresh machines (`specs/001-foundation-mvp/e2e-orbstack.md`), with a Patroni failover. Login uses the device flow (`scalia login`); OIDC SSO (T047) is postponed.
 
-This guide follows ADR-024 (topology), ADR-029 (Postgres with Patroni and a witness VM), and ADR-030 (storage per organization). The init plan exists in code (`apps/api/src/init/plan.ts`, `planInit`): it lists the steps as data and holds no key material. The runner that executes it does not exist yet. When it does, check this guide against it.
+This guide follows ADR-024 (topology), ADR-029 (Postgres with Patroni and a witness VM), and ADR-030 (storage per organization). `scalia init` (`apps/cli/src/init/`) runs the init plan; on an installed control node it runs the step binaries from `SCALIA_INIT_STEPS_DIR` (section 6).
 
 The reference for each process is in [processes.md](processes.md): the panel, the two agent processes, their variables, the systemd units and the first-boot order. The TLS proxy in front of the panel and the registration flow are in [panel-proxy.md](panel-proxy.md). The Caddy version the images pin is checked in [caddy-version.md](caddy-version.md).
 
@@ -10,9 +10,9 @@ The reference for each process is in [processes.md](processes.md): the panel, th
 
 | Item | Purpose | Status |
 |---|---|---|
-| 2 control VMs (role `control`) | Panel, its migrate step and TLS proxy (stateless, two instances), panel Postgres (primary and standby), etcd, Zot | Pending: T023, T025, T026, T028 (images build; the proxy is in the image, not yet run on a VM) |
-| 1 witness VM | Third etcd member (ADR-029) | Pending: T024 |
-| S3 bucket with Object Lock | Backups of the panel and of databases (ADR-030) | Pending: T064 (validation and Object Lock) |
+| 2 control VMs (role `control`) | Panel, its migrate step and TLS proxy (stateless, two instances), panel Postgres (primary and standby), etcd, Zot | `packaging/control/install.sh` (section 6) |
+| 1 witness VM | Third etcd member (ADR-029) | `install.sh` with the witness directory (section 6) |
+| S3 bucket with Object Lock | Backups of the panel and of databases (ADR-030) | `scalia storage connect` validates it and detects Object Lock (T064) |
 | OIDC provider | SSO login with 2FA (RF-02) | Partial: T047 (device flow), T052 (CLI) |
 | Cloudflare zone (optional) | Tunnel and Cloudflare Access (RF-32, RF-33) | Phase 2, no phase 1 task |
 | App VMs (roles `worker`, `edge`) | Run the apps | Any systemd Linux host with Podman 4.4 or newer; `packaging/agent/install.sh` installs the agent (spec `os-agnostic-hosts`) |
@@ -32,10 +32,10 @@ Rules:
 3. The migrate unit applies the database migrations on its own before the panel starts (`scalia-panel-migrate.service`, [processes.md](processes.md#schema-step-migrate)); the panel refuses to start while any migration is pending.
 4. Agents trust the cluster's control CA (`<bundle>/ca/ca.crt`, `install.sh --panel-ca` on the VMs) and reach the panel through either proxy on port 8443.
 5. Optional panel settings (`SCALIA_POSTGRES_IMAGE`, telemetry, ACME, Cloudflare) go in a file passed with `--panel-env`.
-6. Log in to the CLI with the device flow (pending, T047 and T052). The CLI does not connect to a panel yet.
+6. Log in to the CLI with the device flow: `scalia login --panel https://<PANEL_HOST>:8443`, approved in the panel by a user with 2FA (T052). OIDC SSO is postponed (T047).
 7. Create the app VMs on any systemd Linux distribution (section 5). Issue an enrollment token as described in the [VM runbook](runbook-vm.md), save it to a file, and run `install.sh` with it. Registration writes the VM's identity. The link to the panel starts after registration, once the agent presents its certificate.
 8. Remove `SCALIA_REGISTRATION_TOKEN` from `/etc/scalia/agent.env` after the VM has registered, and restart `scalia-agent-net.service`. Running `install.sh` again without `--token-file` does the same: it rewrites `agent.env` and keeps the VM's identity.
-9. Each organization connects its own storage with `scalia storage connect`. Validation is pending (T064).
+9. Each organization connects its own storage with `scalia storage connect`, which writes, reads, lists and deletes a test object and reports Object Lock (T064).
 
 ## 3. What `scalia init` does
 
@@ -73,6 +73,8 @@ The operating system is the operator's choice; Scalia ships only its agent (spec
 
    On an edge VM add `--edge --caddy-image <registry>/scalia/caddy@sha256:...`. The token is read from a file, never from the command line.
 
+   `--registry-host zot.example.com:5443` names the Zot proxy: the VM then pulls with its own certificate (the proxy maps `CN=vm-<id>` to Zot's read-only user); the identity key is only ever written to RAM for it.
+
    `--vault` picks where the VM's secrets are sealed: `luks` (the default) and `tpm2` need a usable TPM; `file` keeps the key on the root disk and needs `--vault-confirm root-disk-file-vault`. The agent provisions the vault on its first start and opens the volume itself.
 3. What it installs: the `scalia-agent` user (`sysusers.d`), the directories (`tmpfiles.d`), the kernel settings, the container runtimes (`crun`, `runsc`), the `containers` id ranges in `/etc/subuid` and `/etc/subgid` that `UserNS=auto` takes each replica's ids from (added only when absent), `agent-exec` as a host unit running as root, and `agent-net` (and Caddy on an edge) as Podman Quadlet services. Their units are listed in [processes.md](processes.md#3-systemd-units).
 4. Upgrade: run `install.sh` again with the new binary and image digests. It restarts `agent-exec` and `agent-net` on the new versions, keeps `/var/lib/scalia` and `/var/lib/scalia-exec` (identity, vault, replicas) and the vault choice in `agent.env`, and drops a registration token once the VM has registered.
@@ -106,4 +108,4 @@ Two control nodes and a witness (ADR-029), each any systemd Linux host (spec `co
 
 ## Pending on this page
 
-T020 and T021 (KEK sealing, `scalia init` command and runner, the CA files for the panel), T026 (agent pulls through the Zot proxy), T028 (the agent link and the proxy on a control VM; the proxy is in the image), T047 and T052 (login), T064 (storage), T075 (`scalia vm token`, see the VM runbook).
+T047 (OIDC SSO, postponed by the developer).

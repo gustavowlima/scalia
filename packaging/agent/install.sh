@@ -7,16 +7,17 @@
 #   sudo ./install.sh --panel-url https://panel.example.com:8443 --panel-ca panel-ca.pem \
 #     --agent-exec ./agent-exec --agent-net-image registry.example.com/scalia/agent-net@sha256:... \
 #     [--token-file token.txt] [--edge --caddy-image registry.example.com/scalia/caddy@sha256:...] [--check]
-#     [--vault luks|tpm2|file [--vault-confirm root-disk-file-vault]]
+#     [--vault luks|tpm2|file [--vault-confirm root-disk-file-vault]] [--registry-host zot.example.com:5443]
 #
 # --vault picks where the VM's secrets are sealed (default luks; luks and tpm2 need a usable TPM). file keeps the key on the root
 # disk and needs the confirm word; the agent checks it. An upgrade without --vault keeps the choice already in agent.env.
+# --registry-host names the Zot proxy the VM pulls from with its own certificate (spec registry-pull); kept on upgrade too.
 #
 # The registration token is read from a file, never from the command line (it would land in the shell history and in ps).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PANEL_URL="" PANEL_CA="" TOKEN_FILE="" AGENT_EXEC="" AGENT_NET_IMAGE="" CADDY_IMAGE="" EDGE=0 CHECK_ONLY=0 VAULT="" VAULT_CONFIRM=""
+PANEL_URL="" PANEL_CA="" TOKEN_FILE="" AGENT_EXEC="" AGENT_NET_IMAGE="" CADDY_IMAGE="" EDGE=0 CHECK_ONLY=0 VAULT="" VAULT_CONFIRM="" REGISTRY_HOST=""
 
 die() { echo "install.sh: $1" >&2; exit 1; }
 while [ $# -gt 0 ]; do
@@ -28,10 +29,11 @@ while [ $# -gt 0 ]; do
     --agent-net-image) AGENT_NET_IMAGE="${2:-}"; shift 2 ;;
     --caddy-image) CADDY_IMAGE="${2:-}"; shift 2 ;;
     --vault) VAULT="${2:-}"; shift 2 ;;
+    --registry-host) REGISTRY_HOST="${2:-}"; shift 2 ;;
     --vault-confirm) VAULT_CONFIRM="${2:-}"; shift 2 ;;
     --edge) EDGE=1; shift ;;
     --check) CHECK_ONLY=1; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -125,11 +127,15 @@ SCALIA_VAULT_CONFIRM=$VAULT_CONFIRM"
 elif [ -f "$env_file" ] && grep -q '^SCALIA_VAULT=' "$env_file"; then
   vault_lines="$(grep '^SCALIA_VAULT' "$env_file")"
 fi
+registry_line=""
+if [ -n "$REGISTRY_HOST" ]; then registry_line="SCALIA_REGISTRY_HOST=$REGISTRY_HOST"
+elif [ -f "$env_file" ]; then registry_line="$(grep '^SCALIA_REGISTRY_HOST=' "$env_file" || true)"; fi
 umask 027
 {
   echo "SCALIA_PANEL_URL=$PANEL_URL"
   echo "SCALIA_PANEL_CA_FILE=/etc/scalia/panel-ca.pem"
   printf '%s\n' "$vault_lines"
+  [ -z "$registry_line" ] || echo "$registry_line"
   [ -z "$token_line" ] || echo "$token_line"
 } > "$env_file.new"
 chown root:scalia-agent "$env_file.new"

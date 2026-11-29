@@ -15,6 +15,7 @@ import {
   provisionKeyPair,
 } from "@/exec/keys";
 import { Redactor } from "@/exec/redact";
+import { writeRegistryCredentials } from "@/exec/registry";
 import { readReplicaStats } from "@/exec/replica-stats";
 import { listReplicas } from "@/exec/replicas";
 import { restoreSecrets } from "@/exec/secrets";
@@ -103,6 +104,11 @@ export const runQuery = (
     case "replica.stats":
       return readReplicaStats(query).pipe(
         Effect.map((stats): ExecSuccess => ({ ok: true, op: "replica.stats", stats })),
+        Effect.mapError(refuse),
+      );
+    case "registry.credentials":
+      return writeRegistryCredentials(query).pipe(
+        Effect.map((): ExecSuccess => ({ ok: true, op: "registry.credentials" })),
         Effect.mapError(refuse),
       );
     case "identity.key":

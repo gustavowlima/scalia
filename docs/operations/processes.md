@@ -1,6 +1,6 @@
 # Processes: panel and agent
 
-Status: **partial**. This page is the reference for the processes an operator runs: the panel (`apps/api`) on the control VMs, and the agent (`apps/agent`) on the app VMs, which is two processes: `agent-net` (unprivileged) and `agent-exec` (root). Every variable name, flag, path and unit name below was checked against the code and the image files. The steps that bring the VMs up are in the [install guide](install.md). The TLS proxy in front of the panel and the registration flow are in [panel-proxy.md](panel-proxy.md). The VM runbook is [runbook-vm.md](runbook-vm.md).
+Status: **checked on OrbStack** (agent and control plane installers, `specs/001-foundation-mvp/e2e-orbstack.md`). This page is the reference for the processes an operator runs: the panel (`apps/api`) on the control VMs, and the agent (`apps/agent`) on the app VMs, which is two processes: `agent-net` (unprivileged) and `agent-exec` (root). Every variable name, flag, path and unit name below was checked against the code and the files in `packaging/`. The steps that bring the VMs up are in the [install guide](install.md). The TLS proxy in front of the panel and the registration flow are in [panel-proxy.md](panel-proxy.md). The VM runbook is [runbook-vm.md](runbook-vm.md).
 
 ## 1. Panel
 
@@ -93,6 +93,7 @@ Each setting is a flag or an environment variable. A flag wins over the variable
 | Exec socket | `--exec-socket` | `SCALIA_EXEC_SOCKET` | `/run/scalia/agent-exec.sock` | not an absolute path |
 | DNS server bind | `--dns-bind` | `SCALIA_DNS_BIND` | unset: DNS is off | not `IPv4:port`, for example `10.96.0.1:53` (the bridge gateway) |
 | Registration token | not a flag | `SCALIA_REGISTRATION_TOKEN` | unset | never refused. Environment only, so the token does not show in the process list |
+| Image registry | not a flag | `SCALIA_REGISTRY_HOST` | unset: no registry credentials | refused by agent-exec when not `hostname[:port]`. With it, agent-exec writes Podman's client credentials for that host from the VM's certificate (spec `registry-pull`): the key, certificate and panel CA in `/run/scalia/registry/<host>` (RAM), linked from `/etc/containers/certs.d/<host>/`; again after each renewal |
 
 Notes:
 

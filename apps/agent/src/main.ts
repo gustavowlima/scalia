@@ -69,6 +69,9 @@ export type AgentConfig = {
   readonly panelCaFile?: string;
   // The sealed vault's backend, sent to agent-exec on the first start (SCALIA_VAULT, default luks; see loadConfig).
   readonly vault: VaultProvisionOperation;
+  // spec registry-pull: the image registry the VM presents its certificate to (SCALIA_REGISTRY_HOST, hostname[:port]); unset
+  // writes no registry credentials. agent-exec checks the form.
+  readonly registryHost?: string;
 };
 
 export type ConfigRefusal = { readonly cause: string; readonly fix: string };
@@ -188,6 +191,9 @@ export const loadConfig = (
         ? {}
         : { panelCaFile: env.SCALIA_PANEL_CA_FILE }),
       vault: vault.value,
+      ...(env.SCALIA_REGISTRY_HOST === undefined || env.SCALIA_REGISTRY_HOST === ""
+        ? {}
+        : { registryHost: env.SCALIA_REGISTRY_HOST }),
     },
   };
 };
@@ -559,6 +565,25 @@ export const runAgent = (
       ),
     );
 
+    // The registry credentials (spec registry-pull): written from the current certificate at start and after every renewal or
+    // re-enrollment (withIdentity restarts this when identity.json changes), then nothing until the next change.
+    const registryHost = config.registryHost;
+    const registry =
+      registryHost === undefined
+        ? Effect.void
+        : supervise(
+            "registry credentials",
+            say,
+            withIdentity((identity) =>
+              deps.link
+                .registryCredentials(registryHost, identity.cert)
+                .pipe(
+                  Effect.andThen(say("info", `registry credentials written for ${registryHost}`)),
+                  Effect.andThen(Effect.never),
+                ),
+            ),
+          );
+
     // The certificate renewal (T028): the identity lives 24 h, so it is renewed over the link once half its life has passed.
     // Each round reads the current certificate, so a renewed one is presented from the next round and connection on.
     const renewal = supervise(
@@ -592,9 +617,12 @@ export const runAgent = (
       ),
     );
 
-    yield* Effect.all([register, provision, link, dns, logs, logPush, metricsPush, renewal], {
-      concurrency: "unbounded",
-    });
+    yield* Effect.all(
+      [register, provision, link, dns, logs, logPush, metricsPush, renewal, registry],
+      {
+        concurrency: "unbounded",
+      },
+    );
     return yield* Effect.never;
   }).pipe(Effect.provide(LogWindows.layer));
 
