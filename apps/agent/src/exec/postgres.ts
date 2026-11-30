@@ -85,7 +85,9 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     "PodmanArgs=--runtime=crun",
     "DropCapability=ALL",
     ...POSTGRES_CAPABILITIES.map((cap) => `AddCapability=${cap}`),
-    "NoNewPrivileges=true",
+    // No NoNewPrivileges: with no_new_privs the container runs under the stacked AppArmor label containers-default//&crun, whose
+    // profile denies the signals between Postgres processes, so Postgres hangs on AppArmor hosts (bug database-nnp-apparmor).
+    // The container still starts as root with only the capabilities above, in its own user namespace, and gosu drops to postgres.
     `PidsLimit=${spec.pidsLimit}`,
     "Environment=POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD",
     // idmap: the files are stored as the container sees them, so the next start opens them under whatever uid range UserNS=auto
