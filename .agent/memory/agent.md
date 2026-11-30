@@ -9,7 +9,7 @@ updated: 2026-11-27
 - Each operation becomes an argv array (`planOperation`). Unit names must match a strict pattern. No shell string is built.
 - Socket framing: one JSON request per line, at most 64 KiB (`MAX_LINE_BYTES`).
 - Replica units (`renderReplicaUnit` in `apps/agent/src/exec/quadlet.ts`): image pinned by digest (tags refused), `PodmanArgs=--runtime=runsc`, `DropCapability=ALL`, `NoNewPrivileges`, `ReadOnly`, tmpfs `/tmp`, non-root `User`, `Restart=always`.
-- Managed Postgres units (`apps/agent/src/exec/postgres.ts`) use `--runtime=runc`, the trusted level (ADR-014, ADR-029).
+- Managed Postgres units (`apps/agent/src/exec/postgres.ts`) use `--runtime=crun`, the trusted level (ADR-014, ADR-029), and no `NoNewPrivileges` (AppArmor hangs Postgres with it).
 - Log lines are redacted before they leave the host (`apps/agent/src/exec/redact.ts`): exact secret values, longest first, then token shapes.
 - Boot recovery runs before the agent contacts the panel, from saved desired state (`apps/agent/src/reconcile/boot.ts`, `store.ts`).
 - Image signature gate: `verifyImageSignature` in `apps/agent/src/exec/verify-image.ts` accepts only digest references and a key the organization trusts (ADR-008). Nothing calls it yet.

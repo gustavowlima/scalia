@@ -41,12 +41,7 @@ test("unit runs under crun with the trusted hardening flags", () => {
     expect(text).toContain(line);
   }
   expect(text).not.toContain("runsc");
-});
-
-// Bug database-nnp-apparmor: with no_new_privs the container runs under the stacked AppArmor label containers-default//&crun,
-// whose profile denies the signals between Postgres processes, and Postgres never starts on an AppArmor host (Ubuntu 24.04).
-test("the database unit does not set NoNewPrivileges, which hangs Postgres under AppArmor", () => {
-  expect(renderPostgresUnit(op)).not.toContain("NoNewPrivileges");
+  expect(text).not.toContain("NoNewPrivileges"); // hangs Postgres under AppArmor (database-nnp-apparmor)
 });
 
 test("the secrets come from the unit's directory, read-only, and the WAL is archived by pgBackRest", () => {

@@ -1,6 +1,7 @@
 // Quadlet unit and pgBackRest config for one managed Postgres instance (T067, ADR-014, ADR-029, ADR-030). It runs under crun,
 // the `trusted` level, which is allowed only for platform-managed databases. It keeps the hardening that does not depend on
-// the runtime: no privilege, no Docker socket, user namespace remap, and capabilities dropped to the minimum Postgres needs.
+// the runtime: no Docker socket, user namespace remap, and capabilities dropped to the minimum Postgres needs. It does not
+// set NoNewPrivileges (see the comment in renderPostgresUnit).
 // Values come from a validated db.create operation and are checked again here; nothing is shell-escaped.
 import {
   CONTAINER_USERNS,
@@ -85,9 +86,7 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
     "PodmanArgs=--runtime=crun",
     "DropCapability=ALL",
     ...POSTGRES_CAPABILITIES.map((cap) => `AddCapability=${cap}`),
-    // No NoNewPrivileges: with no_new_privs the container runs under the stacked AppArmor label containers-default//&crun, whose
-    // profile denies the signals between Postgres processes, so Postgres hangs on AppArmor hosts (bug database-nnp-apparmor).
-    // The container still starts as root with only the capabilities above, in its own user namespace, and gosu drops to postgres.
+    // No NoNewPrivileges: AppArmor's containers-default//&crun denies Postgres's inter-process signals (bug database-nnp-apparmor).
     `PidsLimit=${spec.pidsLimit}`,
     "Environment=POSTGRES_PASSWORD_FILE=/run/secrets/POSTGRES_PASSWORD",
     // idmap: the files are stored as the container sees them, so the next start opens them under whatever uid range UserNS=auto
