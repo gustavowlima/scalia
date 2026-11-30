@@ -13,6 +13,11 @@ const restored = crypto.randomUUID();
 const discarded = crypto.randomUUID();
 const unit = `scalia-db-${source}`;
 const [endpoint = "", port = "443"] = (process.env.SCALIA_DB_TEST_S3 ?? "").split(":");
+// The bucket and region default to the OrbStack store; a real provider's come from SCALIA_DB_TEST_BUCKET and _REGION.
+const bucket = process.env.SCALIA_DB_TEST_BUCKET ?? "scalia-backups";
+const region = process.env.SCALIA_DB_TEST_REGION ?? "us-east-1";
+// A remote S3 takes minutes per backup and restore (one object per file): the Magalu run needed about 17 minutes in all.
+const TEST_TIMEOUT_MS = Number(process.env.SCALIA_VM_TEST_TIMEOUT_MS ?? 600_000);
 
 const run = (args: ReadonlyArray<string>) => onHost(runCommand([...args]));
 const operate = async (op: AgentOperation) => {
@@ -71,8 +76,8 @@ test.skipIf(!enabled)(
       repo: {
         endpoint,
         port: Number(port),
-        bucket: "scalia-backups",
-        region: "us-east-1",
+        bucket,
+        region,
         uriStyle: "path",
         path: `/test-org/test-project/test-env/${source}`,
       },
@@ -110,5 +115,5 @@ test.skipIf(!enabled)(
     );
     expect(await sqlIn(unit, "select count(*) from rows")).toBe("100");
   },
-  600_000,
+  TEST_TIMEOUT_MS,
 );
