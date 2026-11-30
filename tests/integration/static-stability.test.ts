@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderReplicaUnit } from "../../apps/agent/src/exec/quadlet";
+import { renderReplicaUnit } from "../../packages/contracts/src/replica-unit";
 
 // Static stability (T063, FR-US4, RNF-14): with the panel stopped and the VM rebooted, the apps come back within
 // 5 minutes, from the saved state on the VM and without the panel. The test runs on the host (macOS), not in the VM,
