@@ -78,10 +78,12 @@ const toStorage = (storage: {
 // The panel reports one state string; cordoned and maintenance are read from it. Assumed vocabulary, verify against the panel.
 const toVm = (vm: {
   readonly id: string;
+  readonly name: string;
   readonly state: string;
   readonly os?: { readonly id: string; readonly version: string; readonly kernel: string };
 }) => ({
   id: vm.id,
+  name: vm.name,
   status: vm.state,
   cordoned: vm.state === "cordoned",
   maintenance: vm.state === "maintenance",

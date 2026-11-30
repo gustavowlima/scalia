@@ -5,7 +5,7 @@ import { confirmDestructive } from "@/commands/confirm";
 import { emit, runCommand } from "@/commands/output";
 
 const vmLine = (vm: Vm) =>
-  `${vm.id}  ${vm.status}${vm.cordoned ? "  cordoned" : ""}${vm.maintenance ? "  maintenance" : ""}${vm.os === undefined ? "" : `  ${vm.os}`}`;
+  `${vm.name}  ${vm.id}  ${vm.status}${vm.cordoned ? "  cordoned" : ""}${vm.maintenance ? "  maintenance" : ""}${vm.os === undefined ? "" : `  ${vm.os}`}`;
 
 const vmToken = Command.make(
   "token",

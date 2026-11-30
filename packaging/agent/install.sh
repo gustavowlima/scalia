@@ -8,16 +8,20 @@
 #     --agent-exec ./agent-exec --agent-net-image registry.example.com/scalia/agent-net@sha256:... \
 #     [--token-file token.txt] [--edge --caddy-image registry.example.com/scalia/caddy@sha256:...] [--check]
 #     [--vault luks|tpm2|file [--vault-confirm root-disk-file-vault]] [--registry-host zot.example.com:5443]
+#     [--signing-key cosign.pub]
 #
 # --vault picks where the VM's secrets are sealed (default luks; luks and tpm2 need a usable TPM). file keeps the key on the root
 # disk and needs the confirm word; the agent checks it. An upgrade without --vault keeps the choice already in agent.env.
 # --registry-host names the Zot proxy the VM pulls from with its own certificate (spec registry-pull); kept on upgrade too.
+# --signing-key is the organization's cosign public key: agent-exec starts only images signed by a key in /etc/scalia/trust
+# (spec vm-trust-key). It is required on a first install and kept on upgrade; a new one is added next to the others. The panel
+# never sends keys, so a panel that is taken over cannot make a VM trust an image.
 #
 # The registration token is read from a file, never from the command line (it would land in the shell history and in ps).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PANEL_URL="" PANEL_CA="" TOKEN_FILE="" AGENT_EXEC="" AGENT_NET_IMAGE="" CADDY_IMAGE="" EDGE=0 CHECK_ONLY=0 VAULT="" VAULT_CONFIRM="" REGISTRY_HOST=""
+PANEL_URL="" PANEL_CA="" TOKEN_FILE="" AGENT_EXEC="" AGENT_NET_IMAGE="" CADDY_IMAGE="" EDGE=0 CHECK_ONLY=0 VAULT="" VAULT_CONFIRM="" REGISTRY_HOST="" SIGNING_KEY=""
 
 die() { echo "install.sh: $1" >&2; exit 1; }
 while [ $# -gt 0 ]; do
@@ -31,9 +35,10 @@ while [ $# -gt 0 ]; do
     --vault) VAULT="${2:-}"; shift 2 ;;
     --registry-host) REGISTRY_HOST="${2:-}"; shift 2 ;;
     --vault-confirm) VAULT_CONFIRM="${2:-}"; shift 2 ;;
+    --signing-key) SIGNING_KEY="${2:-}"; shift 2 ;;
     --edge) EDGE=1; shift ;;
     --check) CHECK_ONLY=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -85,6 +90,11 @@ fi
 [ -z "$TOKEN_FILE" ] || [ -f "$TOKEN_FILE" ] || die "--token-file must name a file holding the registration token"
 case "$VAULT" in ""|luks|tpm2|file) ;; *) die "--vault must be luks, tpm2 or file" ;; esac
 [ "$VAULT" = file ] || [ -z "$VAULT_CONFIRM" ] || die "--vault-confirm goes only with --vault file"
+if [ -n "$SIGNING_KEY" ]; then
+  [ -f "$SIGNING_KEY" ] && grep -q "BEGIN PUBLIC KEY" "$SIGNING_KEY" || die "--signing-key must name a cosign public key (PEM)"
+elif ! compgen -G "/etc/scalia/trust/*.pub" >/dev/null; then
+  die "--signing-key is required on a first install: the organization's cosign public key, without it no image can start"
+fi
 
 # 2. Users, directories and kernel settings.
 install -D -m 0644 "$HERE/sysusers.d/scalia-agent.conf" /etc/sysusers.d/scalia-agent.conf
@@ -102,6 +112,12 @@ install -D -m 0644 "$HERE/containers/containers.conf.d/50-scalia-runtimes.conf" 
 for idmap in /etc/subuid /etc/subgid; do
   grep -q '^containers:' "$idmap" 2>/dev/null || echo "containers:2147483647:2147483648" >> "$idmap"
 done
+
+# The trusted signing keys: one file per key, named by its digest, so adding a key never replaces another.
+if [ -n "$SIGNING_KEY" ]; then
+  install -d -m 0755 /etc/scalia/trust
+  install -m 0644 "$SIGNING_KEY" "/etc/scalia/trust/$(sha256sum "$SIGNING_KEY" | cut -c1-16).pub"
+fi
 
 # 3. agent-exec on the host, and its host units.
 install -D -m 0755 "$AGENT_EXEC" /usr/libexec/scalia/agent-exec

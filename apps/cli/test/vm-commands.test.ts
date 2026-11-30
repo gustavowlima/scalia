@@ -133,3 +133,9 @@ test("vm list shows each VM's reported operating system", async () => {
     "arch, kernel 6.12.1-arch1-1",
   ]);
 });
+
+// Bug vm-list-hides-name: vm get, cordon, drain and token --vm select a VM by its name, so vm list must show that name.
+test("vm list gives each VM's name, the one the other vm commands take", async () => {
+  const vms = await run(panelClient.listVms());
+  expect(vms.map((item) => item.name)).toEqual(["a", "b", "c"]);
+});

@@ -101,6 +101,8 @@ export interface Restore {
 
 export interface Vm {
   readonly id: string;
+  // The name vm get, cordon, drain and token --vm select the VM by.
+  readonly name: string;
   readonly status: string;
   readonly cordoned: boolean;
   readonly maintenance: boolean;

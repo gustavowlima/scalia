@@ -68,16 +68,18 @@ The operating system is the operator's choice; Scalia ships only its agent (spec
    ```
    ./install.sh --panel-url https://<PANEL_HOST>:8443 --panel-ca panel-ca.pem \
      --agent-exec ./agent-exec --agent-net-image <registry>/scalia/agent-net@sha256:... \
-     --token-file token.txt
+     --token-file token.txt --signing-key cosign.pub
    ```
 
    On an edge VM add `--edge --caddy-image <registry>/scalia/caddy@sha256:...`. The token is read from a file, never from the command line.
 
    `--registry-host zot.example.com:5443` names the Zot proxy: the VM then pulls with its own certificate (the proxy maps `CN=vm-<id>` to Zot's read-only user); the identity key is only ever written to RAM for it.
 
+   `--signing-key` is the organization's cosign public key. agent-exec starts only images signed by a key in `/etc/scalia/trust`, so the first install refuses without it. Each key is one file named by its digest: passing a new key on an upgrade adds it next to the others (rotation), and removing an old one is a manual step on the VM. The panel never sends keys (spec `vm-trust-key`).
+
    `--vault` picks where the VM's secrets are sealed: `luks` (the default) and `tpm2` need a usable TPM; `file` keeps the key on the root disk and needs `--vault-confirm root-disk-file-vault`. The agent provisions the vault on its first start and opens the volume itself.
 3. What it installs: the `scalia-agent` user (`sysusers.d`), the directories (`tmpfiles.d`), the kernel settings, the container runtimes (`crun`, `runsc`), the `containers` id ranges in `/etc/subuid` and `/etc/subgid` that `UserNS=auto` takes each replica's ids from (added only when absent), `agent-exec` as a host unit running as root, and `agent-net` (and Caddy on an edge) as Podman Quadlet services. Their units are listed in [processes.md](processes.md#3-systemd-units).
-4. Upgrade: run `install.sh` again with the new binary and image digests. It restarts `agent-exec` and `agent-net` on the new versions, keeps `/var/lib/scalia` and `/var/lib/scalia-exec` (identity, vault, replicas) and the vault choice in `agent.env`, and drops a registration token once the VM has registered.
+4. Upgrade: run `install.sh` again with the new binary and image digests. It restarts `agent-exec` and `agent-net` on the new versions, keeps `/var/lib/scalia` and `/var/lib/scalia-exec` (identity, vault, replicas), the trusted keys and the vault choice in `agent.env`, and drops a registration token once the VM has registered.
 
 ## 6. Installing the control plane
 
