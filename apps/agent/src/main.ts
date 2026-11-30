@@ -29,6 +29,7 @@ import { RpcClient } from "effect/rpc";
 import { Redactor } from "@/exec/redact";
 import { followReplicas } from "@/logs/follow";
 import { LogWindows } from "@/logs/window";
+import { runBackupFactsPush } from "@/net/backup-facts-push";
 import { mtlsHttpClient, panelTrustHttpClient, sendBootReport } from "@/net/boot-report";
 import {
   addressSetStore,
@@ -565,6 +566,24 @@ export const runAgent = (
       ),
     );
 
+    // The backup facts of each managed database (spec 005-database-backup-reliability, FR-008): read through the exec socket and pushed
+    // every minute, so the panel knows the last backup, the archive lag and a WAL drop.
+    const backupFactsPush = supervise(
+      "backup facts push",
+      say,
+      withIdentity((identity) =>
+        Effect.gen(function* () {
+          return yield* runBackupFactsPush({
+            link: deps.link,
+            url: syncUrl(config),
+            tls: tlsOf(identity, yield* panelCa),
+            say: (text) => say("warn", text),
+            retry: RECONNECT,
+          });
+        }),
+      ),
+    );
+
     // The registry credentials (spec registry-pull): written from the current certificate at start and after every renewal or
     // re-enrollment (withIdentity restarts this when identity.json changes), then nothing until the next change.
     const registryHost = config.registryHost;
@@ -618,7 +637,18 @@ export const runAgent = (
     );
 
     yield* Effect.all(
-      [register, provision, link, dns, logs, logPush, metricsPush, renewal, registry],
+      [
+        register,
+        provision,
+        link,
+        dns,
+        logs,
+        logPush,
+        metricsPush,
+        backupFactsPush,
+        renewal,
+        registry,
+      ],
       {
         concurrency: "unbounded",
       },

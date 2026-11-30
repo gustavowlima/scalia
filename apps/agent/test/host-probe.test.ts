@@ -7,6 +7,7 @@ import {
   parseKernel,
   parseMemoryMb,
   parseOsRelease,
+  probeCpus,
   probeHardware,
 } from "@/exec/host-probe";
 import { fakeHost } from "./support/fake-host";
@@ -92,4 +93,14 @@ test("the boot time is read from /proc/uptime", () => {
     "2026-11-29T02:59:59.750Z",
   );
   expect(parseBootedAt("", new Date())).toBeNull();
+});
+
+// The count a pgBackRest config needs (spec 005-database-backup-reliability, FR-003). It never refuses: a backup that cannot read the
+// processors still runs, with one process, which is always safe.
+test("probeCpus reads the processors of the host and falls back to one when it cannot @005-database-backup-reliability @FR-003", async () => {
+  const count = (fake: ReturnType<typeof fakeHost>) =>
+    Effect.runPromise(probeCpus.pipe(Effect.provide(fake.layer)));
+  expect(await count(fakeHost(undefined, { "/proc/cpuinfo": CPUINFO }))).toBe(2);
+  expect(await count(fakeHost())).toBe(1);
+  expect(await count(fakeHost(undefined, { "/proc/cpuinfo": "nothing to count\n" }))).toBe(1);
 });

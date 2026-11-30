@@ -1,0 +1,74 @@
+[
+  {
+    "archive": [
+      {
+        "database": { "id": 1, "repo-key": 1 },
+        "id": "18-1",
+        "max": "000000010000000000000008",
+        "min": "000000010000000000000001"
+      }
+    ],
+    "backup": [
+      {
+        "archive": { "start": "000000010000000000000004", "stop": "000000010000000000000004" },
+        "backrest": { "format": 5, "version": "2.60.0" },
+        "database": { "id": 1, "repo-key": 1 },
+        "error": false,
+        "info": {
+          "delta": 27576954,
+          "repository": { "delta": 3530128, "size": 3530128 },
+          "size": 27576954
+        },
+        "label": "20261130-184709F",
+        "lsn": { "start": "0/4000028", "stop": "0/4414420" },
+        "prior": null,
+        "reference": null,
+        "timestamp": { "start": 1796064429, "stop": 1796064720 },
+        "type": "full"
+      },
+      {
+        "archive": { "start": "000000010000000000000006", "stop": "000000010000000000000006" },
+        "backrest": { "format": 5, "version": "2.60.0" },
+        "database": { "id": 1, "repo-key": 1 },
+        "error": false,
+        "info": {
+          "delta": 8102146,
+          "repository": { "delta": 995936, "size": 3959408 },
+          "size": 31287930
+        },
+        "label": "20261130-184709F_20261130-185204D",
+        "lsn": { "start": "0/6000028", "stop": "0/6000120" },
+        "prior": "20261130-184709F",
+        "reference": ["20261130-184709F"],
+        "timestamp": { "start": 1796064724, "stop": 1796064733 },
+        "type": "diff"
+      },
+      {
+        "archive": { "start": "000000010000000000000008", "stop": "000000010000000000000008" },
+        "backrest": { "format": 5, "version": "2.60.0" },
+        "database": { "id": 1, "repo-key": 1 },
+        "error": false,
+        "info": {
+          "delta": 10928386,
+          "repository": { "delta": 1247520, "size": 4377744 },
+          "size": 34916986
+        },
+        "label": "20261130-184709F_20261130-185216I",
+        "lsn": { "start": "0/8000028", "stop": "0/8000120" },
+        "prior": "20261130-184709F_20261130-185204D",
+        "reference": ["20261130-184709F", "20261130-184709F_20261130-185204D"],
+        "timestamp": { "start": 1796064736, "stop": 1796064739 },
+        "type": "incr"
+      }
+    ],
+    "cipher": "aes-256-cbc",
+    "db": [{ "id": 1, "repo-key": 1, "system-id": 7714037950180814886, "version": "18" }],
+    "name": "main",
+    "repo": [{ "cipher": "aes-256-cbc", "key": 1, "status": { "code": 0, "message": "ok" } }],
+    "status": {
+      "code": 0,
+      "lock": { "backup": { "held": false }, "restore": { "held": false } },
+      "message": "ok"
+    }
+  }
+]

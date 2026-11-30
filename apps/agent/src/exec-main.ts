@@ -6,6 +6,7 @@
 import { EXEC_SOCKET_PATH } from "@scalia/contracts";
 import { Effect, FileSystem } from "effect";
 import { hostRuntime, reapplyMesh } from "@/exec/agent-exec";
+import { refreshDatabaseConfigs } from "@/exec/database";
 import { serveExecSocket } from "@/exec/exec-socket";
 import type { Result } from "@/reconcile/types";
 
@@ -108,6 +109,7 @@ export const main = async (
   try {
     await hostRuntime.runPromise(
       reapplyMesh.pipe(
+        Effect.andThen(refreshDatabaseConfigs),
         Effect.andThen(
           say(
             "info",

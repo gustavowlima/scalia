@@ -1,6 +1,7 @@
 import type {
   AgentLogLine,
   AgentOperation,
+  DatabaseBackupFacts,
   HostOs,
   ReplicaLogsQuery,
   ReplicaStats,
@@ -33,6 +34,11 @@ export type FakeLinkAnswers = {
   ) => Effect.Effect<ReadonlyArray<AgentLogLine>, ExecLinkError>;
   // The answer to replica.stats, by replica id. A replica not in the map is refused, as agent-exec refuses a missing cgroup.
   readonly stats?: Readonly<Record<string, ReplicaStats>>;
+  // The answer to db.backupFacts. Absent, the query is refused, as agent-exec refuses when it cannot read at all.
+  readonly backupFacts?: {
+    readonly facts: ReadonlyArray<DatabaseBackupFacts>;
+    readonly unreadable: ReadonlyArray<{ readonly databaseId: string; readonly cause: string }>;
+  };
 };
 
 const operationName = (op: AgentOperation): string =>
@@ -98,6 +104,18 @@ export const fakeLink = (answers: FakeLinkAnswers = {}) => {
         const refused = refusedBy("registry.credentials");
         return refused === undefined ? Effect.void : Effect.fail(refused);
       }),
+    backupFacts: () =>
+      attempt("db.backupFacts", () =>
+        answers.backupFacts === undefined
+          ? Effect.fail(
+              refusedBy("db.backupFacts") ??
+                new ExecLinkError({
+                  cause: "db.backupFacts was not answered by the fake link",
+                  fix: "give the fake link a backupFacts answer",
+                }),
+            )
+          : Effect.succeed(answers.backupFacts),
+      ),
     replicaStats: (replicaId) =>
       attempt(`replica.stats ${replicaId}`, () => {
         const stats = answers.stats?.[replicaId];

@@ -3,4 +3,5 @@ exact = true
 
 [test]
 # apps/web tests need a DOM (happy-dom), which must not leak into the API suites; they run from apps/web.
-pathIgnorePatterns = ["apps/web/**"]
+# repos/ holds the read-only Effect clone (AGENTS.md): git and Biome ignore it, so bun test must too.
+pathIgnorePatterns = ["apps/web/**", "repos/**"]

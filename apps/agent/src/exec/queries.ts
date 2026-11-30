@@ -7,6 +7,7 @@ import type { ExecQuery, ExecSuccess, VmPublicKeys } from "@scalia/contracts";
 import { Effect } from "effect";
 // Type-only: agent-exec imports this module, so a value import back would be a cycle.
 import type { ExecRefusal, HostServices } from "@/exec/agent-exec";
+import { collectAllFacts } from "@/exec/database-facts";
 import { probeFacts, probeHardware } from "@/exec/host-probe";
 import {
   DELIVERY_KEY_NAME,
@@ -110,6 +111,17 @@ export const runQuery = (
       return writeRegistryCredentials(query).pipe(
         Effect.map((): ExecSuccess => ({ ok: true, op: "registry.credentials" })),
         Effect.mapError(refuse),
+      );
+    case "db.backupFacts":
+      return collectAllFacts.pipe(
+        Effect.map(
+          ({ facts, unreadable }): ExecSuccess => ({
+            ok: true,
+            op: "db.backupFacts",
+            facts: [...facts],
+            unreadable: [...unreadable],
+          }),
+        ),
       );
     case "identity.key":
       return identityPrivateKey.pipe(

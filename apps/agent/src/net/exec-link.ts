@@ -8,6 +8,7 @@ import {
   type AgentLogLine,
   type AgentOperation,
   type Capabilities,
+  type DatabaseBackupFacts,
   type ExecRefused,
   ExecReply as ExecReplySchema,
   type ExecRequest,
@@ -76,6 +77,15 @@ export type ExecLinkService = {
   ) => Effect.Effect<ReadonlyArray<AgentLogLine>, ExecLinkError>;
   // The replica's resource counters (agent-exec reads its cgroup and systemd's restart count).
   readonly replicaStats: (replicaId: string) => Effect.Effect<ReplicaStats, ExecLinkError>;
+  // The backup facts of every managed database on this VM (spec 005-database-backup-reliability): the ones agent-exec could read, and
+  // the cause for each it could not.
+  readonly backupFacts: () => Effect.Effect<
+    {
+      readonly facts: ReadonlyArray<DatabaseBackupFacts>;
+      readonly unreadable: ReadonlyArray<{ readonly databaseId: string; readonly cause: string }>;
+    },
+    ExecLinkError
+  >;
 };
 
 export type HostHardware = typeof Capabilities.Type;
@@ -240,6 +250,14 @@ export const makeExecLink = (socketPath: string): ExecLinkService => ({
           : Effect.fail(unexpected("replica.logs", reply)),
       ),
     ),
+  backupFacts: () =>
+    call(socketPath, { op: "db.backupFacts" }).pipe(
+      Effect.flatMap((reply) =>
+        reply.op === "db.backupFacts"
+          ? Effect.succeed({ facts: reply.facts, unreadable: reply.unreadable })
+          : Effect.fail(unexpected("db.backupFacts", reply)),
+      ),
+    ),
   replicaStats: (replicaId) =>
     call(socketPath, { op: "replica.stats", replicaId }).pipe(
       Effect.flatMap((reply) =>
@@ -272,5 +290,6 @@ export const retryingLink = (
       retried(link.registryCredentials(host, certificatePem)),
     replicaLogs: (query) => retried(link.replicaLogs(query)),
     replicaStats: (replicaId) => retried(link.replicaStats(replicaId)),
+    backupFacts: () => retried(link.backupFacts()),
   };
 };

@@ -9,12 +9,18 @@ import {
   databaseUnitOf,
   SECRETS_ROOT,
 } from "@scalia/contracts";
+import { batchMiB } from "@/exec/wal-queue";
 
 // Under agent-exec's own state, beside the restores. One directory per instance holds its pgBackRest config (no secret).
 export const DATABASE_ROOT = "/var/lib/scalia-exec/databases";
 export const STANZA = "main";
 // The data directory of the PostgreSQL 18 image: the volume is mounted at /var/lib/postgresql, the image's PGDATA under it.
 const PG_DATA = "/var/lib/postgresql/18/docker";
+// Where pgBackRest queues the WAL it archives asynchronously (spec 005-database-backup-reliability, FR-015): the spool directory the image
+// ships, owned by postgres, outside PGDATA and outside the data volume. It holds only the acknowledgements of segments already pushed, so
+// losing it with the container is harmless: pgBackRest checks each segment again. A path in the data volume was tried and does not work:
+// postgres cannot create a sibling of PGDATA there ("unable to create path: Permission denied", seen on the Magalu test VM).
+export const SPOOL_PATH = "/var/spool/pgbackrest";
 
 export type PostgresSpec = Omit<DbCreateOperation, "op" | "repo"> & {
   // False for a preview database with no backup repo: no WAL archiving and no pgBackRest config mount.
@@ -113,8 +119,31 @@ export const renderPostgresUnit = (spec: PostgresSpec): string => {
 // client side (aes-256-cbc with the project's passphrase). File logging is off: the container's log goes to the journal.
 export type DatabaseRepo = NonNullable<DbCreateOperation["repo"]>;
 
-export const renderPgbackrestConfig = (repo: DatabaseRepo): string =>
-  [
+// Small files are bundled (repo1-bundle): every file of the data directory used to be one S3 object sent by one process, so a
+// 200 MB database took 319 s to back up and 158 s to restore on the Magalu store. Block incremental (repo1-block) stays off:
+// it only helps differential and incremental backups, and it made the full restore about nine times slower in that measurement.
+// Parallelism is per command (spec 005-database-backup-reliability, FR-003): a restore runs with the database stopped and uses
+// every vCPU, a backup runs beside a serving database and uses half, never fewer than one. `cpus` comes from the caller (the
+// VM's facts), so this stays a pure function of its inputs (FR-004). archive-push keeps the default of one process.
+// WAL is archived asynchronously and its queue is capped (FR-015, FR-016): if the object store stays down, pgBackRest drops the queue
+// past `queueMaxMiB` and tells Postgres it was archived, so pg_wal never fills and the database keeps serving. Point-in-time restore is
+// then lost past that point until the next full backup, and the agent reports the drop (database-facts.ts) so the panel can alert.
+export const renderPgbackrestConfig = (
+  repo: DatabaseRepo,
+  cpus: number,
+  queueMaxMiB: number,
+): string => {
+  if (!Number.isInteger(cpus) || cpus < 1)
+    throw refuse(
+      `the vCPU count of the VM is ${cpus}, not a whole number of at least one`,
+      "pass the number of processors the VM reports",
+    );
+  if (!Number.isInteger(queueMaxMiB) || queueMaxMiB < 1024)
+    throw refuse(
+      `the WAL queue cap is ${queueMaxMiB} MiB, not a whole number of MiB of at least 1 GiB`,
+      "pass a cap from queueLimitMiB",
+    );
+  return [
     "[global]",
     "repo1-type=s3",
     `repo1-s3-bucket=${repo.bucket}`,
@@ -127,15 +156,70 @@ export const renderPgbackrestConfig = (repo: DatabaseRepo): string =>
     "repo1-retention-full-type=count",
     "repo1-retention-full=2",
     "repo1-retention-diff=6",
+    "repo1-bundle=y",
+    "archive-async=y",
+    `spool-path=${SPOOL_PATH}`,
+    `archive-push-queue-max=${queueMaxMiB}MiB`,
+    `archive-push-batch-size=${batchMiB(queueMaxMiB)}MiB`,
     "start-fast=y",
     "log-level-console=info",
     "log-level-file=off",
+    "",
+    "[global:backup]",
+    `process-max=${Math.max(1, Math.floor(cpus / 2))}`,
+    "",
+    "[global:restore]",
+    `process-max=${cpus}`,
     "",
     `[${STANZA}]`,
     `pg1-path=${PG_DATA}`,
     "pg1-user=postgres",
     "",
   ].join("\n");
+};
+
+// The repository of a config this module rendered, read back (spec 005-database-backup-reliability, FR-006). db.create is not kept,
+// so a database created before a change to the renderer has only its pgbackrest.conf to say where its repository is; the start-up
+// pass reads it here and renders it again. A file that is not one of ours (a value missing, a port or a style that makes no sense)
+// is undefined, and the caller leaves it as it is.
+export const parsePgbackrestRepo = (text: string): DatabaseRepo | undefined => {
+  const values = new Map<string, string>();
+  let section = "";
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("[") && line.endsWith("]")) section = line.slice(1, -1);
+    else if (section === "global") {
+      const at = line.indexOf("=");
+      if (at > 0) values.set(line.slice(0, at), line.slice(at + 1));
+    }
+  }
+  const bucket = values.get("repo1-s3-bucket");
+  const endpoint = values.get("repo1-s3-endpoint");
+  const region = values.get("repo1-s3-region");
+  const path = values.get("repo1-path");
+  const uriStyle = values.get("repo1-s3-uri-style");
+  const port = Number(values.get("repo1-storage-port"));
+  if (
+    bucket === undefined ||
+    endpoint === undefined ||
+    region === undefined ||
+    path === undefined ||
+    (uriStyle !== "path" && uriStyle !== "host") ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  )
+    return undefined;
+  return { endpoint, port, bucket, region, uriStyle, path };
+};
+
+// The WAL queue cap a config already holds, in MiB. The start-up pass keeps it: the cap was sized from the free space the first time, and
+// a later pass must not move it every time the disk fills or empties.
+export const parseQueueMaxMiB = (text: string): number | undefined => {
+  const match = /^archive-push-queue-max=(\d+)MiB$/m.exec(text);
+  const value = match?.[1] === undefined ? undefined : Number(match[1]);
+  return value !== undefined && value >= 1024 ? value : undefined;
+};
 
 // pgBackRest inside the instance, as postgres, with the secrets exported by the wrapper. argv only.
 export const pgbackrestIn = (instance: string, args: ReadonlyArray<string>): string[] => [

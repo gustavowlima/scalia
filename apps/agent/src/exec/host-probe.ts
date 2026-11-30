@@ -111,6 +111,17 @@ const presence = (path: string) =>
     return yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false));
   });
 
+// The processors of this host, for a setting that only needs a count (the pgBackRest process-max, spec
+// 005-database-backup-reliability). Unlike probeHardware it never refuses: when /proc/cpuinfo cannot be read or lists none the
+// answer is 1, the setting that is always safe for a backup.
+export const probeCpus: Effect.Effect<number, never, FileSystem.FileSystem> = Effect.gen(
+  function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cpuinfo = yield* fs.readFileString("/proc/cpuinfo").pipe(Effect.orElseSucceed(() => ""));
+    return parseCpus(cpuinfo) ?? 1;
+  },
+);
+
 // The probe is a fixed set of independent reads, so they run together.
 export const probeHardware: Effect.Effect<
   { readonly os: HostOs; readonly hardware: typeof Capabilities.Type },
