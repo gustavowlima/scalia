@@ -1,8 +1,19 @@
 import type { Project } from "@scalia/contracts";
 import { IconFolder } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type * as React from "react";
-import { AppShell, EmptyState, ErrorNotice, NavTabs } from "@/components";
+import {
+  AppShell,
+  Button,
+  EmptyState,
+  ErrorNotice,
+  RoleAction,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components";
 import { EnvDatabases } from "@/features/databases/env-databases";
 import { EnvironmentsBody } from "@/features/environments/environments-screen";
 import { NewEnvironment } from "@/features/environments/new-environment";
@@ -10,8 +21,12 @@ import { ServicesBody } from "@/features/environments/services-screen";
 import { EnvSwitch, pickEnv } from "@/features/projects/env-switch";
 import { OverviewBody } from "@/features/projects/overview-body";
 import { projectOverviewQuery } from "@/features/projects/overview-query";
+import { ProjectDeploy } from "@/features/projects/project-deploy";
+import type { ProjectOverview } from "@/features/projects/project-summary";
+import { ProjectTabs } from "@/features/projects/project-tabs";
 import { useProjectBySlug } from "@/features/projects/use-project";
 import { routes } from "@/lib/routes";
+import { roleAtLeast, useMyRole, useOrgId } from "@/lib/scope";
 import { toUiError } from "@/rpc/errors";
 
 export type ProjectSection = "overview" | "environments" | "services";
@@ -55,6 +70,7 @@ function Loaded({
   env: string | undefined;
 }) {
   const overview = useQuery(projectOverviewQuery(project.id));
+  const canDeploy = roleAtLeast(useMyRole(useOrgId(), project.id), "deployer");
   if (overview.isError) {
     return (
       <Frame title={project.name}>
@@ -77,12 +93,56 @@ function Loaded({
       <Frame
         title={chosen.name}
         crumbs={project.name}
-        actions={<EnvSwitch projectSlug={project.slug} envs={data.envs} current={chosen.name} />}
+        width="narrow"
+        actions={
+          // With no service yet, the one primary is the empty state's (as S11 and S15).
+          !data.services.some((s) => s.envId === chosen.id) ? undefined : canDeploy ? (
+            <Button asChild tone="primary" size="sm">
+              <Link {...routes.newService({ project: project.slug, env: chosen.name })}>
+                New service
+              </Link>
+            </Button>
+          ) : (
+            <RoleAction allowed={false} need="deployer">
+              <Button tone="primary" size="sm">
+                New service
+              </Button>
+            </RoleAction>
+          )
+        }
       >
-        <div className="flex w-full flex-col gap-8">
-          <ServicesBody project={project} env={chosen} overview={data} />
-          <EnvDatabases project={project} env={chosen} />
-        </div>
+        {/* EPtAtaYZsd: the narrow column with the tabs Services and Databases (Volumes and Settings are not in phase 1). */}
+        <Tabs defaultValue="services" className="flex w-full flex-col">
+          <TabsList aria-label="Environment views">
+            <TabsTrigger value="services">Services</TabsTrigger>
+            <TabsTrigger value="databases">Databases</TabsTrigger>
+          </TabsList>
+          <TabsContent value="services">
+            <ServicesBody
+              project={project}
+              env={chosen}
+              overview={data}
+              action={
+                <RoleAction allowed={canDeploy} need="deployer">
+                  {canDeploy ? (
+                    <Button asChild tone="primary" size="sm">
+                      <Link {...routes.newService({ project: project.slug, env: chosen.name })}>
+                        New service
+                      </Link>
+                    </Button>
+                  ) : (
+                    <Button tone="primary" size="sm">
+                      New service
+                    </Button>
+                  )}
+                </RoleAction>
+              }
+            />
+          </TabsContent>
+          <TabsContent value="databases" className="flex flex-col gap-2.5">
+            <EnvDatabases project={project} env={chosen} />
+          </TabsContent>
+        </Tabs>
       </Frame>
     );
   }
@@ -101,7 +161,7 @@ function Loaded({
     <Frame
       title={project.name}
       actions={
-        <EnvSwitch projectSlug={project.slug} envs={data.envs} current={pickEnv(data.envs, env)} />
+        <OverviewActions project={project} overview={data} env={env} canDeploy={canDeploy} />
       }
       tabs={<ProjectTabs slug={project.slug} section="overview" />}
     >
@@ -110,24 +170,32 @@ function Loaded({
   );
 }
 
-// The project's two phase-1 views (C-12): overview and environments.
-function ProjectTabs({ slug, section }: { slug: string; section: "overview" | "environments" }) {
+// voQ3RaajeS: the environment switch, then "Deploy" to a service of the environment it shows (specs/web-closing FR-004).
+function OverviewActions({
+  project,
+  overview,
+  env,
+  canDeploy,
+}: {
+  project: typeof Project.Type;
+  overview: ProjectOverview;
+  env: string | undefined;
+  canDeploy: boolean;
+}) {
+  const current = pickEnv(overview.envs, env);
+  const envId = overview.envs.find((e) => e.name === current)?.id;
   return (
-    <NavTabs
-      label="Project views"
-      items={[
-        {
-          label: "Overview",
-          target: routes.projectHome({ project: slug }),
-          current: section === "overview",
-        },
-        {
-          label: "Environments",
-          target: routes.environments({ project: slug }),
-          current: section === "environments",
-        },
-      ]}
-    />
+    <>
+      <EnvSwitch projectSlug={project.slug} envs={overview.envs} current={current} />
+      {current !== undefined && (
+        <ProjectDeploy
+          projectSlug={project.slug}
+          env={current}
+          services={overview.services.filter((s) => s.envId === envId)}
+          canDeploy={canDeploy}
+        />
+      )}
+    </>
   );
 }
 
@@ -136,16 +204,18 @@ function Frame({
   crumbs = "Projects",
   actions,
   tabs,
+  width = "wide",
   children,
 }: {
   title: string;
   crumbs?: string;
+  width?: "narrow" | "wide";
   actions?: React.ReactNode;
   tabs?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <AppShell current="projects" crumbs={crumbs} title={title} actions={actions} width="wide">
+    <AppShell current="projects" crumbs={crumbs} title={title} actions={actions} width={width}>
       {tabs}
       {children}
     </AppShell>

@@ -34,7 +34,10 @@ export const routes = {
   projectHome: (p: { readonly project: string }) => ({ to: "/p/$project", params: p }) as const,
   environments: (p: { readonly project: string }) =>
     ({ to: "/p/$project/environments", params: p }) as const,
+  projectSecrets: (p: { readonly project: string }) =>
+    ({ to: "/p/$project/secrets", params: p }) as const,
   envHome: (p: EnvParams) => ({ to: "/p/$project/e/$env", params: p }) as const,
+  newService: (p: EnvParams) => ({ to: "/p/$project/e/$env/new-service", params: p }) as const,
   database: (p: DatabaseParams) =>
     ({ to: "/p/$project/e/$env/databases/$databaseId", params: p }) as const,
   databaseRestore: (p: DatabaseParams) =>

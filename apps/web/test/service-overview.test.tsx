@@ -6,6 +6,7 @@ import {
   FailedDeploy,
   NoRelease,
 } from "@/features/services/deploy-view";
+import { ServiceFacts } from "@/features/services/overview";
 
 afterEach(cleanup);
 
@@ -154,4 +155,18 @@ test("a failed deploy names the release that keeps serving and shows the new rep
 test("a failed release with no log line says so instead of showing an empty box @002-web @FR-059", () => {
   render(<FailedDeploy failed={2} lines={[]} />);
   expect(screen.getByText(/wrote no log line/)).toBeTruthy();
+});
+
+test("S07 the service facts show the replicas the service asks for, and the automatic address @002-web @FR-022", () => {
+  render(
+    <ServiceFacts
+      serving={{ number: 4, imageDigest: `sha256:${"a".repeat(64)}` }}
+      running={false}
+      replicas={3}
+      address="checkout-api.btb.dev"
+    />,
+  );
+  expect(screen.getByText("Replicas")).toBeTruthy();
+  expect(screen.getByText("3 replicas")).toBeTruthy();
+  expect(screen.getByText("checkout-api.btb.dev")).toBeTruthy();
 });

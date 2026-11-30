@@ -161,6 +161,7 @@ export function DatabaseDrawer({
               daysError={daysError}
               recovery={recovery}
               storageId={db.storageId}
+              storage={db.backupStorage}
               preview={preview}
             />
           </TabsContent>

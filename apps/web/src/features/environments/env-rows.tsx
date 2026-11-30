@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ListRow, RowGroup, Status } from "@/components";
+import { Avatar, ListRow, RowGroup, Status } from "@/components";
 import {
   type ProjectOverview,
   pluralize,
@@ -32,6 +32,7 @@ export function EnvRows({
             className="block no-underline"
           >
             <ListRow
+              lead={<Avatar initials={env.name.slice(0, 1).toUpperCase()} />}
               title={env.name}
               desc={`${pluralize(r.count, "service", "services")} · ${env.kind === "preview" ? "preview" : "standard"}`}
               trailing={<Status tone={status.tone}>{status.label}</Status>}

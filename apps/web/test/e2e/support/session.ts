@@ -12,7 +12,8 @@ export async function signIn(page: Page, account: Fixture = fixture()): Promise<
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
   await page.getByRole("button", { name: /^sign in$/i }).click();
-  await expect(page).toHaveURL(/\/login\/2fa/);
+  // The first sign-in after the panel starts can take a few seconds.
+  await expect(page).toHaveURL(/\/login\/2fa/, { timeout: 15_000 });
   await page.getByLabel("Code").fill(await totp(account.totpSecret));
   await page.getByRole("button", { name: /verify|continue|sign in/i }).click();
   await expect(page).toHaveURL(/\/projects/);

@@ -100,3 +100,21 @@ test("the members screen shows the scope picker above the list @002-web @FR-029"
   );
   expect(screen.getByText("Members of: Project · checkout")).toBeTruthy();
 });
+
+test("S17 each member shows the name, email and initials avatar instead of the id @002-web @FR-029", async () => {
+  await renderInRouter(
+    <MembersView
+      {...base({
+        members: [
+          { ...member("u-gustavo", "owner"), name: "Gustavo Lima", email: "gustavo@btb.dev" },
+          { ...member("u-ana", "admin"), name: "Ana Souza", email: "ana@btb.dev" },
+        ],
+      })}
+    />,
+  );
+  expect(screen.getByText("Gustavo Lima")).toBeTruthy();
+  expect(screen.getByText("gustavo@btb.dev · you")).toBeTruthy();
+  expect(screen.getByText("ana@btb.dev")).toBeTruthy();
+  expect(screen.getByText("AS")).toBeTruthy();
+  expect(screen.queryByText("u-ana")).toBeNull();
+});

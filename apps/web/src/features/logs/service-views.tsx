@@ -10,14 +10,15 @@ export function ServiceViewSwitch({
   scope: ServiceScope;
   active: "logs" | "metrics";
 }) {
+  // The same box as the Segmented (28 px items on a 3 px rail), so it lines up with the period toggle and the fields.
   const cls = (on: boolean) =>
     on
-      ? "rounded-control bg-fill-active px-3 py-1 text-small font-medium text-text no-underline"
-      : "rounded-control px-3 py-1 text-small font-medium text-text-muted no-underline hover:bg-fill hover:text-text";
+      ? "inline-flex h-7 items-center rounded-control bg-raised px-3.5 text-small font-medium text-text no-underline shadow-[0_1px_2px_var(--color-shadow)]"
+      : "inline-flex h-7 items-center rounded-control px-3.5 text-small font-medium text-text-2 no-underline hover:text-text";
   return (
     <nav
       aria-label="Logs or metrics"
-      className="flex gap-0.5 self-start rounded-control bg-fill-faint p-[3px]"
+      className="flex gap-0.5 self-start rounded-control bg-fill p-[3px]"
     >
       <Link
         {...routes.serviceLogs(serviceParams(scope))}

@@ -3,8 +3,8 @@ import { Effect, Predicate, Stream } from "effect";
 // A procedure that dies (an unexpected throw, a driver or database error, a rejected promise) must not put its raw text on
 // the wire: the message can carry SQL, a host name or a key fragment. The caller gets the error's class name and this fixed
 // text. The raw defect goes to the panel's server log only (Effect.logError), never to the response.
-export const UNEXPECTED_CAUSE = "the panel could not complete the request; its log has the detail";
-export const UNEXPECTED_FIX = "try again; if it keeps happening, check the panel log";
+export const UNEXPECTED_CAUSE = "The panel could not complete the request. Its log has the detail.";
+export const UNEXPECTED_FIX = "Try again. If it keeps happening, check the panel log.";
 
 // A class name is an identifier. Any other name is replaced, so the name cannot carry text either.
 const CLASS_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;

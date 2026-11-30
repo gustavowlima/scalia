@@ -8,6 +8,12 @@ export const MISSING_CODE: Refusal = {
   fix: "Open the link the CLI printed, or run scalia login to get a new one.",
 };
 
+// S02: the person has no role in any organization, so the panel refuses to approve the code (device-grant.ts on the API).
+export const NO_ORGANIZATION: Refusal = {
+  cause: "Your account has no role in any organization, so it cannot sign in the CLI.",
+  fix: "Ask an owner of your organization to invite you, then run scalia login again.",
+};
+
 // The request details come only when the signed-in person owns the code (the panel answers without them otherwise).
 export type DeviceStatus =
   | { readonly kind: "pending"; readonly request?: DeviceVerification | undefined }

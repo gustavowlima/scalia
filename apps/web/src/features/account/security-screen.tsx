@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
   ErrorNotice,
   GroupLabel,
+  KeyValue,
   ListRow,
   RowGroup,
   Status,
@@ -16,6 +18,7 @@ import {
   PasswordStep,
   TotpVerifyStep,
 } from "@/features/account/two-factor-dialog";
+import { sessionName } from "@/features/account/user-agent";
 import { verifyTotp } from "@/features/auth/auth-api";
 import { SettingsShell } from "@/features/settings/settings-nav";
 import {
@@ -31,6 +34,7 @@ import {
   type TotpSetup,
 } from "@/lib/auth-http";
 import { useSession } from "@/lib/scope";
+import { ago, exactTime } from "@/lib/when";
 import { refusalOf, toUiError, UNEXPECTED_FAILURE } from "@/rpc/errors";
 
 // The check-in side of a write: a failed Outcome is thrown as its Refusal so react-query carries it as the error.
@@ -42,7 +46,8 @@ const unwrap = <T,>(outcome: Outcome<T>): T => {
 // cause and fix gets the generic answer instead of a blank notice.
 const refusalFor = (error: unknown): Refusal => refusalOf(error) ?? UNEXPECTED_FAILURE;
 
-// The sessions of the person (FR-020). The current session is marked by its id; it has no "Sign out" control here.
+// The sessions of the person (FR-020), each named "Browser on OS" from its user agent (the full agent is the tooltip).
+// The current session is marked by its id with the neutral Current chip; it has no "Sign out" control here.
 export function SessionList({
   rows,
   currentId,
@@ -54,27 +59,48 @@ export function SessionList({
   pending: boolean;
   onRevoke: (sessionId: string) => void;
 }) {
+  // The frame shows three: the current session first, then the newest. The rest is one click away.
+  const [all, setAll] = useState(false);
+  const ordered = [...rows].sort(
+    (a, b) =>
+      Number(b.id === currentId) - Number(a.id === currentId) ||
+      (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  );
+  const shown = all ? ordered : ordered.slice(0, SESSIONS_SHOWN);
   return (
-    <RowGroup>
-      {rows.map((s) => (
-        <ListRow
-          key={s.id}
-          title={s.userAgent ?? "Unknown browser or app"}
-          desc={s.createdAt ? `Signed in ${new Date(s.createdAt).toLocaleDateString()}` : undefined}
-          trailing={
-            s.id !== "" && s.id === currentId ? (
-              <Status tone="primary">Current</Status>
-            ) : (
-              <Button tone="ghost" size="xs" onClick={() => onRevoke(s.id)} disabled={pending}>
-                Sign out
-              </Button>
-            )
-          }
-        />
-      ))}
-    </RowGroup>
+    <div className="flex flex-col gap-2">
+      <RowGroup>
+        {shown.map((s) => (
+          <ListRow
+            key={s.id}
+            title={<span title={s.userAgent}>{sessionName(s.userAgent)}</span>}
+            desc={
+              s.createdAt ? (
+                <span title={exactTime(s.createdAt)}>Signed in {ago(s.createdAt)}</span>
+              ) : undefined
+            }
+            trailing={
+              s.id !== "" && s.id === currentId ? (
+                <Badge>Current</Badge>
+              ) : (
+                <Button tone="ghost" size="xs" onClick={() => onRevoke(s.id)} disabled={pending}>
+                  Sign out
+                </Button>
+              )
+            }
+          />
+        ))}
+      </RowGroup>
+      {ordered.length > SESSIONS_SHOWN && (
+        <Button tone="ghost" size="xs" className="self-start" onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${ordered.length}`}
+        </Button>
+      )}
+    </div>
   );
 }
+
+const SESSIONS_SHOWN = 3;
 
 type Flow = "none" | "set-up" | "replace" | "codes";
 
@@ -147,11 +173,9 @@ export function SecurityScreen() {
         {account.isError && <ErrorNotice error={toUiError(account.error)} />}
         <GroupLabel>You</GroupLabel>
         <RowGroup>
-          <ListRow title="Name" trailing={<span className="text-text-2">{me?.name ?? "…"}</span>} />
-          <ListRow
-            title="Email"
-            trailing={<span className="text-text-2">{me?.email ?? "…"}</span>}
-          />
+          {/* 20G5Q_qH6H: the label muted, the value in text, 44 px rows. */}
+          <KeyValue label="Name">{me?.name ?? "…"}</KeyValue>
+          <KeyValue label="Email">{me?.email ?? "…"}</KeyValue>
         </RowGroup>
 
         <GroupLabel>Second factor</GroupLabel>

@@ -112,6 +112,8 @@ export type ReleaseRecord = {
   readonly status: ReleaseStatus;
   // Spec 003 (FR-001): the repository the digest belongs to; absent for releases created before the column.
   readonly imageRepository?: string;
+  // specs/web-closing FR-006: the user id of the person who started the deploy; absent for releases made before it.
+  readonly createdBy?: string;
 };
 
 export type StoredOperation = OperationRecord & {

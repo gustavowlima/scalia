@@ -16,6 +16,7 @@ import {
   Status,
 } from "@/components";
 import { type DbRow, formatPoint, RPO_SECONDS } from "@/features/databases/db-model";
+import { StorageUnreachable } from "@/features/databases/storage-unreachable";
 import type { LinkTarget } from "@/lib/routes";
 import { toUiError, type UiError } from "@/rpc/errors";
 
@@ -87,6 +88,7 @@ export function DatabasePageView(props: DatabasePageViewProps) {
           )}
         </KeyValue>
       </RowGroup>
+      <StorageUnreachable storage={db.backupStorage} />
       {lagOver && (
         <Callout tone="warning">
           The last recovery point is more than 5 minutes old. Restores still work, to the last point

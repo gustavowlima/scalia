@@ -70,6 +70,7 @@ function OverviewBody({
               failed={failed.number}
               keeping={serving?.number}
               lines={failedLines.data?.slice(-20)}
+              release={failed}
             />
           )}
           {releases.data.length === 0 && !running && (
@@ -78,31 +79,12 @@ function OverviewBody({
           {releases.data.length > 0 && (
             <>
               <GroupLabel>Service</GroupLabel>
-              <dl className="flex flex-col overflow-hidden rounded-card border border-border bg-card">
-                <Fact
-                  label="Serving"
-                  value={serving ? `Release ${serving.number}` : "Nothing yet"}
-                />
-                <Fact
-                  label="State"
-                  value={
-                    running ? (
-                      <Status tone="primary">Converging</Status>
-                    ) : serving ? (
-                      <Status tone="success">Live</Status>
-                    ) : (
-                      <Status tone="muted">Not serving</Status>
-                    )
-                  }
-                />
-                {serving && (
-                  <Fact
-                    label="Image"
-                    value={<code className="font-mono">{shortDigest(serving.imageDigest)}</code>}
-                  />
-                )}
-                {auto && <Fact label="Address" value={auto.host} />}
-              </dl>
+              <ServiceFacts
+                serving={serving}
+                running={running}
+                replicas={scope.service.replicas}
+                address={auto?.host}
+              />
             </>
           )}
         </>
@@ -110,6 +92,74 @@ function OverviewBody({
     </div>
   );
 }
+
+// The facts of the service (frames b_fFtJRYne, 46jL4UPz6C): the serving release, its state, the replicas the service
+// asks for, the image and the automatic address.
+export function ServiceFacts({
+  serving,
+  running,
+  replicas,
+  address,
+}: {
+  serving:
+    | {
+        readonly number: number;
+        readonly imageDigest: string;
+        readonly repository?: string | undefined;
+      }
+    | undefined;
+  running: boolean;
+  replicas: number;
+  address: string | undefined;
+}) {
+  return (
+    <dl className="flex flex-col overflow-hidden rounded-card border border-border bg-card">
+      <Fact label="Serving" value={serving ? `Release ${serving.number}` : "Nothing yet"} />
+      <Fact
+        label="State"
+        value={
+          running ? (
+            <Status tone="primary">Converging</Status>
+          ) : serving ? (
+            <Status tone="success">Live</Status>
+          ) : (
+            <Status tone="muted">Not serving</Status>
+          )
+        }
+      />
+      <Fact label="Replicas" value={replicas === 1 ? "1 replica" : `${replicas} replicas`} />
+      {serving && (
+        <Fact
+          label="Image"
+          value={
+            <code
+              className="font-mono"
+              title={
+                serving.repository === undefined
+                  ? serving.imageDigest
+                  : `${serving.repository}@${serving.imageDigest}`
+              }
+            >
+              {imageName(serving)}
+            </code>
+          }
+        />
+      )}
+      {address && <Fact label="Address" value={address} />}
+    </dl>
+  );
+}
+
+// b_fFtJRYne: "checkout-api@sha256:9f2c…a2b4c": the repository's last segment before the short digest, when known.
+export const imageName = (release: {
+  readonly imageDigest: string;
+  readonly repository?: string | undefined;
+}): string => {
+  const name = release.repository?.split("/").at(-1);
+  return name === undefined || name === ""
+    ? shortDigest(release.imageDigest)
+    : `${name}@${shortDigest(release.imageDigest)}`;
+};
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (

@@ -103,3 +103,8 @@ test("a typed refusal passes through the guard unchanged, with its own cause and
   expect(failure).toBe(refusal);
   expect(dieOf(exit)).toBeUndefined();
 });
+
+// specs/web-closing FR-008: the screen shows "cause fix", so both are full sentences.
+test("the fixed defect text is two full sentences @web-closing @FR-008", () => {
+  for (const text of [UNEXPECTED_CAUSE, UNEXPECTED_FIX]) expect(text).toMatch(/^[A-Z].*\.$/);
+});

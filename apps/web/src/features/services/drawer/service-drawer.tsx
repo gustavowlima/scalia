@@ -1,4 +1,5 @@
 import type { ServiceUpdateRequest } from "@scalia/contracts";
+import { IconBrandDocker } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -85,8 +86,9 @@ export function ServiceDrawer({
         }}
       >
         <DrawerContent
+          icon={<IconBrandDocker size={20} stroke={1.8} className="text-text-2" />}
           title={service.name}
-          sub={`Service · ${scope.env.name}`}
+          sub={`Docker image · ${scope.project.name} / ${scope.env.name}`}
           tabs={
             <TabsList aria-label="Service settings">
               <TabsTrigger value="source">Source</TabsTrigger>

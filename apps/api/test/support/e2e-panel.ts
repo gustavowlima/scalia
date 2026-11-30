@@ -4,6 +4,7 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
+import { generateKey } from "@/crypto/envelope";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { createPostgresStore } from "@/rpc/pg-store";
 import { makeServerLayer } from "@/server";
@@ -16,12 +17,47 @@ const port = Number(process.env.SCALIA_API_PORT ?? "8090");
 const webDist = process.env.SCALIA_WEB_DIST ?? "";
 
 const succeeds = async () => ({ ok: true as const });
+// The digest of all "f" stands for an image whose replicas never pass their health check: the deploy rolls back, so
+// the failed-deploy screens (FR-059) can be reached in the browser. Every other digest goes live.
+const FAILING_DIGEST = `sha256:${"f".repeat(64)}`;
+const failingDigests = new Set<string>();
 const simulatedReplicas: ReplicaDriver = {
-  scaleNew: succeeds,
-  awaitHealth: succeeds,
+  scaleNew: async (serviceId, imageDigest) => {
+    if (imageDigest === FAILING_DIGEST) failingDigests.add(serviceId);
+    else failingDigests.delete(serviceId);
+    return { ok: true as const };
+  },
+  awaitHealth: async (serviceId) =>
+    failingDigests.has(serviceId)
+      ? {
+          ok: false as const,
+          cause: "The new replicas did not answer their health check within 60 s.",
+          fix: "Read the release's logs, fix the image and deploy again.",
+        }
+      : { ok: true as const },
   shiftTraffic: succeeds,
   rollback: succeeds,
 };
+
+// Secrets and storage in the browser: one data key for every scope, and an in-memory bucket with Object Lock on, so
+// a storage connection, a database's backups and secrets can be made in the e2e run. No S3 is reached.
+const key = generateKey();
+const objects = new Map<string, string>();
+const simulatedStorage = () => ({
+  put: async (objectKey: string, body: string) => {
+    objects.set(objectKey, body);
+  },
+  get: async (objectKey: string) => {
+    const body = objects.get(objectKey);
+    if (body === undefined) throw new Error("NoSuchKey");
+    return body;
+  },
+  list: async (prefix: string) => [...objects.keys()].filter((k) => k.startsWith(prefix)),
+  remove: async (objectKey: string) => {
+    objects.delete(objectKey);
+  },
+  objectLockEnabled: async () => true,
+});
 
 const db = makeAuthDb(url);
 const auth = createAuth({ db, secret: process.env.BETTER_AUTH_SECRET ?? "", baseURL: publicUrl });
@@ -35,6 +71,8 @@ const server = makeServerLayer(port, {
   hostname: "127.0.0.1",
   authenticator: panelAuthenticator(store, auth),
   replicas: simulatedReplicas,
+  keys: { dataKey: async () => ({ ok: true as const, key }) },
+  storage: simulatedStorage,
 });
 
 BunRuntime.runMain(Layer.launch(server).pipe(Effect.provide(BunServices.layer)));

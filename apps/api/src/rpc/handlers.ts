@@ -35,6 +35,7 @@ import type { AuditSubject, AuditTargetRef } from "@/audit/record";
 import { recordDenial, recordSuccess } from "@/audit/record";
 import { type Action, can } from "@/authz/policy";
 import type { KeyBytes } from "@/crypto/envelope";
+import { failedTest } from "@/databases/backup-storage";
 import { createManagedDatabase } from "@/databases/create";
 import type { RestoreDriver, SwitchConfirmation } from "@/databases/restore";
 import { applyRestoreStep, createRestoreJob } from "@/databases/restore";
@@ -83,6 +84,7 @@ import {
 } from "@/rpc/platform-values-procedures";
 import type { AuthenticatorShape, Principal } from "@/rpc/ports";
 import { Authenticator, callerOf } from "@/rpc/ports";
+import { releaseViews } from "@/rpc/release-view";
 import { updateServiceValues } from "@/rpc/service-update";
 import type {
   DatabaseRecord,
@@ -639,8 +641,8 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           number,
           imageDigest: payload.imageDigest,
           status: "pending",
-          // Spec 003 (FR-001): the repository the digest belongs to.
-          imageRepository: payload.repository,
+          imageRepository: payload.repository, // Spec 003 (FR-001): the repository the digest belongs to.
+          createdBy: principal.userId, // specs/web-closing FR-006: the author shown on the release.
         };
         yield* Effect.promise(() => store.releases.put(release));
         auditRepositorySet(subject(principal, target, ancestry.orgId));
@@ -691,15 +693,10 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const releases = yield* Effect.promise(() => store.releases.list(service.id));
         // Retention decides which releases are still listed; the rollback target is always among them.
         const kept = new Set(keepReleases(releases).kept.map((r) => r.id));
-        return releases
-          .filter((r) => kept.has(r.id))
-          .map((r) => ({
-            id: r.id,
-            serviceId: r.serviceId,
-            number: r.number,
-            imageDigest: r.imageDigest,
-            status: r.status,
-          }));
+        return yield* releaseViews(
+          store,
+          releases.filter((r) => kept.has(r.id)),
+        );
       }),
 
     "deploy.rollback": (payload, { headers }) =>
@@ -998,7 +995,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         );
         const lastTested = new Date().toISOString();
         if (!validation.ok) {
-          yield* Effect.promise(() => store.storage.put({ ...record, lastTested }));
+          yield* Effect.promise(() => store.storage.put(failedTest(record, lastTested)));
           return yield* deny(
             principal,
             localActions.storageConnect,
@@ -1520,31 +1517,6 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const domains = yield* Effect.promise(() => store.domains.list(service.id));
         return domains.map(toDomain);
       }),
-    "database.list": (payload, { headers }) =>
-      Effect.gen(function* () {
-        const principal = yield* callerOf(authenticator, headers);
-        const ancestry = yield* Effect.promise(() => environmentTarget(store, payload.envId));
-        yield* listAccess(
-          store,
-          principal,
-          "database.list",
-          ancestry,
-          "environment",
-          payload.envId,
-        );
-        const databases = yield* Effect.promise(() => store.databases.list(payload.envId));
-        return databases.map((database) => ({
-          id: database.id,
-          envId: database.envId,
-          version: database.version,
-          sizeClass: database.sizeClass,
-          storageId: database.storageId,
-          status: database.status,
-          lastBackupAt: database.lastBackupAt ?? null,
-          walLagS: database.walLagS ?? null,
-          consumers: [...(database.consumers ?? [])],
-        }));
-      }),
     "member.list": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);
@@ -1556,7 +1528,7 @@ export const buildHandlers = (store: Store, ports: Ports) => {
           Promise.all(
             members.map(async (member) => {
               const person = await store.people.byId(member.userId);
-              return person === undefined ? member : { ...member, name: person.name };
+              return { ...member, ...(person && { name: person.name, email: person.email }) };
             }),
           ),
         );

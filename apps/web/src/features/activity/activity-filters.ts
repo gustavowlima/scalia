@@ -85,3 +85,28 @@ export const groupByDay = (
   }
   return groups;
 };
+
+export type TrailStats = {
+  readonly events: number;
+  readonly deploys: number;
+  readonly denied: number;
+  readonly reveals: number;
+};
+
+// The four tiles of the period (frame 2I_6s9xt-y): every event at or after `from`, the deploys and rollbacks that ran,
+// the refused actions, and the secret values shown. Counted from the whole unfiltered trail, so the other filters do
+// not change them; a denied deploy or reveal counts only as denied.
+export const trailStats = (
+  events: ReadonlyArray<ActivityEvent>,
+  from: string | undefined,
+): TrailStats => {
+  const start = from === undefined ? Number.NEGATIVE_INFINITY : Date.parse(from);
+  const inPeriod = events.filter((e) => Date.parse(e.at) >= start);
+  const allowed = inPeriod.filter((e) => e.outcome !== "denied");
+  return {
+    events: inPeriod.length,
+    deploys: allowed.filter((e) => e.action.startsWith("deploy.")).length,
+    denied: inPeriod.length - allowed.length,
+    reveals: allowed.filter((e) => e.action === "secret.reveal").length,
+  };
+};

@@ -195,3 +195,16 @@ test("with several nodes a write reaches each one, with its credentials, and a r
     guarded.stop(true);
   }
 });
+
+// specs/web-closing FR-008: the screen shows "cause fix"; both are full sentences, so they read as two.
+test("the refusals of the metrics store are full sentences in cause and fix @web-closing @FR-008", async () => {
+  const none = await Effect.runPromise(
+    unconfiguredMetricsStore
+      .range({ promql: "up", from: new Date(0), to: new Date(60_000), stepSeconds: 15 })
+      .pipe(Effect.flip),
+  );
+  const series = seriesQuery("requests", 'vm="x"', 15, false);
+  const sentences = [none.cause, none.fix, ...(series.ok ? [] : [series.cause, series.fix])];
+  expect(sentences).toHaveLength(4);
+  for (const text of sentences) expect(text).toMatch(/^[A-Z].*\.$/);
+});

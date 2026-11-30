@@ -156,6 +156,8 @@ Outros padrões que se repetem: o **botão primário aparece duplicado** no cabe
 
 ## Fora da comparação
 
+(Atualizado no fechamento: as telas abaixo foram capturadas e comparadas, salvo S13, S15 com dados e S16. Ver "Fechamento em 2026-11-29".)
+
 - **S01, S02, S14, S16, Dashboard, Novo projeto 2 e 3, drawers (serviço, banco, deploy, deploy falho):** há frame, mas não há captura. Para fechar o T054 é preciso acrescentar essas rotas ao e2e de capturas (`a11y.spec.ts` ou um spec de capturas). Os drawers precisam de um passo que os abra.
 - **S13:** não tem frame (C-16) nem captura.
 
@@ -168,11 +170,81 @@ Cada ajuste foi feito no lugar onde a peça é definida, não tela por tela.
 - **Resumo 4, abas e espaçamento.** As abas de rota (`NavTabs`, em `components/ui/tabs.tsx`) usam o mesmo desenho do `Tabs`: abas de 28 px num trilho de 3 px (34 px), com 6 px abaixo. O `GroupLabel` tem altura mínima de 24 px. Os rótulos "Service" (S07) passam a ser `GroupLabel`, com o recuo de 4 px. As abas do projeto (S05) usam o mesmo componente.
 - **Resumo 5, cor do estado.** O `Status` pinta o texto com a cor do tom também em `success` (verde), como o componente Status do frame. Isso contraria a regra de DESIGN.md ("green only on a status dot"), que precisa ser revista. No tema claro, `#248a3d` sobre a superfície ficava perto de 4,2:1 (T053); o verde do tema claro passou a `#1f7d36` (4,98:1 sobre `#fafafc`, 4,65:1 sobre `#f2f2f7`), e DESIGN.md foi atualizado.
 - **Repetidos.** S11 e S15: com a lista vazia, o primário fica só no EmptyState, e o cabeçalho não o repete. S17, S18 e S15: os botões do cabeçalho perdem o ícone "+". S03: "Replace", "New codes" e "Sign out" são ghost.
+- **Itens que dependiam de dado.** Só um precisou de contrato; os outros saem de dados que a tela já carrega.
+  - **S17 Membros.** `Member` ganhou `email` opcional (`packages/contracts/src/panel.ts`), e `member.list` o preenche com o nome. `member.list` só responde a quem tem papel no mesmo escopo, que já trabalha com essas pessoas ali, e quem é de fora recebe NotFound (teste em `apps/api/test/web-fields.test.ts`). A linha mostra o avatar de iniciais, o nome e, na segunda linha, o e-mail (com "you" na própria linha). O id só aparece quando o nome falta. Para deixar `panel.ts` abaixo de 1000 linhas, os erros específicos de procedimento foram para `panel-errors.ts`, reexportado por `index.ts`.
+  - **Activity.** Os 4 StatTiles (Events, Deploys, Denied, Secret reveals) contam a trilha sem filtro, que a tela já lê até o fim (`useTrail` segue o cursor), dentro do período escolhido. Os outros filtros não mudam os números. Um deploy ou um reveal negado conta só como Denied. Enquanto a trilha carrega, os tiles mostram "…" em vez de um número parcial. Denied fica vermelho só acima de zero.
+  - **S04 Projetos.** Os 4 StatTiles (Services, Healthy, Deploying, Failing) somam o `rollup` de cada projeto, com as mesmas regras das linhas. Esperam todas as visões gerais carregarem, e um projeto cuja visão falhou fica fora da soma.
+  - **S10 Domínios.** O subdomínio automático é sempre a primeira linha. O painel só grava o subdomínio no primeiro deploy, quando há base domain e o serviço é público. Até lá, a linha "Automatic subdomain" diz "Not assigned yet", ou "Private" se o serviço não é exposto. O EmptyState virou uma linha de ajuda abaixo da lista, mostrada enquanto não há domínio próprio.
+  - **S03 Conta e segurança.** Cada sessão tem um título "Navegador em SO" (ex.: "Chrome on Windows"), tirado do user agent no cliente com algumas regex, sem dependência nova (`features/account/user-agent.ts`). O user agent completo fica no tooltip. A sessão atual leva o chip neutro "Current" (`Badge`) e não tem "Sign out".
+  - **S07 Visão geral.** A linha "Replicas" mostra as réplicas pedidas pelo serviço (`service.replicas`). Contar réplicas saudáveis precisaria de estado ao vivo, que o contrato não tem.
+
+- **Segunda leva (telas fora de Activity, Members, Domains, lista de projetos, Account security e visão geral do serviço).**
+  - S07 sem release: o `ServiceShell` não mostra "Deploy image" no cabeçalho da aba Overview enquanto não há release nem deploy em curso; o primário fica só no EmptyState (mesma consulta `release.list` da aba, um pedido só). As outras abas mantêm o botão.
+  - S08: "Serving" e "Failed" são `Badge` (chip neutro e chip danger), a meta da release é em sans, o número no avatar é semibold 11 px.
+  - S09 logs: busca com ícone e atalho "/" (foca a busca fora de outro campo), rodapé com o texto do frame ("Live, plus the last hour on open: Scalia keeps no log history. Older lines are dropped above 1,000 lines per second."; a última hora ao abrir é real e ficou no texto), linhas de 25 px, painel com o fundo do card, réplica pelo índice no fim do id em dois dígitos ("r42 · 01" em vez de "r1 · -1"). O segmentado Logs/Metrics tem a caixa do `Segmented` (itens de 28 px), igual ao segmentado de período.
+  - S09 métricas: quando todos os gráficos falham com o mesmo erro, um só Callout de página, e os cards guardam o lugar do gráfico. "Kept for 30 days" à direita.
+  - S11: grupo vazio mostra só o rótulo (sem o divisor), e a tela tem as abas do projeto. S05: aba Secrets (rota existente, antes sem link), avatar de inicial nas linhas de ambiente, "Manage" em texto neutro.
+  - S06: coluna central de 712 px com as abas Services e Databases (Volumes e Settings fora da fase 1).
+  - S18: skeleton de linhas no carregamento e o EmptyState do sistema no vazio, com o primário só nele.
+  - Settings General: linhas `SettingRow` com descrição, o nome em chip, "Not set" em muted, grupos Organization, Notifications e Panel, e "Check now" dentro da linha da versão.
+  - Novo projeto: coluna de 720 px nos três passos, grade de 4 colunas para o tile, ícone do tile escolhido em azul sobre fundo tingido, subtítulo de uma linha e o detalhe do digest no hint do campo (o hint não repete o placeholder).
+  - T052 S09 reconectando: `ReconnectingNotice` exportado de `live-lines.tsx` e testado em `logs-empty.test.tsx`.
+
+## Fechamento em 2026-11-29 (spec `specs/web-closing`)
+
+### Funções novas que os frames pediam
+
+- **S06 New service** (`mjDSueiRFU`): página `/p/$project/e/$env/new-service` (`features/services/new-service.tsx`), com Identity, Runtime (porta, réplicas, health check, timeout) e Resource class (Small, Medium, Custom com CPU e memória). Erros de campo como no frame, antes do pedido; `SlugTaken` no nome. Usa `service.create`, sem procedimento novo. O ambiente (S06) tem "New service" no cabeçalho e, vazio, no EmptyState (só um primário). Tamanhos das classes vêm do domínio (500 m/512 MiB e 1000 m/1024 MiB), não dos números do frame (250 m/256 MiB e 500 m/512 MiB): conflito de valor a decidir no frame.
+- **S05 Deploy** (`voQ3RaajeS`): botão no cabeçalho da visão geral, ao lado do segmentado de ambiente. Abre um diálogo: escolher o serviço do ambiente mostrado e a imagem por digest (`deploy.start`); ao aceitar, abre o serviço. Sem serviço, o diálogo leva a New service.
+
+### Dados que faltavam no contrato
+
+- **S08** `Release` ganhou `createdAt`, `author` e (na resposta) `repository`, aditivos. A hora vem do id UUIDv7 da release; o autor é a nova coluna `release.created_by` (migração `20261129230000_release_author`), gravada por `deploy.start`; `release.list` devolve o nome (`apps/api/src/rpc/release-view.ts`). Meta como no frame: `sha256:9f2c41e8 · today 14:02 · Gustavo Lima`; release falha mostra "health check failed, rolled back". Mais nova primeiro; número com borda. S07 mostra `checkout-api@sha256:…` (repositório antes do digest).
+- **S09 métricas**: `MetricPoint.replica` já existia e a consulta de serviço já separava por réplica. CPU e memória desenham uma linha por réplica ("CPU per replica", "Memory per replica"), com a legenda "replica 01 …" abaixo dos cards, à esquerda de "Kept for 30 days".
+- **Texto de erro do servidor**: as recusas do metrics store e o texto fixo de procedimento que morreu (`rpc/defects.ts`) são frases completas, então "causa correção" lê como duas frases.
+
+### Ajustes visuais desta leva
+
+- S04: campo Filter com atalho "/" (componente `SearchField`, extraído da busca de logs). S15: "Filter servers". S17: busca "Find by name or email"; "Remove" ghost neutro.
+- S03: "You" com rótulo muted e valor em texto (KeyValue); sessões com "Signed in 2 days ago" (data exata no tooltip), atual primeiro, 3 visíveis e "Show all N".
+- S10: "Add domain" no cabeçalho, no lugar das ações do serviço (como o frame).
+- Activity: Export no cabeçalho; a explicação do que entra no export virou tooltip.
+- S01: logo com as barras de fora em branco (estavam azuis por herdar `text-primary`).
+- Dashboard: "All projects" em texto neutro; o tile Alerts e a lista agora concordam (bug `dashboard-alerts-count`).
+- New project: passo 2 com rótulos de grupo e cards (como o frame); passo 3 concluído é uma confirmação centrada com o check, sem a lista de fases toda verde.
+- Deploy (46jL4UPz6C): título "Deploy {serviço} to {ambiente}", Cancel e "Deploy image" na mesma linha. Deploy falho (qeQzqb1auM): rótulo "Last log lines of release N · started … by …" e as linhas num card, com hora por linha.
+- Drawer do serviço: ícone Docker no cabeçalho, subtítulo "Docker image · projeto / ambiente", seção "Publish an image". Sem a faixa de 15 px à direita: a trava de rolagem reservava a calha da barra (`scrollbar-gutter`) e o drawer fixo deixava a página aparecer.
+- Diálogos: altura máxima da janela com rolagem interna (o "Connect a bucket" cortava título e botão em 800 px).
+- S12: estado da conexão "Tested" (verde) ou "Test failed" (vermelho), "Test" ghost, endpoint sem `https://`. Bug `storage-refusal-hidden` (recusa com campo `storage` não aparecia).
+- S18: grupo "Inactive · 0" omitido quando vazio.
+
+### Capturas novas (claro e escuro, `captures.spec.ts`)
+
+`login`, `login-2fa`, `device`, `dashboard`, `new-project-configure`, `new-project-deploy`, `new-service`, `deploy-drawer`, `deploy-failed`, `service-drawer`, `releases-with-data`, `project-deploy`, `settings-storage` (com bucket), `database`, `database-drawer`, `restore`, `servers-token`, `servers`, `settings-tokens-created`, `settings-tokens` (com dados, depois de carregar). O harness e2e ganhou um bucket em memória, uma chave de dados e um digest que falha o health check (`apps/api/test/support/e2e-panel.ts`).
+
+### Comparadas nesta leva (frame → resultado)
+
+- S01 `fNIw4o2y8E`/`BBxouYU6Yn`: cartão, título e textos batem. Diferença aceita: e-mail e senha abaixo do SSO (L-1, SSO fora da fase 1).
+- S02 `wO8evkPsg9`: a captura mostra o estado sem código (o e2e não tem CLI para gerar um). O estado com código tem teste de tela (`device-request.test.tsx`); comparar com captura pede um pedido de dispositivo real.
+- Dashboard `9xI28jo4cm`: tiles, recentes, alertas e deploys batem em estrutura. Restam: ícone "+" em New project (componente compartilhado com S04, cujo frame tem o ícone), subtítulo do tile Servers.
+- Novo projeto `Qvn4Z-Aqvh`/`WCBu52Sjth`: o frame é o fluxo de várias peças a partir do GitHub (fase 3). Aplicado o que vale para a imagem única; o resumo "Next" (DNS, convidar) e o card de serviços/banco ficam para quando houver mais de um serviço no fluxo.
+- Drawer do serviço `F9fFGuOcQr`: a aba Source do frame é de repositório (fase 3); por digest, mantida.
+- Deploy `46jL4UPz6C`: "From a commit", "Redeploy current", Rolling/All at once e migração são C-03/C-04; não entram.
+- Deploy falho `qeQzqb1auM`: falta a lista de fases com duração e a causa do servidor no aviso (o contrato `Operation` não traz duração por fase; a causa vem pelo `operation.watch`, que a visão geral não guarda depois do fim). "Add secret" sugerido no cliente é C-06.
+- S08 `f66DDNgxkW`: bate, exceto hora em 12 h no locale en-US (o frame usa 24 h).
+- S12 `pXPNroGiXb`: bate a linha; faltam "used by N databases" na linha (está numa frase abaixo) e o painel do último teste só aparece depois de "Test".
+- S13 sem frame (C-16). S14 `DAatSGmFqG` e drawer do banco `cA89TYJmXY`: pastas de outro agente (`features/databases`), só registro: o drawer tem só chave-valor (frame: nome editável, versão, tamanho em OptionCard, disco); o restore mostra "From None yet to None yet" quando não há backup (texto a trocar por um estado vazio); a página do banco usa o nome "PostgreSQL 18" como título, o frame usa o nome do banco.
+- S15 `t0ENjf1uvs` e S16: sem servidor no e2e. Só um agente que se registra cria um servidor, e o painel do e2e não serve as rotas de agente. A lista com dados e o detalhe seguem sem captura.
+- S18 `GJo0-CUOoh`: bate; o token criado aparece num diálogo, o frame o mostra no topo da página.
+
+### craft-critique (autoverificação nas capturas novas)
+
+Aplicado: rótulos duplicados no deploy falho viraram um; Cancel ao lado do primário no diálogo de deploy; lista de fases toda verde no fim do novo projeto trocada pela confirmação; "Test" de S12 sem peso de botão preenchido. Listado e não aplicado: ícone "+" de New project (peça compartilhada, passa pelo design system); tempo em 24 h (decisão de locale).
 
 ### O que falta
 
-- Resumo 3 (vazio de Logs junto com as linhas): é defeito de estado e vai por `speckit.bug.assess`.
-- (dado) S04 StatTiles. S05 visão geral com tráfego. S10 subdomínio automático sempre listado. S11 grupo Organization. S17 nome e e-mail do membro. Activity StatTiles. S03 nome do navegador da sessão (dado parcial). S07 Replicas (dado parcial). Novo projeto: card de Registry (dado parcial).
-- Ajustes de tela ainda abertos: S03 chip "Current", limite de sessões, hierarquia de "You", tempo relativo. S04 campo Filter. S05 aba Secrets, segmentado de ambiente, avatar, "Manage" neutro. S06 coluna central, abas, "New service". S07 repositório antes do digest. S08 chip "Serving", meta em sans, número semibold. S09 ícone e "/" na busca, rodapé com o texto do frame, linhas de 25 px, rótulo de réplica. S09 métricas: Callout único, altura do segmentado, legenda. S10 "Add domain" no cabeçalho. S11 divisor sob o grupo. S17 "Remove" vermelho em cada linha, busca. S18 skeleton e EmptyState do sistema. General: `SettingRow` com descrição e "Check now" dentro da linha. Activity: Export no cabeçalho. Novo projeto: largura da coluna e tiles.
-- S07 sem release: "Deploy image" aparece no cabeçalho e no EmptyState (o mesmo padrão de S11 e S15, mas fora da lista pedida).
-- Capturas: as de `specs/002-web/screenshots` não foram refeitas (o Playwright não rodou).
+- **Fora de escopo nesta fase (não construir):** S05 gráficos de tráfego e "Source and automatic deploys"; S11 segredos da organização; Volumes e Settings do ambiente; fonte por commit, estratégias de rollout e migração no deploy (C-03, C-04); tudo o que spec.md põe numa fase posterior.
+- (dado) Novo projeto: card de Registry. S09: série de requisições e p95 (o metrics store não tem série de requisições; o card "Requests per second" recusa com ValidationError, C-08). Deploy falho: duração por fase.
+- Texto de erro: muitas causas do servidor ainda são frases em minúsculas sem ponto (ex.: `database.create` sem storage: "…has no storage connection Connect an S3 storage…"). A junção "causa correção" é fixada por teste (FR-010), então a correção é texto a texto no servidor; feito para métricas e defeitos, o resto fica listado.
+- S12: o formulário chama o prefixo de "Folder (optional)", mas o servidor exige `org/project/env/resource`. A recusa agora aparece; qual lado muda é decisão de storage.
+- Capturas sem dados possíveis no e2e: S15 lista e S16 (precisam de agente), S02 com código (precisa da CLI).

@@ -10,6 +10,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  StatTile,
 } from "@/components";
 import {
   type ActivityFilters,
@@ -19,6 +20,8 @@ import {
   hiddenByFilters,
   optionsOf,
   type Period,
+  type TrailStats,
+  trailStats,
 } from "@/features/activity/activity-filters";
 import { ActivityList } from "@/features/activity/activity-list";
 import { ExportTrail } from "@/features/activity/export-trail";
@@ -54,10 +57,28 @@ export function ActivityScreen({ orgId }: { orgId: string }) {
   const groups = useMemo(() => groupByDay(shown.events, now), [shown.events, now]);
   const set = (patch: Partial<ActivityFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const filtered = hiddenByFilters(request, all.events.length);
+  // The unfiltered trail is read to its end before the counts are shown, so a tile never shows a partial number.
+  const stats = useMemo(
+    () => (all.isSuccess && !all.loadingMore ? trailStats(all.events, request.from) : undefined),
+    [all.isSuccess, all.loadingMore, all.events, request.from],
+  );
 
   return (
-    <AppShell current="activity" title="Activity">
+    <AppShell
+      current="activity"
+      title="Activity"
+      actions={
+        <ExportTrail
+          run={(f) => call((panel: Panel) => panel["audit.export"]({ orgId, ...f }))}
+          filters={{
+            ...(request.action === undefined ? {} : { action: request.action }),
+            ...(request.from === undefined ? {} : { from: request.from }),
+          }}
+        />
+      }
+    >
       <div className="flex w-full flex-col gap-2.5 pb-[22px]">
+        <ActivityStats stats={stats} />
         <div className="flex flex-wrap gap-2">
           <FilterSelect
             label="Person"
@@ -106,13 +127,6 @@ export function ActivityScreen({ orgId }: { orgId: string }) {
             </SelectContent>
           </Select>
         </div>
-        <ExportTrail
-          run={(f) => call((panel: Panel) => panel["audit.export"]({ orgId, ...f }))}
-          filters={{
-            ...(request.action === undefined ? {} : { action: request.action }),
-            ...(request.from === undefined ? {} : { from: request.from }),
-          }}
-        />
         {shown.isPending && (
           <p className="py-10 text-center text-body text-text-muted">Loading activity…</p>
         )}
@@ -128,6 +142,23 @@ export function ActivityScreen({ orgId }: { orgId: string }) {
         {shown.loadingMore && <p className="text-small text-text-dim">Loading older events…</p>}
       </div>
     </AppShell>
+  );
+}
+
+// Events, Deploys, Denied and Secret reveals of the selected period. Only Denied takes colour, and only above zero.
+export function ActivityStats({ stats }: { stats: TrailStats | undefined }) {
+  const value = (n: number | undefined) => n ?? "…";
+  return (
+    <div className="grid grid-cols-4 gap-2.5">
+      <StatTile label="Events" value={value(stats?.events)} />
+      <StatTile label="Deploys" value={value(stats?.deploys)} />
+      <StatTile
+        label="Denied"
+        value={value(stats?.denied)}
+        tone={(stats?.denied ?? 0) > 0 ? "danger" : "neutral"}
+      />
+      <StatTile label="Secret reveals" value={value(stats?.reveals)} />
+    </div>
   );
 }
 

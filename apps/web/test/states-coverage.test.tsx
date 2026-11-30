@@ -27,7 +27,7 @@ const COVERAGE: ReadonlyArray<Row> = [
   {
     screen: "S02 Dispositivo",
     state: "sem acesso à organização",
-    open: "no API source: the device approval checks the code only, and org access is checked per RPC call after sign-in (coverage.md S02)",
+    test: "S02 device without an organization",
   },
   { screen: "S02 Dispositivo", state: "2FA ausente", test: "S02 device approval without 2FA" },
   { screen: "S02 Dispositivo", state: "sucesso", test: "S02 device approval" },
@@ -67,11 +67,7 @@ const COVERAGE: ReadonlyArray<Row> = [
   { screen: "S09 Logs", state: "vazio (logs)", test: "S09 logs empty" },
   { screen: "S09 Logs", state: "RateLimited", test: "S09 logs rate limited" },
   { screen: "S09 Logs", state: "não encontrado", test: "S09 logs not found" },
-  {
-    screen: "S09 Logs",
-    state: "reconectando",
-    open: "LiveLines shows the notice from the stream's onReconnecting; the mechanism is tested (stream.test.ts), the notice has no screen test (T052 S09)",
-  },
+  { screen: "S09 Logs", state: "reconectando", test: "S09 logs reconnecting" },
   { screen: "S09 Logs", state: "vazio (métricas)", test: "S09 metrics empty" },
   { screen: "S10 Domínios", state: "só o subdomínio", test: "S10 only the automatic subdomain" },
   { screen: "S10 Domínios", state: "estados do domínio", test: "S10 domain states" },
@@ -92,11 +88,7 @@ const COVERAGE: ReadonlyArray<Row> = [
   },
   { screen: "S13 Banco", state: "StorageRequired", test: "S13 database without backup storage" },
   { screen: "S13 Banco", state: "preview sem backup", test: "S13 database in a preview" },
-  {
-    screen: "S13 Banco",
-    state: "storage inacessível",
-    open: "no data source: DatabaseSummary has no backup health field, and a failed storage.validate keeps StorageConnection.status as it was (T052 S13)",
-  },
+  { screen: "S13 Banco", state: "storage inacessível", test: "S13 storage unreachable" },
   { screen: "S14 Restauração", state: "aguardando confirmação", test: "S14 restore awaiting" },
   { screen: "S14 Restauração", state: "retomando", test: "S14 restore still running" },
   { screen: "S14 Restauração", state: "OutsideRetention", test: "S14 outside retention" },
@@ -160,6 +152,11 @@ const COVERAGE: ReadonlyArray<Row> = [
   { screen: "Drawer do banco", state: "preview sem backup", test: "Database drawer in a preview" },
   {
     screen: "Drawer do banco",
+    state: "storage inacessível",
+    test: "S13 storage unreachable in the drawer",
+  },
+  {
+    screen: "Drawer do banco",
     state: "serviço sem acesso",
     test: "Database drawer: a service without access",
   },
@@ -173,6 +170,8 @@ const SOURCES = [
   "./server-detail.test.tsx",
   "./states-more.test.tsx",
   "./env-databases.test.tsx",
+  "./logs-empty.test.tsx",
+  "./states-closed.test.tsx",
 ] as const;
 
 afterEach(cleanup);

@@ -4,6 +4,7 @@ export * from "./agent-operations";
 export * from "./certificate-files";
 export * from "./errors";
 export * from "./panel";
+export * from "./panel-errors";
 export * from "./panel-init";
 export * from "./replica-unit";
 export * from "./vm-operations";

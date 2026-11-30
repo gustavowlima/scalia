@@ -21,6 +21,7 @@ import {
   formatPoint,
   type RecoveryState,
 } from "@/features/databases/db-model";
+import { StorageUnreachable } from "@/features/databases/storage-unreachable";
 import { choiceOf } from "@/lib/choice";
 import type { ProjectService } from "@/lib/project-services";
 import { routes } from "@/lib/routes";
@@ -34,6 +35,7 @@ export function BackupsTab({
   daysError,
   recovery,
   storageId,
+  storage,
   preview,
 }: {
   frequency: BackupFrequency;
@@ -43,6 +45,8 @@ export function BackupsTab({
   daysError: string | undefined;
   recovery: RecoveryState;
   storageId: string | null;
+  // Absent from callers that have no list answer (it is optional on DatabaseSummary too).
+  storage?: DbRow["backupStorage"];
   preview: boolean;
 }) {
   // A const tuple of numbers widens to ReadonlyArray<number> by assignment; no cast needed.
@@ -118,6 +122,8 @@ export function BackupsTab({
             Open backup storage
           </Link>
         </Callout>
+      ) : storage?.reachable === false ? (
+        <StorageUnreachable storage={storage} />
       ) : (
         <Status tone="success">Backup storage connected</Status>
       )}

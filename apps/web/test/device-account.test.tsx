@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { secretOf } from "@/features/account/account-api";
 import { SessionList } from "@/features/account/security-screen";
 import { PasswordStep, TotpVerifyStep } from "@/features/account/two-factor-dialog";
+import { sessionName } from "@/features/account/user-agent";
 import { DeviceApproval, DeviceScreen } from "@/features/device/device-screen";
 import { deviceRefusal } from "@/lib/auth-http";
 
@@ -99,4 +100,33 @@ test("the session the browser is using is marked Current and has no Sign out @00
   render(<SessionList rows={rows} currentId="sess-now" pending={false} onRevoke={() => {}} />);
   expect(screen.getByText("Current")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Sign out" }).length).toBe(1);
+});
+
+test("S03 each session is named by its browser and system, read from the user agent @002-web @FR-020", () => {
+  const chromeWin =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const safariMac =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15";
+  const edge = `${chromeWin} Edg/131.0.0.0`;
+  const firefoxLinux = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+  const iphone =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1";
+  expect(sessionName(chromeWin)).toBe("Chrome on Windows");
+  expect(sessionName(safariMac)).toBe("Safari on macOS");
+  expect(sessionName(edge)).toBe("Edge on Windows");
+  expect(sessionName(firefoxLinux)).toBe("Firefox on Linux");
+  expect(sessionName(iphone)).toBe("Chrome on iOS");
+  expect(sessionName("scalia-cli/0.4.1")).toBe("scalia-cli/0.4.1");
+  expect(sessionName(undefined)).toBe("Unknown browser or app");
+
+  render(
+    <SessionList
+      rows={[{ id: "now", userAgent: chromeWin, createdAt: "2026-11-27T10:00:00.000Z" }]}
+      currentId="now"
+      pending={false}
+      onRevoke={() => {}}
+    />,
+  );
+  expect(screen.getByText("Chrome on Windows")).toBeTruthy();
+  expect(screen.getByText("Current")).toBeTruthy();
 });

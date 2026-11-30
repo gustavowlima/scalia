@@ -17,22 +17,25 @@ export function SecretGroup({
   return (
     <>
       <GroupLabel>{label}</GroupLabel>
-      <RowGroup>
-        {secrets.map((s) => (
-          <ListRow
-            key={`${s.scopeType}:${s.name}`}
-            title={<span className="font-mono text-small">{s.name}</span>}
-            desc={`Version ${s.version}`}
-            trailing={
-              <RoleAction allowed={canWrite} need="admin">
-                <Button tone="secondary" size="xs" onClick={() => onNewVersion(s)}>
-                  New version
-                </Button>
-              </RoleAction>
-            }
-          />
-        ))}
-      </RowGroup>
+      {/* An empty group is its label only: an empty card draws as a stray line under it. */}
+      {secrets.length > 0 && (
+        <RowGroup>
+          {secrets.map((s) => (
+            <ListRow
+              key={`${s.scopeType}:${s.name}`}
+              title={<span className="font-mono text-small">{s.name}</span>}
+              desc={`Version ${s.version}`}
+              trailing={
+                <RoleAction allowed={canWrite} need="admin">
+                  <Button tone="secondary" size="xs" onClick={() => onNewVersion(s)}>
+                    New version
+                  </Button>
+                </RoleAction>
+              }
+            />
+          ))}
+        </RowGroup>
+      )}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import type { DeployStartRequest } from "@scalia/contracts";
+import type * as React from "react";
 import { useState } from "react";
 import { DeployImageForm } from "@/features/services/deploy-view";
 import type { Panel } from "@/rpc/client";
@@ -11,8 +12,10 @@ export function DeployImageControl({
   serviceId,
   canDeploy,
   tone,
+  cancel,
   onAccepted,
 }: {
+  cancel?: React.ReactNode;
   serviceId: string;
   canDeploy: boolean;
   tone?: "primary" | "secondary" | undefined;
@@ -31,6 +34,7 @@ export function DeployImageControl({
     <DeployImageForm
       canDeploy={canDeploy}
       tone={tone}
+      cancel={cancel}
       pending={pending}
       refusal={refusal}
       onSubmit={async (imageDigest, repository) => {

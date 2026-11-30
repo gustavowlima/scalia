@@ -130,3 +130,21 @@ test("a bucket that databases use lists them as dependents @002-web @FR-026", ()
   );
   expect(screen.getByText(/is used by orders-db, users-db/)).toBeTruthy();
 });
+
+// Bug storage-refusal-hidden: a refusal that names a field the form does not have (the panel answers field "storage" for
+// a bad prefix) was shown nowhere, and Connect bucket looked like it did nothing.
+test("a refusal on a field the form does not have is shown above the button @002-web @FR-026", () => {
+  render(
+    <StorageConnectForm
+      pending={false}
+      error={{
+        tag: "ValidationError",
+        field: "storage",
+        cause: 'prefix "" is not org/project/env/resource',
+        fix: "Use four lowercase segments, for example acme/shop/prod/db",
+      }}
+      onSubmit={() => {}}
+    />,
+  );
+  expect(screen.getByText(/prefix "" is not org\/project\/env\/resource/)).toBeTruthy();
+});

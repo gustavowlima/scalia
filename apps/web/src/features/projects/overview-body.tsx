@@ -20,7 +20,7 @@ export function OverviewBody({
         end={
           <Link
             {...routes.environments({ project: projectSlug })}
-            className="text-primary-text no-underline"
+            className="font-medium text-text no-underline hover:underline"
           >
             Manage
           </Link>

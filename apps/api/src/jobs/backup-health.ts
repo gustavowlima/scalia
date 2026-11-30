@@ -2,8 +2,9 @@
 // the log. The store port has no list of all organizations, so the walk starts from the organizations that own a VM:
 // a managed database runs on a VM, so an organization without a VM has no database to watch.
 // The storage probe is a port the caller may supply. The process has no data key to sign storage requests, so it
-// supplies none, and the storage check then reports reachable (the other checks still run). See index.ts.
+// supplies none, and the storage check then reads the result of the storage's last test (storage.validate). See index.ts.
 import { Clock, Effect, Layer } from "effect";
+import { storageReachable } from "@/databases/backup-storage";
 import type { BackupHealthShape, MonitoredDatabase } from "@/databases/monitor";
 import { BackupHealth } from "@/databases/monitor";
 import { type DatabaseRecord, PanelStore, type StorageRecord, type Store } from "@/rpc/store";
@@ -40,14 +41,19 @@ const toMonitored = (
     const storageId = database.storageId;
     const storage =
       storageId === null ? undefined : yield* Effect.promise(() => store.storage.get(storageId));
-    const storageReachable =
-      storage === undefined || probe === undefined ? true : yield* probe(storage);
+    // Without a probe, the storage's last recorded test answers (databases/backup-storage.ts).
+    const reachable =
+      storage === undefined
+        ? true
+        : probe === undefined
+          ? storageReachable(storage)
+          : yield* probe(storage);
     return {
       id: database.id,
       state: {
         lastBackupAt: database.lastBackupAt ? new Date(database.lastBackupAt) : null,
         walLagSeconds: database.walLagS ?? 0,
-        storageReachable,
+        storageReachable: reachable,
       },
     };
   });

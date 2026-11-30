@@ -2,11 +2,11 @@ import type { DeployRollbackRequest } from "@scalia/contracts";
 import { IconPackage } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Callout, EmptyState, ErrorNotice, RoleAction, Status } from "@/components";
-import { shortDigest } from "@/features/services/deploy-view";
+import { Badge, Button, Callout, EmptyState, ErrorNotice, RoleAction, Status } from "@/components";
 import { isRollingBack } from "@/features/services/phases";
 import { ServiceShell, type ShellContext } from "@/features/services/service-shell";
 import { roleAtLeast, type ServiceScope, useMyRole } from "@/lib/scope";
+import { dayTime, exactTime } from "@/lib/when";
 import type { Panel } from "@/rpc/client";
 import { toUiError, type UiError } from "@/rpc/errors";
 import { rpcMutation, rpcQuery } from "@/rpc/query";
@@ -15,7 +15,22 @@ export type ReleaseRow = {
   readonly number: number;
   readonly imageDigest: string;
   readonly status: string;
+  // specs/web-closing FR-005: absent for releases the panel has no time or author for.
+  readonly createdAt?: string | undefined;
+  readonly author?: string | undefined;
 };
+
+// The frame's meta: "sha256:9f2c41e8 · today 14:02 · Gustavo Lima", leaving out what the release does not carry. The
+// full digest is the title of the row's meta.
+// A failed release names what happened in place of its author, as the frame does.
+export const releaseMeta = (release: ReleaseRow, now?: number): string =>
+  [
+    release.imageDigest.slice(0, "sha256:".length + 8),
+    release.createdAt === undefined ? undefined : dayTime(release.createdAt, now),
+    release.status === "failed" ? "health check failed, rolled back" : release.author,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" · ");
 
 // S08 (FR-012, D-5): the last retained releases; a row not serving can be rolled back to. Rollback needs deployer+.
 export function ReleasesView({
@@ -43,7 +58,7 @@ export function ReleasesView({
   const busy = rollingBack !== undefined;
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-small text-text-muted">
+      <p className="px-1 text-small text-text-muted">
         The last 10 releases are kept. Roll back to any of them.
       </p>
       {refusal && <ErrorNotice error={refusal} />}
@@ -56,35 +71,45 @@ export function ReleasesView({
         </Callout>
       )}
       <ul className="overflow-hidden rounded-card border border-border bg-card">
-        {releases.map((release) => (
-          <li
-            key={release.number}
-            className="flex min-h-14 items-center gap-3 border-border px-4 py-2.5 not-last:border-b"
-          >
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-fill-faint font-mono text-[12px] text-text-muted">
-              {release.number}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-body font-semibold">Release {release.number}</span>
-              <span className="truncate font-mono text-small text-text-muted">
-                {shortDigest(release.imageDigest)}
+        {/* f66DDNgxkW: newest first. */}
+        {[...releases]
+          .sort((a, b) => b.number - a.number)
+          .map((release) => (
+            <li
+              key={release.number}
+              className="flex min-h-14 items-center gap-3 border-border px-4 py-2.5 not-last:border-b"
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-fill-faint text-[11px] font-semibold text-text-muted">
+                {release.number}
               </span>
-            </span>
-            <ReleaseState status={release.status} />
-            {canBeRolledBack(release.status) && (
-              <RoleAction allowed={canRollback} need="deployer">
-                <Button
-                  size="xs"
-                  tone="secondary"
-                  disabled={busy}
-                  onClick={() => onRollback(release.number)}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-body font-semibold">Release {release.number}</span>
+                <span
+                  className="truncate text-small text-text-muted"
+                  title={
+                    release.createdAt === undefined
+                      ? release.imageDigest
+                      : `${release.imageDigest} · ${exactTime(release.createdAt)}`
+                  }
                 >
-                  Roll back
-                </Button>
-              </RoleAction>
-            )}
-          </li>
-        ))}
+                  {releaseMeta(release)}
+                </span>
+              </span>
+              <ReleaseState status={release.status} />
+              {canBeRolledBack(release.status) && (
+                <RoleAction allowed={canRollback} need="deployer">
+                  <Button
+                    size="xs"
+                    tone="secondary"
+                    disabled={busy}
+                    onClick={() => onRollback(release.number)}
+                  >
+                    Roll back
+                  </Button>
+                </RoleAction>
+              )}
+            </li>
+          ))}
       </ul>
     </div>
   );
@@ -94,8 +119,8 @@ export function ReleasesView({
 const canBeRolledBack = (status: string): boolean => status === "superseded";
 
 function ReleaseState({ status }: { status: string }) {
-  if (status === "live") return <span className="text-small text-text-2">Serving</span>;
-  if (status === "failed") return <Status tone="danger">Failed</Status>;
+  if (status === "live") return <Badge>Serving</Badge>;
+  if (status === "failed") return <Badge tone="danger">Failed</Badge>;
   if (status === "deploying") return <Status tone="primary">Deploying</Status>;
   if (status === "pending") return <Status tone="muted">Queued</Status>;
   return null;

@@ -2,6 +2,7 @@ import type { Member, Person } from "@scalia/contracts";
 import type * as React from "react";
 import { useState } from "react";
 import {
+  Avatar,
   Button,
   Dialog,
   DialogContent,
@@ -12,6 +13,7 @@ import {
   ListRow,
   RoleAction,
   RowGroup,
+  SearchField,
   Select,
   SelectContent,
   SelectItem,
@@ -44,6 +46,25 @@ export type MembersViewProps = {
   readonly scopePicker?: React.ReactNode;
 };
 
+// Two letters for the avatar: the first letters of the first two words of the name, or of the email, or the id.
+export const personInitials = (member: Pick<MemberRow, "name" | "email" | "userId">) => {
+  const words = (member.name || member.email?.split("@")[0] || member.userId)
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  const letters =
+    words.length > 1
+      ? `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}`
+      : (words[0] ?? "").slice(0, 2);
+  return letters.toUpperCase();
+};
+
+// The second line: the email, and "you" on the caller's own row.
+const memberDesc = (member: MemberRow, me: string | undefined) => {
+  const you = member.userId === me;
+  if (member.email === undefined) return you ? "you" : undefined;
+  return you ? `${member.email} · you` : member.email;
+};
+
 // S17 Members (zvQC87tn6u). Organization members are changed by an owner (FR-042); the last owner cannot go (LastOwner).
 export function MembersView(props: MembersViewProps) {
   const { members, me, canManage, onSetRole, onRemove } = props;
@@ -51,6 +72,15 @@ export function MembersView(props: MembersViewProps) {
   const shownError = failure ?? props.error;
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<MemberRow | undefined>(undefined);
+  // zvQC87tn6u "Find by name or email": filters the rows on screen; the count stays the scope's.
+  const [find, setFind] = useState("");
+  const query = find.trim().toLowerCase();
+  const shown =
+    query === ""
+      ? members
+      : members?.filter((m) =>
+          [m.name, m.email, m.userId].some((v) => v?.toLowerCase().includes(query)),
+        );
 
   const attempt = async (work: () => Promise<void>) => {
     setFailure(undefined);
@@ -74,7 +104,11 @@ export function MembersView(props: MembersViewProps) {
       }
     >
       <div className="flex w-full flex-col gap-2.5">
-        {props.scopePicker}
+        <div className="flex flex-wrap items-center gap-2">
+          {props.scopePicker}
+          <span className="flex-1" />
+          <SearchField label="Find by name or email" value={find} onChange={setFind} />
+        </div>
         {shownError && <ErrorNotice error={shownError} />}
         {members === undefined ? (
           <p className="px-1 text-body text-text-muted">Loading members…</p>
@@ -82,11 +116,18 @@ export function MembersView(props: MembersViewProps) {
           <>
             <GroupLabel>Organization · {members.length}</GroupLabel>
             <RowGroup>
-              {members.map((member) => (
+              {(shown ?? []).map((member) => (
                 <ListRow
                   key={member.id}
-                  title={<span className="font-mono text-small">{member.userId}</span>}
-                  desc={member.userId === me ? "you" : undefined}
+                  lead={<Avatar initials={personInitials(member)} />}
+                  title={
+                    member.name ? (
+                      member.name
+                    ) : (
+                      <span className="font-mono text-small">{member.userId}</span>
+                    )
+                  }
+                  desc={memberDesc(member, me)}
                   trailing={
                     <div className="flex items-center gap-2">
                       <RoleAction allowed={canManage} need="owner">
@@ -99,7 +140,7 @@ export function MembersView(props: MembersViewProps) {
                           }}
                         >
                           <SelectTrigger
-                            aria-label={`Role of ${member.userId}`}
+                            aria-label={`Role of ${member.name ?? member.userId}`}
                             className="w-[150px]"
                           >
                             <SelectValue />
@@ -114,7 +155,7 @@ export function MembersView(props: MembersViewProps) {
                         </Select>
                       </RoleAction>
                       <RoleAction allowed={canManage} need="owner">
-                        <Button tone="danger" size="xs" onClick={() => setRemoving(member)}>
+                        <Button tone="ghost" size="xs" onClick={() => setRemoving(member)}>
                           Remove
                         </Button>
                       </RoleAction>
@@ -142,7 +183,7 @@ export function MembersView(props: MembersViewProps) {
         onOpenChange={(open) => !open && setRemoving(undefined)}
       >
         <DialogContent
-          title={`Remove ${removing?.userId ?? "member"}?`}
+          title={`Remove ${removing?.name ?? removing?.userId ?? "member"}?`}
           description="They lose access to the organization. Their past actions stay in Activity."
           actions={
             <>

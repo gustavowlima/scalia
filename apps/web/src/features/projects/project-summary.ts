@@ -54,6 +54,21 @@ export const rollup = (
   };
 };
 
+// The four tiles of the project list (S04): every service of every project, by the state of its current release.
+export const rollupOf = (overviews: ReadonlyArray<ProjectOverview>): Rollup =>
+  overviews.reduce<Rollup>(
+    (sum, o) => {
+      const r = rollup(o.services, o.releases);
+      return {
+        count: sum.count + r.count,
+        healthy: sum.healthy + r.healthy,
+        deploying: sum.deploying + r.deploying,
+        failing: sum.failing + r.failing,
+      };
+    },
+    { count: 0, healthy: 0, deploying: 0, failing: 0 },
+  );
+
 export const stateOf = (r: Rollup): ProjectState =>
   r.failing > 0 ? "degraded" : r.deploying > 0 ? "deploying" : r.healthy > 0 ? "healthy" : "idle";
 

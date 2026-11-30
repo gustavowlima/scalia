@@ -29,6 +29,7 @@ import { Route as AppPProjectIndexRouteImport } from './routes/_app/p/$project/i
 import { Route as AppPProjectEnvironmentsRouteImport } from './routes/_app/p/$project/environments'
 import { Route as AppPProjectSecretsRouteImport } from './routes/_app/p/$project/secrets'
 import { Route as AppPProjectEEnvIndexRouteImport } from './routes/_app/p/$project/e/$env/index'
+import { Route as AppPProjectEEnvNewServiceRouteImport } from './routes/_app/p/$project/e/$env/new-service'
 import { Route as AppPProjectEEnvDatabasesDatabaseIdIndexRouteImport } from './routes/_app/p/$project/e/$env/databases/$databaseId/index'
 import { Route as AppPProjectEEnvDatabasesDatabaseIdRestoreRouteImport } from './routes/_app/p/$project/e/$env/databases/$databaseId/restore'
 import { Route as AppPProjectEEnvSServiceIndexRouteImport } from './routes/_app/p/$project/e/$env/s/$service/index'
@@ -136,6 +137,12 @@ const AppPProjectEEnvIndexRoute = AppPProjectEEnvIndexRouteImport.update({
   path: '/p/$project/e/$env/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPProjectEEnvNewServiceRoute =
+  AppPProjectEEnvNewServiceRouteImport.update({
+    id: '/p/$project/e/$env/new-service',
+    path: '/p/$project/e/$env/new-service',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPProjectEEnvDatabasesDatabaseIdIndexRoute =
   AppPProjectEEnvDatabasesDatabaseIdIndexRouteImport.update({
     id: '/p/$project/e/$env/databases/$databaseId/',
@@ -198,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/p/$project/environments': typeof AppPProjectEnvironmentsRoute
   '/p/$project/secrets': typeof AppPProjectSecretsRoute
   '/p/$project/': typeof AppPProjectIndexRoute
+  '/p/$project/e/$env/new-service': typeof AppPProjectEEnvNewServiceRoute
   '/p/$project/e/$env/': typeof AppPProjectEEnvIndexRoute
   '/p/$project/e/$env/databases/$databaseId/restore': typeof AppPProjectEEnvDatabasesDatabaseIdRestoreRoute
   '/p/$project/e/$env/s/$service/domains': typeof AppPProjectEEnvSServiceDomainsRoute
@@ -226,6 +234,7 @@ export interface FileRoutesByTo {
   '/p/$project/environments': typeof AppPProjectEnvironmentsRoute
   '/p/$project/secrets': typeof AppPProjectSecretsRoute
   '/p/$project': typeof AppPProjectIndexRoute
+  '/p/$project/e/$env/new-service': typeof AppPProjectEEnvNewServiceRoute
   '/p/$project/e/$env': typeof AppPProjectEEnvIndexRoute
   '/p/$project/e/$env/databases/$databaseId/restore': typeof AppPProjectEEnvDatabasesDatabaseIdRestoreRoute
   '/p/$project/e/$env/s/$service/domains': typeof AppPProjectEEnvSServiceDomainsRoute
@@ -256,6 +265,7 @@ export interface FileRoutesById {
   '/_app/p/$project/environments': typeof AppPProjectEnvironmentsRoute
   '/_app/p/$project/secrets': typeof AppPProjectSecretsRoute
   '/_app/p/$project/': typeof AppPProjectIndexRoute
+  '/_app/p/$project/e/$env/new-service': typeof AppPProjectEEnvNewServiceRoute
   '/_app/p/$project/e/$env/': typeof AppPProjectEEnvIndexRoute
   '/_app/p/$project/e/$env/databases/$databaseId/restore': typeof AppPProjectEEnvDatabasesDatabaseIdRestoreRoute
   '/_app/p/$project/e/$env/s/$service/domains': typeof AppPProjectEEnvSServiceDomainsRoute
@@ -286,6 +296,7 @@ export interface FileRouteTypes {
     | '/p/$project/environments'
     | '/p/$project/secrets'
     | '/p/$project/'
+    | '/p/$project/e/$env/new-service'
     | '/p/$project/e/$env/'
     | '/p/$project/e/$env/databases/$databaseId/restore'
     | '/p/$project/e/$env/s/$service/domains'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/p/$project/environments'
     | '/p/$project/secrets'
     | '/p/$project'
+    | '/p/$project/e/$env/new-service'
     | '/p/$project/e/$env'
     | '/p/$project/e/$env/databases/$databaseId/restore'
     | '/p/$project/e/$env/s/$service/domains'
@@ -343,6 +355,7 @@ export interface FileRouteTypes {
     | '/_app/p/$project/environments'
     | '/_app/p/$project/secrets'
     | '/_app/p/$project/'
+    | '/_app/p/$project/e/$env/new-service'
     | '/_app/p/$project/e/$env/'
     | '/_app/p/$project/e/$env/databases/$databaseId/restore'
     | '/_app/p/$project/e/$env/s/$service/domains'
@@ -503,6 +516,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPProjectEEnvIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/p/$project/e/$env/new-service': {
+      id: '/_app/p/$project/e/$env/new-service'
+      path: '/p/$project/e/$env/new-service'
+      fullPath: '/p/$project/e/$env/new-service'
+      preLoaderRoute: typeof AppPProjectEEnvNewServiceRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/p/$project/e/$env/databases/$databaseId/': {
       id: '/_app/p/$project/e/$env/databases/$databaseId/'
       path: '/p/$project/e/$env/databases/$databaseId'
@@ -570,6 +590,7 @@ interface AppRouteChildren {
   AppPProjectEnvironmentsRoute: typeof AppPProjectEnvironmentsRoute
   AppPProjectSecretsRoute: typeof AppPProjectSecretsRoute
   AppPProjectIndexRoute: typeof AppPProjectIndexRoute
+  AppPProjectEEnvNewServiceRoute: typeof AppPProjectEEnvNewServiceRoute
   AppPProjectEEnvIndexRoute: typeof AppPProjectEEnvIndexRoute
   AppPProjectEEnvDatabasesDatabaseIdRestoreRoute: typeof AppPProjectEEnvDatabasesDatabaseIdRestoreRoute
   AppPProjectEEnvSServiceDomainsRoute: typeof AppPProjectEEnvSServiceDomainsRoute
@@ -595,6 +616,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPProjectEnvironmentsRoute: AppPProjectEnvironmentsRoute,
   AppPProjectSecretsRoute: AppPProjectSecretsRoute,
   AppPProjectIndexRoute: AppPProjectIndexRoute,
+  AppPProjectEEnvNewServiceRoute: AppPProjectEEnvNewServiceRoute,
   AppPProjectEEnvIndexRoute: AppPProjectEEnvIndexRoute,
   AppPProjectEEnvDatabasesDatabaseIdRestoreRoute:
     AppPProjectEEnvDatabasesDatabaseIdRestoreRoute,

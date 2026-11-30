@@ -20,7 +20,7 @@ function AuthCard({
   return (
     <main className="flex h-dvh min-h-[600px] items-center justify-center bg-frame p-4 text-text">
       <section className="flex w-full max-w-[400px] flex-col gap-6 rounded-panel border border-border bg-card p-8">
-        <div className="flex items-center gap-2 text-primary">
+        <div className="flex items-center gap-2 text-text">
           <Logo size={28} />
           <span className="text-title font-semibold text-text">Scalia</span>
         </div>

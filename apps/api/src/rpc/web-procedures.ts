@@ -6,6 +6,7 @@ import type { RpcGroup } from "effect/rpc";
 import { localAuditActions as localActions } from "@/audit/actions";
 import { pageAuditTrail, toAuditEvent } from "@/audit/query";
 import { recordSuccess } from "@/audit/record";
+import { backupStorageOf } from "@/databases/backup-storage";
 import {
   type MetricsStoreShape,
   seriesQuery,
@@ -18,6 +19,7 @@ import {
   authorizeCall,
   deny,
   environmentTarget,
+  listAccess,
   panelAction,
   readAccess,
   required,
@@ -32,6 +34,7 @@ import { callerOf } from "@/rpc/ports";
 import type { DatabaseRecord, ServiceRecord, Store } from "@/rpc/store";
 
 type WebTag =
+  | "database.list"
   | "database.update"
   | "database.recoveryWindow"
   | "org.summary"
@@ -64,7 +67,8 @@ const projectOfService = async (store: Store, serviceId: string): Promise<string
 };
 
 // The Dashboard counts (FR-031). Derived from the stored records only: "healthy" is a service whose live release
-// serves traffic; "alerts" counts services not healthy and VMs that need attention. The monitors feed more later.
+// serves traffic; "alerts" counts services whose newest release failed and VMs that need attention. The monitors feed
+// more later.
 const NEEDS_ATTENTION = new Set(["unreachable", "drift"]);
 
 // `satisfies` keeps each handler's own Effect type (R = never) while still typing its payload from the contract.
@@ -82,6 +86,29 @@ export const webProcedures = (
   metrics: MetricsStoreShape,
 ) =>
   ({
+    // The databases of an environment, each with its backup storage's last test (S13 "storage unreachable").
+    "database.list": (payload, { headers }) =>
+      Effect.gen(function* () {
+        const principal = yield* callerOf(authenticator, headers);
+        const ancestry = yield* Effect.promise(() => environmentTarget(store, payload.envId));
+        yield* listAccess(
+          store,
+          principal,
+          "database.list",
+          ancestry,
+          "environment",
+          payload.envId,
+        );
+        const databases = yield* Effect.promise(() => store.databases.list(payload.envId));
+        return yield* Effect.promise(() =>
+          Promise.all(
+            databases.map(async (database) => {
+              const backupStorage = await backupStorageOf(store, database.storageId);
+              return { ...summaryOf(database), ...(backupStorage && { backupStorage }) };
+            }),
+          ),
+        );
+      }),
     "database.update": (payload, { headers }) =>
       Effect.gen(function* () {
         const principal = yield* callerOf(authenticator, headers);
@@ -186,23 +213,31 @@ export const webProcedures = (
           }
           return found;
         });
-        const releases = yield* Effect.promise(async () => {
+        // "failing": the newest release failed its health check, as the Dashboard's Alerts list shows it. A service with
+        // no release yet, or one deploying, is not an alert (bug dashboard-alerts-count).
+        const { live, failing } = yield* Effect.promise(async () => {
           const live = new Set<string>();
+          const failing = new Set<string>();
           for (const service of services) {
             const releases = await store.releases.list(service.id);
             if (releases.some((release) => release.status === "live")) live.add(service.id);
+            const newest = releases.reduce<(typeof releases)[number] | undefined>(
+              (top, r) => (top === undefined || r.number > top.number ? r : top),
+              undefined,
+            );
+            if (newest?.status === "failed") failing.add(service.id);
           }
-          return live;
+          return { live, failing };
         });
         const vms = (yield* Effect.promise(() => store.vms.list())).filter(
           (vm) => vm.orgId === payload.orgId,
         );
-        const healthy = services.filter((service) => releases.has(service.id)).length;
+        const healthy = services.filter((service) => live.has(service.id)).length;
         const unhealthyVms = vms.filter((vm) => NEEDS_ATTENTION.has(vm.state)).length;
         return {
           services: services.length,
           healthy,
-          alerts: services.length - healthy + unhealthyVms,
+          alerts: failing.size + unhealthyVms,
           servers: vms.length,
         };
       }),

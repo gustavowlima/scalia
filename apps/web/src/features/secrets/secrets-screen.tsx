@@ -11,6 +11,7 @@ import {
   ErrorNotice,
   RoleAction,
 } from "@/components";
+import { ProjectTabs } from "@/features/projects/project-tabs";
 import { SecretForm, type SecretScope } from "@/features/secrets/secret-form";
 import { SecretGroup } from "@/features/secrets/secret-group";
 import { useProjectServices } from "@/lib/project-services";
@@ -87,6 +88,7 @@ export function SecretsScreen({ orgId, project }: { orgId: string; project: type
       title={project.name}
       actions={nothing ? undefined : newSecret}
     >
+      <ProjectTabs slug={project.slug} section="secrets" />
       <div className="flex w-full flex-col gap-2.5 pb-[22px]">
         <p className="text-body text-text-muted">
           Values are never shown again after you save them. Services read them at start.

@@ -91,4 +91,43 @@ describe.skipIf(!hasDb)("CLI sign-in request: device name and time (T049)", () =
       );
     expect(blank).toBe("refused");
   });
+
+  // @002-web S02: a person with no role in any organization sees it on the verification and cannot approve the code.
+  test("a person without an organization is told so and cannot approve the code @002-web @FR-020", async () => {
+    const { headers } = await signedIn();
+    const device = await auth.api.deviceCode({ body: { client_id: "scalia-cli" } });
+    const verified = await auth.api.deviceVerify({
+      query: { user_code: device.user_code },
+      headers,
+    });
+    expect(verified).toMatchObject({ organizationAccess: false });
+
+    const refusal = await auth.api
+      .deviceApprove({ body: { userCode: device.user_code }, headers })
+      .then(
+        () => undefined,
+        (error: { body?: { code?: string } }) => error.body?.code,
+      );
+    expect(refusal).toBe("NO_ORGANIZATION");
+    const rows =
+      await db.$client`select status from device_code where user_code = ${device.user_code}`;
+    expect(rows[0]?.status).toBe("pending");
+  });
+
+  test("a member of an organization can approve the code @002-web @FR-020", async () => {
+    const { headers } = await signedIn();
+    const slug = `org-${crypto.randomUUID()}`;
+    await auth.api.createOrganization({ body: { name: slug, slug }, headers });
+    const device = await auth.api.deviceCode({ body: { client_id: "scalia-cli" } });
+    const verified = await auth.api.deviceVerify({
+      query: { user_code: device.user_code },
+      headers,
+    });
+    expect(verified).toMatchObject({ organizationAccess: true });
+    const approved = await auth.api.deviceApprove({
+      body: { userCode: device.user_code },
+      headers,
+    });
+    expect(approved).toEqual({ success: true });
+  });
 });

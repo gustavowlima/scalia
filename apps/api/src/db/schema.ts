@@ -363,6 +363,8 @@ export const release = pgTable(
     imageDigest: text("image_digest").notNull(),
     // Spec 003 (FR-001): the repository the digest belongs to. Nullable: releases created before the column are refused by name at deploy.
     imageRepository: text("image_repository"),
+    // specs/web-closing FR-006: the user id of the person who started the deploy. Null for releases made before the column.
+    createdBy: text("created_by"),
     secretVersions: jsonb("secret_versions"),
     configSnapshot: jsonb("config_snapshot"),
     status: text("status", {

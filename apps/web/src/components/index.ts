@@ -3,6 +3,7 @@ export * from "@/components/area-chart";
 export * from "@/components/feedback";
 export * from "@/components/list";
 export * from "@/components/scope-gate";
+export * from "@/components/search-field";
 export * from "@/components/shell";
 export * from "@/components/states";
 export * from "@/components/ui/badge";

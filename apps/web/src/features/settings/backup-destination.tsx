@@ -176,13 +176,13 @@ export function StorageRows({
           <ListRow
             key={c.id}
             title={c.name}
-            desc={`${c.endpoint} · bucket ${c.bucket} · ${lastTestedText(c.lastTested)}`}
+            desc={`${c.endpoint.replace(/^https?:\/\//, "")} · bucket ${c.bucket} · ${lastTestedText(c.lastTested)}`}
             trailing={
               <span className="flex items-center gap-3">
-                <Status tone="muted">{c.status}</Status>
+                <StorageState status={c.status} />
                 <RoleAction allowed={canWrite} need="admin">
                   <Button
-                    tone="secondary"
+                    tone="ghost"
                     size="xs"
                     disabled={testingId === c.id}
                     onClick={() => onTest(c.id)}
@@ -221,6 +221,13 @@ export function StorageRows({
 }
 
 // "Never tested" until a test has run; then the time of the last test in UTC, to the minute.
+// pXPNroGiXb: the last test's outcome in its tone; the panel's other words (pending…) stay muted.
+function StorageState({ status }: { status: string }) {
+  if (status === "failed") return <Status tone="danger">Test failed</Status>;
+  if (status === "validated" || status === "ready") return <Status tone="success">Tested</Status>;
+  return <Status tone="muted">{status}</Status>;
+}
+
 export const lastTestedText = (lastTested: string | null | undefined): string =>
   lastTested
     ? `Last tested ${new Date(lastTested).toISOString().slice(0, 16).replace("T", " ")} UTC`

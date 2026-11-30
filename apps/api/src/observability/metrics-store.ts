@@ -92,8 +92,8 @@ export const seriesQuery = (
   if (!(METRIC_SERIES as ReadonlyArray<string>).includes(series))
     return {
       ok: false,
-      cause: `series "${series}" is not one of ${METRIC_SERIES.join(", ")}`,
-      fix: `Ask for one of ${METRIC_SERIES.join(", ")}`,
+      cause: `Series "${series}" is not one of ${METRIC_SERIES.join(", ")}.`,
+      fix: `Ask for one of ${METRIC_SERIES.join(", ")}.`,
     };
   const known = series as MetricSeries;
   const window = `[${Math.max(stepSeconds, 60)}s]`;
@@ -136,8 +136,8 @@ export const pointsOf = (matrix: typeof Matrix.Type): ReadonlyArray<MetricPoint>
 
 const unavailable = (what: string, detail: string) =>
   new MetricsUnavailable({
-    cause: `the metrics store did not answer the ${what}: ${detail}`,
-    fix: "Check that VictoriaMetrics runs at SCALIA_METRICS_URL and accepts the panel's requests",
+    cause: `The metrics store did not answer the ${what}: ${detail}.`,
+    fix: "Check that VictoriaMetrics runs at SCALIA_METRICS_URL and accepts the panel's requests.",
   });
 
 // One VictoriaMetrics node of SCALIA_METRICS_URL: its base URL without credentials, and the Authorization header they make
@@ -238,8 +238,8 @@ export const unconfiguredMetricsStore: MetricsStoreShape = {
   range: () =>
     Effect.fail(
       new MetricsUnavailable({
-        cause: "no metrics store is connected to the panel",
-        fix: "Run VictoriaMetrics with -retentionPeriod=30d, set SCALIA_METRICS_URL to its address and restart the panel",
+        cause: "Charts need a metrics store, and no metrics store is connected to the panel.",
+        fix: "Run VictoriaMetrics with -retentionPeriod=30d, set SCALIA_METRICS_URL to its address and restart the panel.",
       }),
     ),
 };

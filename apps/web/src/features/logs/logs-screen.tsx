@@ -6,7 +6,7 @@ import {
   Button,
   EmptyState,
   ErrorNotice,
-  Input,
+  SearchField,
   Select,
   SelectContent,
   SelectItem,
@@ -14,12 +14,11 @@ import {
   SelectValue,
 } from "@/components";
 import type { LogEntry } from "@/features/logs/buffer";
-import { LiveLines } from "@/features/logs/live-lines";
+import { LiveLines, replicaLabel } from "@/features/logs/live-lines";
 import { ServiceViewSwitch } from "@/features/logs/service-views";
 import { ServiceShell } from "@/features/services/service-shell";
 import { routes, serviceParams } from "@/lib/routes";
 import type { ServiceScope } from "@/lib/scope";
-import { cn } from "@/lib/utils";
 import type { Panel } from "@/rpc/client";
 import { toUiError } from "@/rpc/errors";
 import { rpcQuery } from "@/rpc/query";
@@ -84,13 +83,7 @@ export function LogsScreen({ scope }: { scope: ServiceScope }) {
           <div className="flex flex-wrap items-center gap-2">
             <ServiceViewSwitch scope={scope} active="logs" />
             <span className="flex-1" />
-            <Input
-              aria-label="Search lines"
-              placeholder="Search lines"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-[30px] w-[240px]"
-            />
+            <SearchField label="Search lines" value={search} onChange={setSearch} />
             <FilterSelect
               label="Release"
               value={release}
@@ -103,7 +96,7 @@ export function LogsScreen({ scope }: { scope: ServiceScope }) {
               value={replica}
               onChange={pick(setReplica)}
               options={[ALL, ...seen.replicas]}
-              render={(v) => (v === ALL ? "All replicas" : `Replica ${v.slice(-2)}`)}
+              render={(v) => (v === ALL ? "All replicas" : `Replica ${replicaLabel(v)}`)}
             />
           </div>
           {history.isPending && (
@@ -127,9 +120,9 @@ export function LogsScreen({ scope }: { scope: ServiceScope }) {
               empty={<NoLogLines scope={scope} />}
             />
           )}
-          <p className={cn("text-small text-text-dim")}>
-            Live, plus the last hour when the screen opens. Scalia keeps no log history beyond that.
-            Above 1,000 lines per second the oldest lines are dropped.
+          <p className="px-1 text-small text-text-muted">
+            Live, plus the last hour on open: Scalia keeps no log history. Older lines are dropped
+            above 1,000 lines per second.
           </p>
         </div>
       )}

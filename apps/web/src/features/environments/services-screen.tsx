@@ -1,5 +1,6 @@
 import type { Environment, Project, Service } from "@scalia/contracts";
 import { IconBox } from "@tabler/icons-react";
+import type * as React from "react";
 import { Avatar, EmptyState, GroupLabel, ListRow, RowGroup, Status } from "@/components";
 import {
   currentRelease,
@@ -13,10 +14,13 @@ import {
 export function ServicesBody({
   env,
   overview,
+  action,
 }: {
   project: typeof Project.Type;
   env: typeof Environment.Type;
   overview: ProjectOverview;
+  // "New service" (specs/web-closing FR-001): the empty state names the next action.
+  action?: React.ReactNode;
 }) {
   const services = overview.services.filter((s) => s.envId === env.id);
   return (
@@ -26,7 +30,8 @@ export function ServicesBody({
         <EmptyState
           icon={<IconBox size={20} stroke={1.8} />}
           title="No services yet"
-          hint="A service runs one image. Publish an image by digest to start one in this environment."
+          hint="A service runs one image. Create one here, then publish an image by digest to it."
+          action={action}
         />
       ) : (
         <RowGroup>

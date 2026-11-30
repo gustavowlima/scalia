@@ -1,15 +1,55 @@
 import type { MetricPoint } from "@scalia/contracts";
-import { useQuery } from "@tanstack/react-query";
 import { AreaChart, type ChartRange } from "@/components/area-chart";
 import { ErrorNotice } from "@/components/states";
-import { type Period, periodWindow } from "@/features/metrics/periods";
-import type { Panel } from "@/rpc/client";
-import { toUiError, type UiError } from "@/rpc/errors";
-import { rpcQuery } from "@/rpc/query";
+import { replicaLabel } from "@/features/logs/live-lines";
+import type { UiError } from "@/rpc/errors";
+
+const SERIES_COLORS = ["var(--color-series-1)", "var(--color-series-2)", "var(--color-series-3)"];
+
+// The replicas named in the points, in a fixed order, so a replica keeps its colour across cards and in the legend.
+export const replicasOf = (
+  states: ReadonlyArray<MetricState>,
+): ReadonlyArray<{ readonly id: string; readonly label: string; readonly color: string }> =>
+  [
+    ...new Set(
+      states.flatMap((s) =>
+        s.status === "ok"
+          ? s.points.flatMap((p) => (p.replica === undefined ? [] : [p.replica]))
+          : [],
+      ),
+    ),
+  ]
+    .sort()
+    .map((id, i) => ({
+      id,
+      label: `replica ${replicaLabel(id)}`,
+      color: SERIES_COLORS[i % SERIES_COLORS.length] ?? "var(--color-series-1)",
+    }));
+
+// One line per replica (ZBI7jhSkUT, "CPU per replica"); points without a replica make one line under the card's title.
+const linesOf = (
+  title: string,
+  points: ReadonlyArray<typeof MetricPoint.Type>,
+  colors: ReadonlyMap<string, string>,
+) => {
+  const byReplica = Map.groupBy(points, (p) => p.replica ?? "");
+  return [...byReplica.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([replica, line]) => {
+      const color = colors.get(replica);
+      return {
+        label: replica === "" ? title : `replica ${replicaLabel(replica)}`,
+        points: line.map((p) => ({ at: Date.parse(p.at), value: p.value })),
+        ...(color === undefined ? {} : { color }),
+      };
+    });
+};
 
 export type MetricState =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly error: UiError }
+  // The page shows the one cause every card shares, so the card keeps only the chart's place.
+  | { readonly status: "unavailable" }
   | { readonly status: "ok"; readonly points: ReadonlyArray<typeof MetricPoint.Type> };
 
 // One metric card (FR-023). An error is shown with its cause and fix in place of the chart, never a blank card.
@@ -19,7 +59,10 @@ export function MetricChartCard({
   range,
   state,
   format,
+  colors = new Map(),
 }: {
+  // The replica colours the page's legend uses (replicasOf).
+  colors?: ReadonlyMap<string, string>;
   title: string;
   subtitle: string;
   range: ChartRange;
@@ -38,60 +81,19 @@ export function MetricChartCard({
         </p>
       )}
       {state.status === "error" && <ErrorNotice error={state.error} />}
+      {state.status === "unavailable" && (
+        <p className="flex h-[120px] items-center justify-center rounded-field bg-fill-faint text-small text-text-muted">
+          No chart to show.
+        </p>
+      )}
       {state.status === "ok" && (
         <AreaChart
           ariaLabel={title}
           range={range}
           format={format}
-          series={[
-            {
-              label: title,
-              points: state.points.map((p) => ({ at: Date.parse(p.at), value: p.value })),
-            },
-          ]}
+          series={linesOf(title, state.points, colors)}
         />
       )}
     </section>
-  );
-}
-
-// A service series over the chosen period (metrics.query, service scope). `now` is fixed per period so the query
-// key stays stable while the card is open.
-export function ServiceMetricCard({
-  serviceId,
-  series,
-  period,
-  title,
-  subtitle,
-  format,
-}: {
-  serviceId: string;
-  series: string;
-  period: Period;
-  title: string;
-  subtitle: string;
-  format?: ((value: number) => string) | undefined;
-}) {
-  const span = periodWindow(period, Date.now());
-  const query = useQuery({
-    ...rpcQuery(["metrics.query", serviceId, series, period], (panel: Panel) =>
-      panel["metrics.query"]({ serviceId, series, from: span.from, to: span.to }),
-    ),
-    retry: false,
-    refetchInterval: 60_000,
-  });
-  const state: MetricState = query.isPending
-    ? { status: "loading" }
-    : query.isError
-      ? { status: "error", error: toUiError(query.error) }
-      : { status: "ok", points: query.data };
-  return (
-    <MetricChartCard
-      title={title}
-      subtitle={subtitle}
-      range={{ from: Date.parse(span.from), to: Date.parse(span.to) }}
-      state={state}
-      format={format}
-    />
   );
 }

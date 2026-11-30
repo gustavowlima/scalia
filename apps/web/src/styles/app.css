@@ -97,10 +97,8 @@
 
 /* Scroll lock for open dialogs and menus (E2E-8). react-remove-scroll sets body[data-scroll-locked] and would inject
    these same rules as a <style> element, which the panel CSP (style-src 'self') refuses. The rules live here instead;
-   the attribute is still set by the library. The gutter keeps the page from shifting when the bar disappears. */
-html:has(body[data-scroll-locked]) {
-  scrollbar-gutter: stable;
-}
+   the attribute is still set by the library. No scrollbar gutter is reserved: the shell is one screen high, so the body
+   has no bar to lose, and a reserved gutter left a strip of page beside every drawer. */
 body[data-scroll-locked] {
   overflow: hidden;
   overscroll-behavior: contain;

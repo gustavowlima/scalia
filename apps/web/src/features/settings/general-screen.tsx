@@ -1,6 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import type * as React from "react";
 import { useState } from "react";
-import { Button, Callout, ErrorNotice, GroupLabel, KeyValue, RowGroup } from "@/components";
+import {
+  Badge,
+  Button,
+  Callout,
+  ErrorNotice,
+  GroupLabel,
+  RowGroup,
+  SettingRow,
+} from "@/components";
 import { SettingsShell } from "@/features/settings/settings-nav";
 import { checkHealth } from "@/lib/auth-http";
 import { useOrgId } from "@/lib/scope";
@@ -35,10 +44,24 @@ export function GeneralScreen() {
         {org.isError && <ErrorNotice error={toUiError(org.error)} />}
         <GroupLabel>Organization</GroupLabel>
         <RowGroup>
-          <KeyValue label="Name">{org.data?.name ?? "…"}</KeyValue>
-          <KeyValue label="Base domain">Not set</KeyValue>
-          <KeyValue label="Time zone">Not set</KeyValue>
-          <KeyValue label="E-mail notifications">Not set</KeyValue>
+          <Row title="Name" hint="Shown in the menu and in emails.">
+            {org.data ? <Badge>{org.data.name}</Badge> : <NotSet>…</NotSet>}
+          </Row>
+          <Row title="Base domain" hint="Every service gets a subdomain under it.">
+            <NotSet>Not set</NotSet>
+          </Row>
+          <Row title="Time zone" hint="Used in activity, logs and backup times.">
+            <NotSet>Not set</NotSet>
+          </Row>
+        </RowGroup>
+        <GroupLabel>Notifications</GroupLabel>
+        <RowGroup>
+          <Row
+            title="E-mail notifications"
+            hint="Monitors going down, servers without contact, failed backups and certificates."
+          >
+            <NotSet>Not set</NotSet>
+          </Row>
         </RowGroup>
         <Callout tone="info">
           The panel has no setting for these yet. Nothing to change here: they are set once the
@@ -46,18 +69,43 @@ export function GeneralScreen() {
         </Callout>
         <GroupLabel>Panel</GroupLabel>
         <RowGroup>
-          <KeyValue label="Version">{PANEL_VERSION}</KeyValue>
+          <Row
+            title={`Version ${PANEL_VERSION}`}
+            hint={check?.ok ? "The panel answered." : "The version this page was built with."}
+          >
+            <Button tone="secondary" size="xs" disabled={checking} onClick={() => void verifyNow()}>
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          </Row>
         </RowGroup>
-        <div className="flex items-center gap-3">
-          <Button tone="secondary" size="sm" disabled={checking} onClick={() => void verifyNow()}>
-            {checking ? "Checking…" : "Check now"}
-          </Button>
-          {check?.ok && <span className="text-small text-text-muted">The panel answered.</span>}
-        </div>
         {check?.error && <ErrorNotice error={check.error} />}
       </div>
     </SettingsShell>
   );
+}
+
+// A SettingRow inside a RowGroup (Hr8iJ__xT7): name and one sentence on the left, the value or action on the right.
+function Row({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="px-4 py-2.5">
+      <SettingRow layout="side" title={title} hint={hint}>
+        {children}
+      </SettingRow>
+    </div>
+  );
+}
+
+// A value the panel cannot give yet: muted, so it does not read as a real value.
+function NotSet({ children }: { children: React.ReactNode }) {
+  return <span className="shrink-0 text-body text-text-muted">{children}</span>;
 }
 
 const panelDown: UiError = {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, ErrorNotice } from "@/components";
+import { Button } from "@/components";
 import { toUiError, type UiError } from "@/rpc/errors";
 
 // FR-060: exports the events the Activity screen filters on, through audit.export. The download is made in the browser
@@ -28,35 +28,37 @@ export function ExportTrail({ run, filters }: { run: ExportRun; filters: ExportF
       setStatus({ kind: "failed", error: toUiError(error) });
     }
   };
+  // In the page header (2I_6s9xt-y): the button, then one short line of state. What the export covers is the tooltip.
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        tone="secondary"
-        size="sm"
-        disabled={status.kind === "running"}
-        onClick={() => void start()}
-      >
-        {status.kind === "running" ? "Exporting…" : "Export"}
-      </Button>
+    <div className="flex items-center gap-2">
       {status.kind === "running" && (
         <span role="status" className="text-small text-text-muted">
-          Exporting. The file is ready when this says so.
+          Exporting…
         </span>
       )}
       {status.kind === "ready" && (
         <a
           href={status.url}
           download="scalia-activity.json"
-          className="text-small text-primary underline"
+          className="text-small text-text underline"
         >
-          Ready: {status.count} events. Download the JSON file.
+          Ready: {status.count} events. Download
         </a>
       )}
-      {status.kind === "failed" && <ErrorNotice error={status.error} />}
-      <span className="text-small text-text-dim">
-        The export takes the action and period filters. Person, resource and result are not part of
-        the export.
-      </span>
+      {status.kind === "failed" && (
+        <span role="alert" className="max-w-[420px] text-small text-danger">
+          {status.error.cause} {status.error.fix}
+        </span>
+      )}
+      <Button
+        tone="secondary"
+        size="sm"
+        disabled={status.kind === "running"}
+        title="The export takes the action and period filters. Person, resource and result are not part of the export."
+        onClick={() => void start()}
+      >
+        {status.kind === "running" ? "Exporting…" : "Export"}
+      </Button>
     </div>
   );
 }

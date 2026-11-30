@@ -11,6 +11,7 @@ import {
   GroupLabel,
   RoleAction,
   RowGroup,
+  SearchField,
   Status,
 } from "@/components";
 import { effectiveState } from "@/features/servers/detail/server-model";
@@ -84,14 +85,18 @@ export function ServersView({
 }
 
 function ServerGroups({ vms }: { vms: ReadonlyArray<VmRow> }) {
-  const attention = vms.filter((vm) => needsAttention(vm.state));
-  const others = vms.filter((vm) => !needsAttention(vm.state));
+  // t0ENjf1uvs "Filter servers": by name, in the browser. The summary counts every server.
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const shown = query === "" ? vms : vms.filter((vm) => vm.name.toLowerCase().includes(query));
+  const attention = shown.filter((vm) => needsAttention(vm.state));
+  const others = shown.filter((vm) => !needsAttention(vm.state));
   const count = (state: string) => vms.filter((vm) => vm.state === state).length;
   return (
     <>
       <section
         aria-label="Server summary"
-        className="flex flex-wrap gap-5 px-1 text-small text-text-muted"
+        className="flex flex-wrap items-center gap-5 px-1 text-small text-text-muted"
       >
         <span>
           <b className="font-semibold text-text">{vms.length}</b> servers
@@ -105,7 +110,18 @@ function ServerGroups({ vms }: { vms: ReadonlyArray<VmRow> }) {
         <span>
           <b className="font-semibold text-text">{count("unreachable")}</b> not answering
         </span>
+        <SearchField
+          label="Filter servers"
+          value={filter}
+          onChange={setFilter}
+          className="ml-auto w-[220px]"
+        />
       </section>
+      {shown.length === 0 && (
+        <p className="px-1 py-6 text-center text-body text-text-muted">
+          No server matches "{filter.trim()}".
+        </p>
+      )}
       {attention.length > 0 && (
         <>
           <GroupLabel>Needs attention · {attention.length}</GroupLabel>

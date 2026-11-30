@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { useState } from "react";
 import {
@@ -15,6 +16,8 @@ import { ServiceDrawer } from "@/features/services/drawer/service-drawer";
 import { isOperationOver } from "@/features/services/phases";
 import { routes, serviceParams } from "@/lib/routes";
 import { roleAtLeast, type ServiceScope, useMyRole } from "@/lib/scope";
+import type { Panel } from "@/rpc/client";
+import { rpcQuery } from "@/rpc/query";
 
 export type ServiceView = "overview" | "releases" | "logs" | "domains";
 
@@ -32,17 +35,29 @@ export function ServiceShell({
   scope,
   current,
   width = "narrow",
+  actions,
   children,
 }: {
   scope: ServiceScope;
   current: ServiceView;
   width?: "narrow" | "wide";
+  // A tab whose frame has its own primary in the header (S10 "Add domain") replaces the default actions.
+  actions?: React.ReactNode;
   children: (shell: ShellContext) => React.ReactNode;
 }) {
   const params = serviceParams(scope);
   const canDeploy = roleAtLeast(useMyRole(scope.orgId, scope.project.id), "deployer");
   const active = useActiveOperation(scope.service.id);
   const running = active !== undefined && !isOperationOver(active.phase);
+  // S07 with no release: the overview's empty state carries "Deploy image", so the header does not repeat it (as S11
+  // and S15). Same query key as the overview body, so it is one request.
+  const releases = useQuery({
+    ...rpcQuery(["release.list", scope.service.id], (panel: Panel) =>
+      panel["release.list"]({ serviceId: scope.service.id }),
+    ),
+    enabled: current === "overview",
+  });
+  const deployInEmptyState = current === "overview" && releases.data?.length === 0 && !running;
   const [deployOpen, setDeployOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   return (
@@ -52,16 +67,25 @@ export function ServiceShell({
       crumbs={`${scope.project.name} / ${scope.env.name}`}
       title={scope.service.name}
       actions={
-        <>
-          <Button tone="secondary" size="sm" onClick={() => setDrawerOpen(true)}>
-            Edit settings
-          </Button>
-          <RoleAction allowed={canDeploy} need="deployer">
-            <Button tone="primary" size="sm" disabled={running} onClick={() => setDeployOpen(true)}>
-              Deploy image
+        actions ?? (
+          <>
+            <Button tone="secondary" size="sm" onClick={() => setDrawerOpen(true)}>
+              Edit settings
             </Button>
-          </RoleAction>
-        </>
+            {!deployInEmptyState && (
+              <RoleAction allowed={canDeploy} need="deployer">
+                <Button
+                  tone="primary"
+                  size="sm"
+                  disabled={running}
+                  onClick={() => setDeployOpen(true)}
+                >
+                  Deploy image
+                </Button>
+              </RoleAction>
+            )}
+          </>
+        )
       }
     >
       <NavTabs
@@ -87,21 +111,23 @@ export function ServiceShell({
       />
       {children({ active, canDeploy, openDeploy: () => setDeployOpen(true) })}
       <Dialog open={deployOpen} onOpenChange={setDeployOpen}>
+        {/* 46jL4UPz6C: "Deploy checkout-api to production"; by digest only in phase 1 (C-03), so no source switch. */}
         <DialogContent
-          title="Deploy image"
+          title={`Deploy ${scope.service.name} to ${scope.env.name}`}
           description="Scalia runs the image you name by digest. The release that serves now keeps serving until the new one is healthy."
-          actions={
-            <DialogClose asChild>
-              <Button tone="ghost" size="sm">
-                Cancel
-              </Button>
-            </DialogClose>
-          }
+          className="w-[440px]"
         >
           <DeployImageControl
             serviceId={scope.service.id}
             canDeploy={canDeploy}
             onAccepted={() => setDeployOpen(false)}
+            cancel={
+              <DialogClose asChild>
+                <Button tone="ghost" size="sm">
+                  Cancel
+                </Button>
+              </DialogClose>
+            }
           />
         </DialogContent>
       </Dialog>

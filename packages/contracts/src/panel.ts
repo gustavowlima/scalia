@@ -9,6 +9,24 @@ import {
   Unauthenticated,
   ValidationError,
 } from "./errors";
+import {
+  DrainWouldBreakAvailability,
+  ExpiryRequired,
+  HostTaken,
+  ImageNotDigest,
+  InUse,
+  LastOwner,
+  NoCapacity,
+  NotVerified,
+  OutsideRetention,
+  RateLimited,
+  RecentMfaRequired,
+  ReleaseNotRetained,
+  SignatureInvalid,
+  SlugTaken,
+  StorageRequired,
+  StorageTestFailed,
+} from "./panel-errors";
 
 // Public contract of the panel (CLI and API clients), version v1.
 // Source of truth: specs/001-foundation-mvp/contracts/rpc.md. Breaking change = new procedure or new version.
@@ -43,53 +61,6 @@ export const HealthCheck = Schema.Struct({
   timeoutSeconds: Schema.Int,
   threshold: Schema.Int,
 });
-
-// Procedure-specific errors named in rpc.md. Every error carries cause and fix (FR-072).
-const Explained = { cause: Schema.String, fix: Schema.String };
-
-export class SlugTaken extends Schema.TaggedError<SlugTaken>()("SlugTaken", Explained) {}
-export class LastOwner extends Schema.TaggedError<LastOwner>()("LastOwner", Explained) {}
-export class ExpiryRequired extends Schema.TaggedError<ExpiryRequired>()(
-  "ExpiryRequired",
-  Explained,
-) {}
-export class ImageNotDigest extends Schema.TaggedError<ImageNotDigest>()(
-  "ImageNotDigest",
-  Explained,
-) {}
-export class SignatureInvalid extends Schema.TaggedError<SignatureInvalid>()(
-  "SignatureInvalid",
-  Explained,
-) {}
-export class NoCapacity extends Schema.TaggedError<NoCapacity>()("NoCapacity", Explained) {}
-export class ReleaseNotRetained extends Schema.TaggedError<ReleaseNotRetained>()(
-  "ReleaseNotRetained",
-  Explained,
-) {}
-export class RecentMfaRequired extends Schema.TaggedError<RecentMfaRequired>()(
-  "RecentMfaRequired",
-  Explained,
-) {}
-export class StorageTestFailed extends Schema.TaggedError<StorageTestFailed>()(
-  "StorageTestFailed",
-  Explained,
-) {}
-export class InUse extends Schema.TaggedError<InUse>()("InUse", Explained) {}
-export class StorageRequired extends Schema.TaggedError<StorageRequired>()(
-  "StorageRequired",
-  Explained,
-) {}
-export class OutsideRetention extends Schema.TaggedError<OutsideRetention>()(
-  "OutsideRetention",
-  Explained,
-) {}
-export class DrainWouldBreakAvailability extends Schema.TaggedError<DrainWouldBreakAvailability>()(
-  "DrainWouldBreakAvailability",
-  Explained,
-) {}
-export class HostTaken extends Schema.TaggedError<HostTaken>()("HostTaken", Explained) {}
-export class NotVerified extends Schema.TaggedError<NotVerified>()("NotVerified", Explained) {}
-export class RateLimited extends Schema.TaggedError<RateLimited>()("RateLimited", Explained) {}
 
 // Errors every panel procedure can return, plus the procedure-specific ones passed in.
 const CommonErrors = [
@@ -136,8 +107,10 @@ export const Member = Schema.Struct({
   scopeType: ScopeType,
   scopeId: Schema.String,
   role: Role,
-  // Added by spec 002-web: the person's display name, so member lists show a name next to the email-free id.
+  // Added by spec 002-web: the person's display name and email, so member lists show who the id is. member.list
+  // answers only callers with a role on the same scope, who already work together there (fidelity S17).
   name: Schema.optionalKey(Schema.String),
+  email: Schema.optionalKey(Schema.String),
 });
 // token is returned only by apiToken.create, once.
 export const ApiTokenCreated = Schema.Struct({
@@ -168,6 +141,9 @@ export const Release = Schema.Struct({
   status: Schema.String,
   // Spec 003 (FR-001): absent for releases created before the field existed.
   repository: Schema.optionalKey(Schema.String),
+  // specs/web-closing FR-005: when it was made (ISO) and its author's name; absent when the panel does not know them.
+  createdAt: Schema.optionalKey(Schema.String),
+  author: Schema.optionalKey(Schema.String),
 });
 export const SecretMeta = Schema.Struct({
   name: Schema.String,
@@ -619,6 +595,15 @@ export const DatabaseSummary = Schema.Struct({
   tunnel: Schema.optionalKey(Schema.Boolean),
   name: Schema.optionalKey(Schema.String),
   consumers: Schema.optionalKey(Schema.Array(Schema.String)),
+  // The backup storage as its last test left it (S13): reachable is false when that test failed, so backups to it are
+  // failing. database.list fills it; it is absent when the database has no storage, and database.update leaves it out.
+  backupStorage: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.String,
+      reachable: Schema.Boolean,
+      lastTested: Schema.NullOr(Schema.String),
+    }),
+  ),
 });
 export const Person = Schema.Struct({
   id: Schema.String,
@@ -687,10 +672,12 @@ export const AuditPage = Schema.Struct({
 
 // The CLI sign-in request as its owner sees it (FR-020, T049): the device name the CLI sent and the time the request
 // arrived. The device verification (GET /api/auth/device) returns it only to the person the code belongs to. Both are
-// null when the request had none (no name sent, or a code issued before these fields existed).
+// null when the request had none (no name sent, or a code issued before these fields existed). organizationAccess is
+// false when the person has no role in any organization: the panel refuses to approve the code (S02), so the page says so.
 export const DeviceVerification = Schema.Struct({
   deviceName: Schema.NullOr(Schema.String),
   requestedAt: Schema.NullOr(Schema.String),
+  organizationAccess: Schema.Boolean,
 });
 export type DeviceVerification = typeof DeviceVerification.Type;
 

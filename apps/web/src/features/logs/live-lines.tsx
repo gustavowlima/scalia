@@ -84,12 +84,7 @@ export function LiveLines({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       {failure && <ErrorNotice error={failure} />}
-      {!live && failure === undefined && (
-        <Callout tone="warning">
-          Connection lost. Reconnecting and resuming
-          {lastAt ? ` from ${clockOf(lastAt)}` : ""}, no lines will be skipped.
-        </Callout>
-      )}
+      {!live && failure === undefined && <ReconnectingNotice lastAt={lastAt} />}
       {buf.dropped > 0 && (
         <Callout tone="warning">
           {buf.dropped.toLocaleString()} older lines were dropped to keep the screen responsive.
@@ -106,6 +101,23 @@ export function LiveLines({
   );
 }
 
+// S09 reconnecting (heq5DawJqO): the stream dropped and reopens from the last line received.
+export function ReconnectingNotice({ lastAt }: { lastAt?: string | undefined }) {
+  return (
+    <Callout tone="warning">
+      Connection lost. Reconnecting and resuming
+      {lastAt ? ` from ${clockOf(lastAt)}` : ""}, no lines will be skipped.
+    </Callout>
+  );
+}
+
+// The replica's short name in a row and a filter: the index at the end of its id, two digits ("rel-1" is "01"),
+// as the frame writes "r42 · 02". An id with no trailing number shows its last two characters.
+export const replicaLabel = (replicaId: string): string => {
+  const index = /(\d+)$/.exec(replicaId)?.[1];
+  return index === undefined ? replicaId.slice(-2) : index.padStart(2, "0");
+};
+
 // One formatter for the whole screen: building a locale formatter per row is what made the flood block the page.
 const clockFormat = new Intl.DateTimeFormat([], {
   hour: "2-digit",
@@ -120,7 +132,7 @@ export const clockOf = (iso: string) => {
   return Number.isNaN(d.getTime()) ? UNREADABLE_CLOCK : clockFormat.format(d);
 };
 
-const ROW = 20;
+const ROW = 25;
 const OVERSCAN = 10;
 
 // A windowed list: only the rows in view are in the DOM, so 2,000 lines cost the same as 20. Follows the newest line
@@ -164,7 +176,7 @@ export function LineList({ lines }: { lines: ReadonlyArray<LogEntry> }) {
         follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - ROW * 2;
         setScroll({ top: el.scrollTop, height: el.clientHeight });
       }}
-      className="relative min-h-[320px] flex-1 overflow-y-auto rounded-card border border-border bg-code py-2 font-mono text-[12px]"
+      className="relative min-h-[320px] flex-1 overflow-y-auto rounded-card border border-border bg-card py-2 font-mono text-[12px]"
     >
       {lines.length === 0 ? null : (
         <div style={{ height: lines.length * ROW, position: "relative" }}>
@@ -173,11 +185,11 @@ export function LineList({ lines }: { lines: ReadonlyArray<LogEntry> }) {
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are placed by their index in the virtual window
               key={first + i}
               style={{ top: (first + i) * ROW, height: ROW }}
-              className="absolute inset-x-0 grid grid-cols-[92px_74px_1fr] gap-3 px-4 leading-5 text-text-2"
+              className="absolute inset-x-0 grid grid-cols-[92px_74px_1fr] gap-3 px-4 leading-[25px] text-text-2"
             >
               <span className="truncate text-text-dim">{clockOf(entry.at)}</span>
               <span className="truncate text-text-muted">
-                r{entry.releaseNumber} · {entry.replicaId.slice(-2)}
+                r{entry.releaseNumber} · {replicaLabel(entry.replicaId)}
               </span>
               <span className="truncate whitespace-pre">{entry.line}</span>
             </div>

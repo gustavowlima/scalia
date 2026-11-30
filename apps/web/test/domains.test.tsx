@@ -133,3 +133,21 @@ test("no alert when the renewal has not failed or the expiry is more than 21 day
     renewalAlert({ host: "a.dev", status: "renewal_failed", certExpiresAt: inForty }, now),
   ).toBeUndefined();
 });
+
+test("S10 the automatic subdomain is the first row, before the custom domains @002-web @FR-024", () => {
+  render(<DomainList domains={[custom("active"), auto]} exposed canWrite onRemove={() => {}} />);
+  const text = document.body.textContent ?? "";
+  expect(text.indexOf(auto.host)).toBeLessThan(text.indexOf("Custom domain"));
+  expect(screen.queryByText("Not assigned yet")).toBeNull();
+});
+
+test("S10 before its first deploy, a public service still lists its automatic subdomain row @002-web @FR-024", () => {
+  render(<DomainList domains={[]} exposed canWrite onRemove={() => {}} />);
+  expect(screen.getByText("Automatic subdomain")).toBeTruthy();
+  expect(screen.getByText("Not assigned yet")).toBeTruthy();
+});
+
+test("S10 a private service says it has no automatic subdomain @002-web @FR-024", () => {
+  render(<DomainList domains={[]} exposed={false} canWrite onRemove={() => {}} />);
+  expect(screen.getByText("Private")).toBeTruthy();
+});

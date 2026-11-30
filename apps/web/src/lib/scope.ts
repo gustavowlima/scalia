@@ -54,7 +54,7 @@ const useProjects = (orgId: string | undefined) =>
     retry: false,
   });
 
-const useEnvs = (projectId: string | undefined) =>
+export const useEnvs = (projectId: string | undefined) =>
   useQuery({
     ...rpcQuery(["env.list", projectId], (panel: Panel) =>
       panel["env.list"]({ projectId: projectId ?? "" }),

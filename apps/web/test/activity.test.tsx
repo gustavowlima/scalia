@@ -6,8 +6,10 @@ import {
   auditPageFilters,
   groupByDay,
   hiddenByFilters,
+  trailStats,
 } from "@/features/activity/activity-filters";
 import { ActivityList } from "@/features/activity/activity-list";
+import { ActivityStats } from "@/features/activity/activity-screen";
 
 afterEach(cleanup);
 
@@ -102,4 +104,28 @@ test("S20 an empty trail is not reported as filtered, even with the default peri
   expect(hiddenByFilters(request, 0)).toBe(false);
   expect(hiddenByFilters(request, 3)).toBe(true);
   expect(hiddenByFilters({}, 3)).toBe(false);
+});
+
+test("the stat tiles count the period's events, deploys, denials and secret reveals @002-web @FR-032", () => {
+  const events = [
+    event("1"),
+    event("2", { action: "deploy.rollback" }),
+    event("3", { action: "deploy.start", outcome: "denied" }),
+    event("4", { action: "secret.reveal" }),
+    event("5", { action: "domain.add" }),
+    event("old", { at: new Date(NOW - 10 * DAY).toISOString() }),
+  ];
+  const from = new Date(NOW - 7 * DAY).toISOString();
+  expect(trailStats(events, from)).toEqual({ events: 5, deploys: 2, denied: 1, reveals: 1 });
+  expect(trailStats(events, undefined).events).toBe(6);
+  render(<ActivityStats stats={trailStats(events, from)} />);
+  for (const label of ["Events", "Deploys", "Denied", "Secret reveals"]) {
+    expect(screen.getByText(label)).toBeTruthy();
+  }
+  expect(screen.getByText("5")).toBeTruthy();
+});
+
+test("the stat tiles wait for the whole trail instead of showing a partial count @002-web @FR-032", () => {
+  render(<ActivityStats stats={undefined} />);
+  expect(screen.getAllByText("…").length).toBe(4);
 });

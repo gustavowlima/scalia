@@ -20,7 +20,7 @@ export function SourceTab({ serviceId, canDeploy }: { serviceId: string; canDepl
   return (
     <div className="flex flex-col gap-4">
       <SettingRow
-        title="Image"
+        title="Publish an image"
         hint="Scalia runs the image you name by digest. Publishing a new digest rolls out a new release; the one serving keeps serving until the new one is healthy."
       >
         <DeployImageControl serviceId={serviceId} canDeploy={canDeploy} tone="secondary" />

@@ -9,6 +9,7 @@ import {
   type DeviceStatus,
   decideDevice,
   MISSING_CODE,
+  NO_ORGANIZATION,
 } from "@/features/device/device-api";
 import type { Refusal } from "@/lib/auth-http";
 import { useSession } from "@/lib/scope";
@@ -72,6 +73,13 @@ export function DeviceScreen({
     return (
       <Shell title="Approve sign-in from the CLI">
         <Refused refusal={status.refusal} />
+      </Shell>
+    );
+  }
+  if (status.request?.organizationAccess === false) {
+    return (
+      <Shell title="Approve sign-in from the CLI">
+        <Refused refusal={NO_ORGANIZATION} />
       </Shell>
     );
   }

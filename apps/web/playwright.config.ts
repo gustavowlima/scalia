@@ -10,9 +10,17 @@ export default defineConfig({
   // Playwright clears this folder on every run, so the run output stays out of the repository.
   outputDir: "/tmp/scalia-e2e/test-results",
   use: { baseURL: BASE_URL, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // The captures (T054) seed data and load the panel; they run after the timed scenarios, so they cannot slow them.
   projects: [
     {
       name: "desktop",
+      testIgnore: ["**/support/**", "**/captures.spec.ts"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1200, height: 800 } },
+    },
+    {
+      name: "captures",
+      testMatch: "**/captures.spec.ts",
+      dependencies: ["desktop"],
       use: { ...devices["Desktop Chrome"], viewport: { width: 1200, height: 800 } },
     },
   ],

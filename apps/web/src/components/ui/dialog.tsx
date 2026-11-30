@@ -22,10 +22,11 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim" />
+      {/* A form taller than the window scrolls inside the dialog, so its title and its button stay reachable. */}
       <DialogPrimitive.Content
         data-slot="dialog"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 flex w-[380px] -translate-x-1/2 -translate-y-1/2 flex-col gap-2 rounded-panel bg-card p-6 shadow-float outline-none",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-32px)] w-[380px] -translate-x-1/2 -translate-y-1/2 flex-col gap-2 overflow-y-auto rounded-panel bg-card p-6 shadow-float outline-none",
           className,
         )}
         {...props}

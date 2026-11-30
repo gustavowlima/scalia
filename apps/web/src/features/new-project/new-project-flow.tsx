@@ -1,4 +1,4 @@
-import { IconBrandDocker } from "@tabler/icons-react";
+import { IconBrandDocker, IconCheck } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -7,6 +7,7 @@ import {
   ErrorNotice,
   Field,
   FlowShell,
+  GroupLabel,
   Input,
   OperationPhases,
   RoleAction,
@@ -204,15 +205,15 @@ function SourceStep({
   digestError: boolean;
 }) {
   return (
-    <div className="flex w-[560px] max-w-full flex-col gap-6 px-4">
+    <div className="flex w-[752px] max-w-full flex-col gap-6 px-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-title font-semibold">Where does your code come from?</h2>
         <p className="text-small text-text-muted">
-          Phase one deploys a Docker image by digest. Your CI builds it and prints the digest after
-          the push.
+          Pick a source. You name the project and set up its service in the next step.
         </p>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      {/* The frame's four-column grid: GitHub, Template and Compose are not in phase 1, the tile keeps its width. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SourceTile
           icon={<IconBrandDocker size={18} stroke={1.8} />}
           title="Docker image"
@@ -226,7 +227,7 @@ function SourceStep({
         hint={
           digestError
             ? undefined
-            : "Use the reference with its digest, for example registry/app@sha256:…"
+            : "Phase one deploys by digest: use the one your CI prints after the push."
         }
         error={
           digestError
@@ -282,7 +283,7 @@ function ConfigureStep({
       ? "Use 3 to 40 lowercase letters, digits or hyphens."
       : undefined;
   return (
-    <div className="flex w-[560px] max-w-full flex-col gap-6 px-4">
+    <div className="flex w-[752px] max-w-full flex-col gap-5 px-4">
       {error && <ErrorNotice error={error} />}
       {pending.length > 0 && (
         <Callout tone="warning">
@@ -293,67 +294,71 @@ function ConfigureStep({
           ))}
         </Callout>
       )}
-      <section className="flex flex-col gap-4">
-        <h2 className="text-body font-semibold">Project</h2>
-        <Field id="project-name" label="Project name">
-          <Input id="project-name" value={name} onChange={(e) => onName(e.target.value)} />
-        </Field>
-        <Field
-          id="slug"
-          label="Slug"
-          hint={
-            slugMessage
-              ? undefined
-              : "Lowercase letters, digits and hyphens. It is the name in URLs."
-          }
-          error={slugMessage}
-        >
-          <Input
+      <section className="flex flex-col gap-2.5" aria-label="Project">
+        <GroupLabel>Project</GroupLabel>
+        <div className="flex flex-col gap-4 rounded-card border border-border bg-card p-4">
+          <Field id="project-name" label="Project name">
+            <Input id="project-name" value={name} onChange={(e) => onName(e.target.value)} />
+          </Field>
+          <Field
             id="slug"
-            value={slug}
-            onChange={(e) => onSlug(e.target.value)}
-            aria-invalid={slugMessage ? true : undefined}
-            className="font-mono"
-          />
-        </Field>
-        <p className="text-small text-text-muted">Environment: {FIRST_ENV}</p>
-      </section>
-      <section className="flex flex-col gap-4">
-        <h2 className="text-body font-semibold">Service</h2>
-        <div className="grid grid-cols-2 gap-4">
-          <Field id="port" label="Port">
+            label="Slug"
+            hint={
+              slugMessage
+                ? undefined
+                : "Lowercase letters, digits and hyphens. It is the name in URLs."
+            }
+            error={slugMessage}
+          >
             <Input
-              id="port"
-              type="number"
-              min={1}
-              max={65535}
-              value={port}
-              onChange={(e) => onPort(e.target.value)}
+              id="slug"
+              value={slug}
+              onChange={(e) => onSlug(e.target.value)}
+              aria-invalid={slugMessage ? true : undefined}
+              className="font-mono"
             />
           </Field>
-          <Field id="replicas" label="Replicas">
+          <p className="text-small text-text-muted">Environment: {FIRST_ENV}</p>
+        </div>
+      </section>
+      <section className="flex flex-col gap-2.5" aria-label="Service">
+        <GroupLabel>Service</GroupLabel>
+        <div className="flex flex-col gap-4 rounded-card border border-border bg-card p-4">
+          <div className="grid grid-cols-2 gap-4">
+            <Field id="port" label="Port">
+              <Input
+                id="port"
+                type="number"
+                min={1}
+                max={65535}
+                value={port}
+                onChange={(e) => onPort(e.target.value)}
+              />
+            </Field>
+            <Field id="replicas" label="Replicas">
+              <Input
+                id="replicas"
+                type="number"
+                min={1}
+                value={replicas}
+                onChange={(e) => onReplicas(e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field
+            id="health-path"
+            label="Health check path"
+            hint="A path that answers 200 when the service is ready, such as /healthz."
+          >
             <Input
-              id="replicas"
-              type="number"
-              min={1}
-              value={replicas}
-              onChange={(e) => onReplicas(e.target.value)}
+              id="health-path"
+              value={healthPath}
+              onChange={(e) => onHealthPath(e.target.value)}
+              placeholder="/healthz"
+              className="font-mono"
             />
           </Field>
         </div>
-        <Field
-          id="health-path"
-          label="Health check path"
-          hint="A path that answers 200 when the service is ready, such as /healthz."
-        >
-          <Input
-            id="health-path"
-            value={healthPath}
-            onChange={(e) => onHealthPath(e.target.value)}
-            placeholder="/healthz"
-            className="font-mono"
-          />
-        </Field>
       </section>
     </div>
   );
@@ -364,11 +369,25 @@ export function DeployStep({ slug, phase }: { slug: string; phase: string | unde
   const rolling = phase === "rolling_back";
   // The first release of a new project failed its health check: there is no earlier release, so nothing serves yet.
   const failed = phase === "rolled_back";
+  // WCBu52Sjth: done is one calm confirmation, centred, with no list of phases left on screen.
+  if (live) {
+    return (
+      <div className="flex w-[752px] max-w-full flex-col items-center gap-2 px-4 pt-2 text-center">
+        <span className="flex size-[52px] items-center justify-center rounded-full bg-success-soft text-success">
+          <IconCheck size={24} stroke={2} />
+        </span>
+        <h2 className="mt-1 text-title font-semibold">{slug} is live</h2>
+        <p className="text-small text-text-muted">
+          Release 1 serves traffic in production. Open the project to see it.
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className="flex w-[560px] max-w-full flex-col gap-6 px-4">
+    <div className="flex w-[752px] max-w-full flex-col gap-6 px-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-title font-semibold">
-          {live ? `${slug} is live` : failed ? `${slug} did not start` : `Deploying ${slug}`}
+          {failed ? `${slug} did not start` : `Deploying ${slug}`}
         </h2>
         <p className="text-small text-text-muted">
           You can close this screen. The deploy keeps going and shows up in the project.

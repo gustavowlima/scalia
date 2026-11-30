@@ -323,6 +323,27 @@ test("member.list names each member and apiToken.list names the owner of each to
   expect(mine.ownerName).toBe("Ana Owner");
 });
 
+test("S17 member.list gives members of the scope each other's email, and a caller outside it gets none @002-web @FR-029", async () => {
+  const store = await seed();
+  (store as { people: unknown }).people = {
+    byEmail: async () => undefined,
+    byId: async (userId: string) => ({ id: userId, name: userId, email: `${userId}@example.test` }),
+  };
+  const handlers = buildHandlers(store, withKey);
+  const members = successValue(
+    await callAs(handlers, "tok-viewer", "member.list", { scope: "org", id: "org_acme" }),
+  );
+  expect(members.find((m: { userId: string }) => m.userId === "usr_owner")?.email).toBe(
+    "usr_owner@example.test",
+  );
+  const outside = await callAs(handlers, "tok-other", "member.list", {
+    scope: "org",
+    id: "org_acme",
+  });
+  expect(Exit.isFailure(outside)).toBe(true);
+  expect(failureOf(outside)?._tag).toBe("NotFound");
+});
+
 test("apiToken.create refuses a service scope, which tokens do not carry @002-web @FR-043", async () => {
   const handlers = buildHandlers(await seed(), withKey);
   const exit = await callAs(handlers, "tok-owner", "apiToken.create", {

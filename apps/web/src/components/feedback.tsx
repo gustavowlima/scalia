@@ -258,7 +258,12 @@ export function SourceTile({
         chosen && "bg-primary-faint shadow-[inset_0_0_0_1px_var(--color-primary)]",
       )}
     >
-      <span className="flex size-9 items-center justify-center rounded-[10px] bg-raised">
+      <span
+        className={cn(
+          "flex size-9 items-center justify-center rounded-[10px] bg-raised",
+          chosen && "bg-primary-soft text-primary-text",
+        )}
+      >
         {icon}
       </span>
       <span className="text-body font-semibold">{title}</span>

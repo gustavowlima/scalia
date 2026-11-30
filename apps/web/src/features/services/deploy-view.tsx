@@ -1,4 +1,5 @@
 import { IconPackage } from "@tabler/icons-react";
+import type * as React from "react";
 import { type FormEvent, useState } from "react";
 import {
   Button,
@@ -12,6 +13,7 @@ import {
 } from "@/components";
 import { DEPLOY_PHASES, isRollingBack } from "@/features/services/phases";
 import { isImageDigest } from "@/features/services/validate";
+import { dayTime } from "@/lib/when";
 import type { UiError } from "@/rpc/errors";
 
 // The short form the frames show: sha256:9f2c41e8…a2b4c. The full digest is in the field and in the release list.
@@ -27,8 +29,11 @@ export function DeployImageForm({
   pending,
   refusal,
   tone = "primary",
+  cancel,
   onSubmit,
 }: {
+  // In a dialog, its Cancel goes on the button row, left of the submit (as every dialog's actions).
+  cancel?: React.ReactNode;
   canDeploy: boolean;
   pending: boolean;
   refusal?: UiError | undefined;
@@ -93,7 +98,12 @@ export function DeployImageForm({
         />
       </Field>
       {elsewhere && <ErrorNotice error={elsewhere} />}
-      <div>
+      <div
+        className={
+          cancel === undefined ? undefined : "mt-2 flex items-center justify-between gap-2"
+        }
+      >
+        {cancel}
         <RoleAction allowed={canDeploy} need="deployer">
           <Button type="submit" tone={tone} disabled={pending}>
             {pending ? "Deploying…" : "Deploy image"}
@@ -147,36 +157,52 @@ export function FailedDeploy({
   failed,
   keeping,
   lines,
+  release,
 }: {
   failed: number;
   keeping?: number | undefined;
   lines:
     | ReadonlyArray<{ readonly at: string; readonly replicaId: string; readonly line: string }>
     | undefined;
+  // qeQzqb1auM: "Release 10 · failed · started 13:56 by Bruno Tavares", when the release carries them.
+  release?: { readonly createdAt?: string | undefined; readonly author?: string | undefined };
 }) {
+  const started =
+    release?.createdAt === undefined ? "" : ` · started ${dayTime(release.createdAt)}`;
+  const by = release?.author === undefined ? "" : ` by ${release.author}`;
   return (
-    <section className="flex flex-col gap-3" aria-label="Failed deploy">
+    <section className="flex flex-col gap-2.5" aria-label="Failed deploy">
       <Callout tone="danger">
         Release {failed} failed its health check and was rolled back.{" "}
         {keeping === undefined
           ? "Traffic did not change."
           : `Release ${keeping} keeps serving; traffic did not change.`}
       </Callout>
-      <h2 className="text-small text-text-muted">Last log lines of release {failed}</h2>
-      {lines === undefined ? (
-        <p className="text-small text-text-muted">Loading…</p>
-      ) : lines.length === 0 ? (
-        <p className="text-small text-text-muted">
-          The new replicas wrote no log line before they stopped.
-        </p>
-      ) : (
-        <pre className="max-h-64 overflow-auto rounded-card border border-border bg-card p-3 font-mono text-small text-text-2">
-          {lines.map((l) => `${l.at} ${l.replicaId} ${l.line}`).join("\n")}
-        </pre>
-      )}
+      <h2 className="px-1 text-small text-text-muted">
+        Last log lines of release {failed}
+        {started}
+        {by}
+      </h2>
+      <div className="rounded-card border border-border bg-card px-4 py-3">
+        {lines === undefined ? (
+          <p className="text-small text-text-muted">Loading…</p>
+        ) : lines.length === 0 ? (
+          <p className="text-small text-text-muted">
+            The new replicas wrote no log line before they stopped.
+          </p>
+        ) : (
+          <pre className="max-h-64 overflow-auto font-mono text-small leading-5 text-text-2">
+            {lines.map((l) => `${clockOf(l.at)}  ${l.line}`).join("\n")}
+          </pre>
+        )}
+      </div>
     </section>
   );
 }
+
+// The log line's time as the frame prints it (13:57:31); the replica is in the logs tab.
+const clockOf = (at: string) =>
+  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 // S06/S07: a service with no release names the next action (FR-015).
 export function NoRelease({ canDeploy, onDeploy }: { canDeploy: boolean; onDeploy: () => void }) {

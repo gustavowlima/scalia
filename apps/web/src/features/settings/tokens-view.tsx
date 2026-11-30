@@ -1,9 +1,11 @@
 import type { ApiTokenCreated, ApiTokenMeta } from "@scalia/contracts";
+import { IconKey } from "@tabler/icons-react";
 import { useState } from "react";
 import {
   Button,
   Dialog,
   DialogContent,
+  EmptyState,
   ErrorNotice,
   Field,
   GroupLabel,
@@ -65,26 +67,28 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
     }
   };
 
+  const empty = tokens !== undefined && tokens.length === 0;
+  const newToken = (
+    <Button tone="primary" size="sm" onClick={() => setCreating(true)}>
+      New token
+    </Button>
+  );
   return (
-    <SettingsShell
-      current="tokens"
-      title="API tokens"
-      actions={
-        <Button tone="primary" size="sm" onClick={() => setCreating(true)}>
-          New token
-        </Button>
-      }
-    >
+    // With no token the empty state holds the one primary action, so the header does not repeat it (as S11 and S15).
+    <SettingsShell current="tokens" title="API tokens" actions={empty ? undefined : newToken}>
       <div className="flex w-full flex-col gap-2.5">
         {error && <ErrorNotice error={error} />}
         {failure && <ErrorNotice error={failure} />}
-        {tokens === undefined && !error && (
-          <p className="px-1 text-body text-text-muted">Loading tokens…</p>
+        {tokens === undefined && !error && <LoadingRows />}
+        {empty && (
+          <EmptyState
+            icon={<IconKey size={20} stroke={1.8} />}
+            title="No API tokens yet"
+            hint="Create one for a script or a CI job. Its value is shown once."
+            action={newToken}
+          />
         )}
-        {tokens !== undefined && tokens.length === 0 && (
-          <Status tone="muted">No API tokens yet. Create one for a script or a CI job.</Status>
-        )}
-        {tokens !== undefined && (
+        {tokens !== undefined && !empty && (
           <>
             <GroupLabel>Active · {active.length}</GroupLabel>
             {active.length > 0 && (
@@ -103,7 +107,8 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
                 ))}
               </RowGroup>
             )}
-            <GroupLabel>Inactive · {inactive.length}</GroupLabel>
+            {/* An empty group is left out, as in GJo0-CUOoh. */}
+            {inactive.length > 0 && <GroupLabel>Inactive · {inactive.length}</GroupLabel>}
             {inactive.length > 0 && (
               <RowGroup>
                 {inactive.map((t) => (
@@ -127,6 +132,22 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
         />
       )}
     </SettingsShell>
+  );
+}
+
+// Placeholder rows while the list loads, in the shape of the rows that replace them.
+function LoadingRows() {
+  return (
+    <div role="status" aria-label="Loading tokens…">
+      <RowGroup>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex min-h-14 flex-col justify-center gap-1.5 px-4 py-2.5">
+            <span className="h-3.5 w-40 animate-pulse rounded-full bg-fill motion-reduce:animate-none" />
+            <span className="h-3 w-64 animate-pulse rounded-full bg-fill-faint motion-reduce:animate-none" />
+          </div>
+        ))}
+      </RowGroup>
+    </div>
   );
 }
 

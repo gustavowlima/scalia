@@ -36,7 +36,10 @@ export const servicePlatformFromRow = (row: ServiceRow): Partial<ServiceRecord> 
 
 export const releasePlatformColumns = (record: ReleaseRecord) => ({
   ...(record.imageRepository === undefined ? {} : { imageRepository: record.imageRepository }),
+  ...(record.createdBy === undefined ? {} : { createdBy: record.createdBy }),
 });
 
-export const releasePlatformFromRow = (row: ReleaseRow): Partial<ReleaseRecord> =>
-  row.imageRepository === null ? {} : { imageRepository: row.imageRepository };
+export const releasePlatformFromRow = (row: ReleaseRow): Partial<ReleaseRecord> => ({
+  ...(row.imageRepository === null ? {} : { imageRepository: row.imageRepository }),
+  ...(row.createdBy === null ? {} : { createdBy: row.createdBy }),
+});

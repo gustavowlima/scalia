@@ -121,7 +121,7 @@ export function DashboardBody({
       <div className="flex flex-col gap-2.5">
         <GroupLabel
           end={
-            <Link {...routes.projects} className="text-primary-text no-underline">
+            <Link {...routes.projects} className="font-medium text-text no-underline">
               All projects
             </Link>
           }
@@ -150,10 +150,24 @@ export function DashboardBody({
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-2.5">
           <GroupLabel>Alerts · {summary.alerts}</GroupLabel>
-          {alerts.length === 0 ? (
+          {summary.alerts === 0 ? (
             <p className="px-1 text-small text-text-muted">No open alerts.</p>
           ) : (
             <RowGroup>
+              {/* The tile also counts servers that need attention; they are one row that opens Servers. */}
+              {summary.alerts > alerts.length && (
+                <Link {...routes.servers} className="block no-underline">
+                  <ListRow
+                    title={
+                      summary.alerts - alerts.length === 1
+                        ? "1 server needs attention"
+                        : `${summary.alerts - alerts.length} servers need attention`
+                    }
+                    desc="Not answering, or drifted from its configuration"
+                    trailing={<Status tone="danger">Servers</Status>}
+                  />
+                </Link>
+              )}
               {alerts.map((a) => (
                 <ListRow
                   key={a.key}

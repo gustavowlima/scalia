@@ -12,7 +12,11 @@ test("the approval page shows the device name and the request time @002-web @FR-
       busy={false}
       onApprove={() => {}}
       onDeny={() => {}}
-      request={{ deviceName: "Work laptop", requestedAt: "2026-11-28T03:21:00.000Z" }}
+      request={{
+        deviceName: "Work laptop",
+        requestedAt: "2026-11-28T03:21:00.000Z",
+        organizationAccess: true,
+      }}
     />,
   );
   expect(screen.getByText("Work laptop")).toBeTruthy();
@@ -26,7 +30,7 @@ test("a request without a name or a time says so, and nothing is invented @002-w
       busy={false}
       onApprove={() => {}}
       onDeny={() => {}}
-      request={{ deviceName: null, requestedAt: null }}
+      request={{ deviceName: null, requestedAt: null, organizationAccess: true }}
     />,
   );
   expect(screen.getByText("The CLI sent no device name")).toBeTruthy();

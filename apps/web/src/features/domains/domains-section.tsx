@@ -4,7 +4,6 @@ import type {
   DomainRemoveRequest,
   DomainVerifyRequest,
 } from "@scalia/contracts";
-import { IconWorld } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -13,7 +12,6 @@ import {
   CodeBlock,
   Dialog,
   DialogContent,
-  EmptyState,
   ErrorNotice,
   Field,
   GroupLabel,
@@ -29,13 +27,34 @@ import type { Panel } from "@/rpc/client";
 import { toUiError, type UiError } from "@/rpc/errors";
 import { rpcMutation, rpcQuery } from "@/rpc/query";
 
+export function AddDomainButton({ canWrite, onClick }: { canWrite: boolean; onClick: () => void }) {
+  return (
+    <RoleAction allowed={canWrite} need="admin">
+      <Button tone="primary" size="sm" onClick={onClick}>
+        Add domain
+      </Button>
+    </RoleAction>
+  );
+}
+
 // S10 Domains (0lD-cnfdC6), as a section the service's Networking tab can drop in. It lists the automatic subdomain
 // and the custom domains, shows the TXT record of a domain still waiting for verification, and adds or removes one.
 // Writes need admin (FR-046); a disabled control names the role (FR-016).
-export function DomainsSection({ scope }: { scope: ServiceScope }) {
+export function DomainsSection({
+  scope,
+  adding: addingFromPage,
+  onAdding,
+}: {
+  scope: ServiceScope;
+  // The page (S10) puts "Add domain" in its header and holds the dialog's state; the section alone keeps its own.
+  adding?: boolean;
+  onAdding?: (open: boolean) => void;
+}) {
   const serviceId = scope.service.id;
   const canWrite = roleAtLeast(useMyRole(scope.orgId, scope.project.id), "admin");
-  const [adding, setAdding] = useState(false);
+  const [addingHere, setAddingHere] = useState(false);
+  const adding = addingFromPage ?? addingHere;
+  const setAdding = onAdding ?? setAddingHere;
   const listKey = ["domain.list", serviceId];
 
   const list = useQuery({
@@ -72,11 +91,9 @@ export function DomainsSection({ scope }: { scope: ServiceScope }) {
     <div className="flex w-full flex-col gap-2.5">
       <GroupLabel
         end={
-          <RoleAction allowed={canWrite} need="admin">
-            <Button tone="primary" size="sm" onClick={() => setAdding(true)}>
-              Add domain
-            </Button>
-          </RoleAction>
+          onAdding === undefined ? (
+            <AddDomainButton canWrite={canWrite} onClick={() => setAdding(true)} />
+          ) : undefined
         }
       >
         {list.data ? `Domains · ${domains.length}` : "Domains"}
@@ -85,13 +102,6 @@ export function DomainsSection({ scope }: { scope: ServiceScope }) {
         <p className="py-6 text-center text-body text-text-muted">Loading domains…</p>
       )}
       {list.isError && <ErrorNotice error={toUiError(list.error)} />}
-      {list.data && domains.length === 0 && (
-        <EmptyState
-          icon={<IconWorld size={20} stroke={1.8} />}
-          title="No domains yet"
-          hint="Add your own domain to serve this service on it. Scalia then issues its certificate."
-        />
-      )}
       {domains.map((d) => {
         const alert = renewalAlert(d, new Date());
         return alert ? (
@@ -100,15 +110,21 @@ export function DomainsSection({ scope }: { scope: ServiceScope }) {
           </Callout>
         ) : null;
       })}
-      {domains.length > 0 && (
+      {list.data && (
         <DomainList
           domains={domains}
+          exposed={scope.service.exposed}
           canWrite={canWrite}
           removing={remove.isPending ? remove.variables?.host : undefined}
           onRemove={(host) =>
             remove.mutate({ serviceId, host, idempotencyKey: crypto.randomUUID() })
           }
         />
+      )}
+      {list.data && !domains.some((d) => d.kind === "custom") && (
+        <p className="px-1 text-small text-text-muted">
+          Add your own domain to serve this service on it. Scalia then issues its certificate.
+        </p>
       )}
       {remove.error && <ErrorNotice error={toUiError(remove.error)} />}
       {waiting && (
@@ -154,20 +170,40 @@ export function DomainsSection({ scope }: { scope: ServiceScope }) {
   );
 }
 
+// The automatic subdomain comes first, always (frame 0lD-cnfdC6). The panel records it at the service's first deploy,
+// when it has a base domain and the service is public; until then the row says when it will exist. `exposed` is passed
+// by the section, which knows the service; without it only the listed domains are shown.
 export function DomainList({
   domains,
+  exposed,
   canWrite,
   removing,
   onRemove,
 }: {
   domains: ReadonlyArray<typeof Domain.Type>;
+  exposed?: boolean | undefined;
   canWrite: boolean;
   removing?: string | undefined;
   onRemove: (host: string) => void;
 }) {
+  const ordered = [...domains].sort(
+    (a, b) => Number(a.kind !== "auto") - Number(b.kind !== "auto"),
+  );
+  const noAuto = exposed !== undefined && !domains.some((d) => d.kind === "auto");
   return (
     <RowGroup>
-      {domains.map((d) => {
+      {noAuto && (
+        <ListRow
+          title="Automatic subdomain"
+          desc={
+            exposed
+              ? "Assigned at the first deploy, under the panel's base domain"
+              : "None: the service is private, reached only inside its environment"
+          }
+          trailing={<Status tone="muted">{exposed ? "Not assigned yet" : "Private"}</Status>}
+        />
+      )}
+      {ordered.map((d) => {
         const status = domainStatus(d.status);
         return (
           <ListRow

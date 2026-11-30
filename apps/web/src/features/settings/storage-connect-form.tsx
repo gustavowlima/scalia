@@ -54,7 +54,8 @@ export function StorageConnectForm({
   const [objectLock, setObjectLock] = useState(true);
   const fieldError = (key: string) =>
     error?.field === key ? `${error.cause} ${error.fix}` : undefined;
-  const notice = error && error.field === undefined ? error : undefined;
+  // A refusal on a field this form has goes under it; any other (no field, or one such as "storage") above the button.
+  const notice = error && !FIELDS.some((f) => f.key === error.field) ? error : undefined;
   const required = FIELDS.filter((f) => f.key !== "prefix").every(
     (f) => values[f.key].trim() !== "",
   );
