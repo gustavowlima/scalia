@@ -21,6 +21,20 @@ export const bootReportState = (current: VmStateName): Result<VmStateName> =>
           fix: "Check the VM state machine in packages/domain/src/states.ts",
         };
 
+// The replicas a host runs that the panel never placed on it (bug orphan-replicas-after-reenroll): left by a previous registration
+// of the host, under another VM id. Decided only on the report that finishes a registration: a registering VM receives no
+// replicas, so nothing is starting or moving on it. On any other report a move can have relocated a row before its source copy
+// stops (deploy/replica-move.ts), so nothing is called unknown there.
+export const unknownReplicasAtRegistration = (
+  current: VmStateName,
+  reported: ReadonlyArray<string>,
+  recordedOnVm: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  if (current !== "registering") return [];
+  const known = new Set(recordedOnVm);
+  return [...new Set(reported)].filter((id) => !known.has(id));
+};
+
 const ISOLATING: ReadonlySet<VmStateName> = new Set<VmStateName>([
   // A VM that is still registering has no verified state yet, so it receives no replicas.
   "registering",

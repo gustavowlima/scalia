@@ -115,3 +115,18 @@ test("the panel trust client hands the panel's CA to fetch, so a registration re
   );
   expect(seen[0]?.init.tls).toEqual({ ca });
 });
+
+// Bug orphan-replicas-after-reenroll: the report names the replicas the host runs, so the panel stops what it never placed here.
+test("the boot report names the replicas the host runs", async () => {
+  const seen = answerWith(200);
+  const { link } = fakeLink({
+    host: { os, hardware },
+    replicas: [{ id: "old-1", image: "registry.test/app@sha256:aa" }],
+  });
+  await Effect.runPromise(
+    sendBootReport({ panelUrl: "https://panel.test:8443", link }).pipe(
+      Effect.provide(mtlsHttpClient(tls)),
+    ),
+  );
+  expect(JSON.parse(String(seen[0]?.init.body)).replicas).toEqual(["old-1"]);
+});

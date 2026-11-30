@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { AGENT_BOOT_REPORT_PATH } from "@scalia/contracts";
-import { Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { HttpServer } from "effect/http";
-import { AgentHub } from "@/agent/hub";
+import { AgentHub, type PublishedEvent } from "@/agent/hub";
 import { certificateIssuerLayer } from "@/agent/issuer";
 import { createIntermediateCa, createRootCa } from "@/pki/ca";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
@@ -13,7 +13,11 @@ const UBUNTU = { id: "ubuntu", version: "24.04", kernel: "6.8.0-48-generic" };
 // The real server with the agent routes, and one VM in the store in the given state.
 const withPanel = async (
   state: "ready" | "registering",
-  run: (base: string, store: ReturnType<typeof createInMemoryStore>) => Promise<void>,
+  run: (
+    base: string,
+    store: ReturnType<typeof createInMemoryStore>,
+    published: () => Promise<ReadonlyArray<PublishedEvent>>,
+  ) => Promise<void>,
 ) => {
   const store = createInMemoryStore();
   await store.vms.put({ id: "vm1", orgId: "org-1", name: "vm1", roles: ["worker"], state });
@@ -36,20 +40,44 @@ const withPanel = async (
   try {
     const server = await runtime.runPromise(HttpServer.HttpServer);
     if (server.address._tag === "UnixPathAddress") throw new Error("expected a TCP listener");
-    await run(`http://127.0.0.1:${server.address.port}`, store);
+    // The events the panel published to vm1 within half a second: the operations it sent the VM.
+    const published = () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const hub = yield* AgentHub;
+          const events = yield* Stream.runCollect(
+            hub.follow("vm1", 1).pipe(Stream.interruptWhen(Effect.sleep("500 millis"))),
+          );
+          return events.map((item) => item.event);
+        }),
+      );
+    await run(`http://127.0.0.1:${server.address.port}`, store, published);
   } finally {
     await runtime.dispose();
   }
 };
 
-const report = (base: string, subject: string | undefined, os = UBUNTU) =>
+const report = (
+  base: string,
+  subject: string | undefined,
+  os = UBUNTU,
+  replicas?: ReadonlyArray<string>,
+) =>
   fetch(`${base}${AGENT_BOOT_REPORT_PATH}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(subject === undefined ? {} : { "x-client-cert-subject": subject }),
     },
-    body: JSON.stringify({ os, kvm: true, vtpm: true, cpus: 4, memoryMb: 8192, diskMb: 100000 }),
+    body: JSON.stringify({
+      os,
+      kvm: true,
+      vtpm: true,
+      cpus: 4,
+      memoryMb: 8192,
+      diskMb: 100000,
+      ...(replicas === undefined ? {} : { replicas }),
+    }),
   });
 
 // spec os-agnostic-hosts (FR-002): an upgraded host (another version, another kernel) stays ready, and the panel shows what it runs.
@@ -92,5 +120,35 @@ test("the boot report records the VM's hardware facts, so the scheduler can plac
       memoryMb: 8192,
       diskMb: 100000,
     });
+  });
+});
+
+// Bug orphan-replicas-after-reenroll: a host registered again under a new VM id kept running the replicas of its previous
+// registration, and the panel refused every metrics batch from it. The report that finishes the registration names what the
+// host runs; the panel stops what it has no record of on this VM, and only that.
+test("the registering boot report stops the replicas the panel has no record of on the VM, and keeps the known one", async () => {
+  await withPanel("registering", async (base, store, published) => {
+    await store.replicas.put({ id: "known", vmId: "vm1" });
+    const res = await report(base, "CN=vm-vm1", UBUNTU, ["orphan-a", "known", "orphan-b"]);
+    expect(res.status).toBe(200);
+    const events = await published();
+    // The stops go out together, so their order is not fixed.
+    const stops = events.flatMap((event) => (event.kind === "operation" ? [event.operation] : []));
+    expect(stops).toHaveLength(events.length);
+    expect(stops).toHaveLength(2);
+    expect(stops).toEqual(
+      expect.arrayContaining([
+        { op: "replica.stop", replicaId: "orphan-a" },
+        { op: "replica.stop", replicaId: "orphan-b" },
+      ]),
+    );
+  });
+});
+
+// A ready VM may be the source of a move whose row already names the target (deploy/replica-move.ts): its report stops nothing.
+test("a ready VM's boot report stops no replica, even one the panel records elsewhere", async () => {
+  await withPanel("ready", async (base, _store, published) => {
+    expect((await report(base, "CN=vm-vm1", UBUNTU, ["moving"])).status).toBe(200);
+    expect(await published()).toEqual([]);
   });
 });

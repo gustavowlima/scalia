@@ -10,9 +10,10 @@ import {
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { vmIdFromSubject } from "@/agent/rpc";
+import { makeAgentTransport } from "@/agent/transport";
 import { applyMesh } from "@/network/mesh";
 import { PanelStore } from "@/rpc/store";
-import { bootReportState } from "@/vms/state";
+import { bootReportState, unknownReplicasAtRegistration } from "@/vms/state";
 
 const refused = (status: number, cause: string, fix: string) =>
   HttpServerResponse.jsonUnsafe({ cause, fix }, { status });
@@ -52,6 +53,35 @@ const bootReport = Effect.gen(function* () {
   // spec wireguard-mesh (FR-002): every VM of the organization gets its peers again, this one included. In the background: the
   // agent's answer to its report does not wait for the other VMs.
   yield* applyMesh(store, vm.orgId).pipe(Effect.forkDetach);
+  // Bug orphan-replicas-after-reenroll: what the host runs and the panel never placed on this VM is stopped, and its unit removed
+  // (replica.stop), each named in the log. In the background, as the mesh: the operations wait for the agent's results.
+  const reported = parsed.value.replicas ?? [];
+  if (vm.state === "registering" && reported.length > 0) {
+    const recorded = (yield* Effect.promise(() => store.replicas.list()))
+      .filter((replica) => replica.vmId === vmId)
+      .map((replica) => replica.id);
+    const unknown = unknownReplicasAtRegistration(vm.state, reported, recorded);
+    const send = yield* makeAgentTransport(vmId);
+    yield* Effect.forEach(
+      unknown,
+      (replicaId) =>
+        Effect.logWarning(
+          `replica ${replicaId} runs on VM ${vmId} but the panel never placed it there (left by a previous registration of the host): stopping it`,
+        ).pipe(
+          Effect.andThen(send({ op: "replica.stop", replicaId })),
+          Effect.flatMap((stopped) =>
+            stopped.ok
+              ? Effect.logInfo(
+                  `replica ${replicaId} of a previous registration stopped on VM ${vmId}`,
+                )
+              : Effect.logWarning(
+                  `replica ${replicaId} of a previous registration was not stopped on VM ${vmId}: ${stopped.cause}. Fix: stop it by hand (systemctl stop ${replicaId}.service) and remove /etc/containers/systemd/${replicaId}.container`,
+                ),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.forkDetach);
+  }
   return yield* HttpServerResponse.schemaJson(AgentBootReportResponse)(
     { state: next.value },
     { status: 200 },

@@ -4,7 +4,7 @@
 // (host.probe); this module only sends them. A failure is reported by the caller and never ends the session.
 
 import { AGENT_BOOT_REPORT_PATH, AgentBootReportResponse } from "@scalia/contracts";
-import { Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Layer, Option } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { ExecLinkService } from "@/net/exec-link";
 import type { LinkTls } from "@/net/identity";
@@ -55,13 +55,21 @@ export const sendBootReport = (input: {
   readonly link: ExecLinkService;
 }): Effect.Effect<AgentBootReportResponse, BootReportRefusal, HttpClient.HttpClient> =>
   Effect.gen(function* () {
-    const host = yield* input.link
-      .hostProbe()
-      .pipe(
-        Effect.mapError(
-          (error): BootReportRefusal => ({ kind: "probe", cause: error.cause, fix: error.fix }),
-        ),
-      );
+    const [host, replicas] = yield* Effect.all(
+      [
+        input.link
+          .hostProbe()
+          .pipe(
+            Effect.mapError(
+              (error): BootReportRefusal => ({ kind: "probe", cause: error.cause, fix: error.fix }),
+            ),
+          ),
+        // What the host runs, so the panel stops what a previous registration left (bug orphan-replicas-after-reenroll). A list
+        // that cannot be read leaves the field out: the report still goes, and the panel stops nothing.
+        input.link.replicas().pipe(Effect.option),
+      ],
+      { concurrency: "unbounded" },
+    );
     const report = buildBootReport({ os: host.os, capabilities: host.hardware });
     if (!report.ok)
       return yield* Effect.fail<BootReportRefusal>({
@@ -82,6 +90,9 @@ export const sendBootReport = (input: {
           docker: host.facts?.podman ?? null,
         },
         bootedAt: host.facts?.bootedAt ?? null,
+        ...(Option.isSome(replicas)
+          ? { replicas: replicas.value.slice(0, 500).map((replica) => replica.id) }
+          : {}),
       }),
       Effect.mapError(
         (error): BootReportRefusal => ({
