@@ -12,7 +12,22 @@ desligado: de 2026-11-29T01:13Z a 2026-11-30T01:13Z.
 | Nenhum reinício inesperado | passou | boot igual em todas as rodadas (2026-11-29T01:13:26) |
 | Reboot sem painel | passou | 2026-11-30T01:59Z: túnel do painel derrubado, reboot; boot 01:59:19, réplica nova em 200 em 01:59:27, nftables, agent-exec, agent-net e a tabela de volta |
 | Instalação atual do agente na VM e deploy pelo painel HA | passou | `install.sh` (pacote atual, `--vault file`, `--signing-key`), registro no painel HA do OrbStack por túnel, deploy `gate/prod/site` concluído em `done` |
-| Restore PITR | pendente nesta VM | T068 provou o PITR pelo agente na VM OrbStack `scalia-spike` (`apps/agent/test/vm-database-restore.test.ts`: 100 de 150 linhas no ponto entre os lotes, troca e descarte); nesta VM não rodou, porque o S3 do cluster HA está na rede do OrbStack, fora do alcance dela, e um bucket público precisa de credencial criada pelo dono da conta |
+| Restore PITR | passou | 2026-11-30, na VM `scalia-test-vm-neb` recriada (Ubuntu 24.04, AppArmor ativo, Podman 4.9.3), contra o bucket real da Magalu Object Storage (br-ne1): `apps/agent/test/vm-database-restore.test.ts`, 1 teste, 5 asserções. Ponto entre os lotes: 100 de 150 linhas na cópia, o original segue com 150; `pitr.switch` deixa 100; um segundo restore é descartado e o volume some |
+
+## Restore PITR na VM Magalu (2026-11-30)
+
+A VM da janela de 24 h foi apagada e recriada com a mesma configuração (Ubuntu 24.04, BV2-4-20, br-ne1-b), então as linhas acima da
+janela, do reboot e da instalação valem para a instância anterior; o PITR rodou na nova. Ele rodou pelas operações do agente na VM, como
+root, não pelo fluxo do painel (`database.restore`), que ainda não tem driver de restore (`docs/debt.md`).
+
+| Passo | Tempo |
+|---|---|
+| `db.create` (stanza, WAL, primeiro backup full) | 4 min 53 s |
+| `pitr.restore` | 3 min 30 s, mais 3 min no segundo restore |
+| `pitr.switch` (cópia vira o banco, backup full) | 5 min 28 s |
+
+O tempo vem de um objeto S3 por arquivo (970 arquivos num banco novo) e de um processo só, sem `repo1-bundle` nem `process-max`; está
+em `docs/debt.md`. O teste precisou de `SCALIA_VM_TEST_TIMEOUT_MS` (30 min); o padrão de 600 s serve só para um S3 local.
 
 As 3 rodadas com uma réplica em 000 vêm das réplicas com o mesmo IP (10.96.0.35) deixadas por um teste anterior. O agente
 atual recusa iniciar uma réplica num endereço em uso (bug `replica-duplicate-ip`, corrigido em 1f83121); a VM rodava o
