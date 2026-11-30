@@ -62,13 +62,12 @@ const sourceUnit = (source: string) =>
   });
 
 // The flags every container of a restore shares: the trusted runtime and hardening of the database unit, the restored volume,
-// and the source's secrets and pgBackRest config.
+// and the source's secrets and pgBackRest config. No no-new-privileges: gosu hangs under AppArmor (restore-nnp-apparmor).
 const containerFlags = (instance: string, source: string): string[] => [
   "--runtime=crun",
   "--userns=auto",
   "--cap-drop=ALL",
   ...POSTGRES_CAPABILITIES.map((cap) => `--cap-add=${cap}`),
-  "--security-opt=no-new-privileges",
   "-v",
   `${databaseUnitOf(instance)}:/var/lib/postgresql:idmap`,
   "-v",

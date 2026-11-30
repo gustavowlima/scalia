@@ -38,6 +38,8 @@ test("pitr.restore runs in the source's image, into the restore's own volume, wi
   expect(restore).toContain("--target-action=promote");
   // The running database's own volume is never mounted by a restore.
   expect(JSON.stringify(fake.calls)).not.toContain(`scalia-db-${SOURCE}:/var/lib/postgresql`);
+  // Bug restore-nnp-apparmor: with no_new_privs `gosu` hangs under AppArmor, so a restore never ends on Ubuntu 24.04.
+  expect(JSON.stringify(fake.calls)).not.toContain("no-new-privileges");
 });
 
 // The copy needs the repo for its WAL (restore_command), so it has podman's default network, never a pair bridge.
@@ -51,6 +53,7 @@ test("pitr.start runs the copy off the pair bridges and with no WAL archiving", 
   const start = fake.calls.at(-1) ?? [];
   expect(start.some((arg) => arg.startsWith("--network") || arg.startsWith("--ip"))).toBe(false);
   expect(start.slice(-3)).toEqual(["postgres", "-c", "archive_mode=off"]);
+  expect(start).not.toContain("--security-opt=no-new-privileges"); // restore-nnp-apparmor
 });
 
 test("pitr.restore for a database that is not on this VM is refused before anything runs", async () => {
