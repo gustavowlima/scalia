@@ -80,7 +80,7 @@ Suíte da API contra Postgres (`scalia_test`) depois de tudo: 729 pass, 0 fail.
 ## O que não foi coberto aqui
 
 - PITR pelo agente nas máquinas OrbStack: o certificado do S3 de teste só vale para o IP interno do spike. O PITR foi
-  validado na VM de teste Magalu (T068); repetir no fim do portão T089.
+  validado na VM `scalia-spike` (T068); na VM de teste Magalu ficou pendente no portão T089 (ver gate-report.md).
 - `database.delete` só apaga a linha; a instância segue na VM (registrado em `docs/debt.md`: falta decidir o destino dos
   dados).
 - O vínculo consumidor ↔ banco foi gravado direto no banco do painel (a CLI não tem esse comando; a web tem), e o ambiente
