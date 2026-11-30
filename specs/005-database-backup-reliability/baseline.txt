@@ -1,0 +1,13 @@
+Baseline of the DB-backed suite (T001, T002) - 2026-11-30
+
+Command: SCALIA_DB_URL=postgres://postgres:test@127.0.0.1:55432/scalia_test bun test   (in apps/api)
+Database: postgres 18.7-trixie, the digest pinned in images/postgres/Containerfile, a database named scalia_test.
+
+1. Fresh database, no migration:        758 pass, 1 skip, 10 fail
+   The 10 failures are "audit chain in postgres" (5) and "CLI sign-in request: device name and time (T049)" (5):
+   relation "audit_chain" / "user" does not exist. They expect the schema to exist.
+2. Fresh database, `bun run db:migrate` first (apps/api):  767 pass, 1 skip, 0 fail
+
+Cause: nothing in the suite creates the schema; the CI database service starts empty. No test and no code needed a change.
+The fix is a CI step: `bun run --cwd apps/api db:migrate` with SCALIA_DB_URL set, before `bun run test` (T003).
+The two failures recorded on 2026-11-29 (a malformed migrations snapshot.json, "first administrator on an empty scratch database") no longer reproduce.

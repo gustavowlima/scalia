@@ -37,6 +37,14 @@ A failed step leaves the job in the phase before it. A failed validation moves t
 - An interrupted or failed step leaves the job in the phase before it. A resume continues from there.
 - `resumeOpenRestores` in `apps/api/src/databases/resume.ts` continues every open job from its stored phase. It is not started at boot: the boot hook and the agent link do not exist (T068, T028). ADR-018 requires that a restart does not leave a restore half-done. Phase 1 meets that with phased reconcilers; DBOS comes in phase 2.
 
+## A point inside an interval with no WAL
+
+When the object store cannot be reached for long enough, pgBackRest drops the WAL queue so that the database keeps serving (spec 005-database-backup-reliability).
+The repository then has no WAL from the first dropped segment until a full backup finishes after it. The panel keeps that interval on the database
+(`wal_gap_from`, `wal_gap_to`) and raises `wal_dropped` while it is open. `database.restore` refuses a point in time inside it, before it creates a restore
+or sends anything to the agent, and says the times that are possible: before the start of the interval, or at or after the end of the closed one. While it
+is still open the fix is to restore the storage connection and run a full backup. The interval closes by itself when that backup finishes.
+
 ## Expected time
 
 Without a replica, the RTO is about 2 hours, depending on database size (ADR-029, "Padrão" row).
