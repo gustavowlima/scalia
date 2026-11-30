@@ -41,3 +41,8 @@ Limpeza: chaves WireGuard descartáveis e arquivos de teste removidos de `/tmp` 
 
 - Ruleset aplicado por um agente real numa VM de produção: o VM de teste usa namespaces, não o agente com `nftables.apply`.
 - Bordas alcançando réplicas pelo túnel: o painel não configura o `wg0` (dívida em `docs/debt.md`).
+
+## SC-002 automatizado (2026-11-30)
+
+`apps/api/test/vm-firewall-mesh.test.ts` repete a malha do T014 com o ruleset do `vmRuleset`, em namespaces de rede (só em VM de teste, `SCALIA_VM_TESTS=1`).
+Na `scalia-test-vm-neb`: 1 teste, 8 asserções; sem o ruleset tudo se alcança, com ele só a borda chega à porta declarada.

@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { nextVmWgIp, vmWgIp } from "@/network/ipam";
 
 // FR-008: a VM registers with the next free address of 10.200.0.0/16, so no two VMs share a WireGuard address.
-test("the first VM gets 10.200.0.1", () => {
+test("the first VM gets 10.200.0.1 @vm-firewall-ruleset @FR-008", () => {
   expect(nextVmWgIp([])).toEqual({ ok: true, value: "10.200.0.1" });
 });
 
-test("the next VM skips every address already held, whatever order they come in", () => {
+test("the next VM skips every address already held, whatever order they come in @vm-firewall-ruleset @FR-008", () => {
   expect(nextVmWgIp(["10.200.0.2", "10.200.0.1"])).toEqual({ ok: true, value: "10.200.0.3" });
   expect(nextVmWgIp(["10.200.0.1", "10.200.0.3"])).toEqual({ ok: true, value: "10.200.0.2" });
 });

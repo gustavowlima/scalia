@@ -41,7 +41,7 @@ const operations = (published: ReadonlyArray<unknown>) =>
   published.map((event) => Schema.decodeUnknownSync(AgentOperationEvent)(event).operation);
 
 // FR-003: the VM's ruleset goes to the agent as one nftables.apply, with the edge set and the declared port.
-test("the VM's ruleset is sent to the agent as one nftables.apply", async () => {
+test("the VM's ruleset is sent to the agent as one nftables.apply @vm-firewall-ruleset @FR-003", async () => {
   const { exit, published } = await run(() => ({ ok: true }));
   expect(exit._tag).toBe("Success");
   const sent = operations(published);
@@ -54,7 +54,7 @@ test("the VM's ruleset is sent to the agent as one nftables.apply", async () => 
 });
 
 // FR-006: a refusal is visible: the Conflict names the VM, the agent's cause and a fix.
-test("a refused apply fails with the VM, the agent's cause and a fix", async () => {
+test("a refused apply fails with the VM, the agent's cause and a fix @vm-firewall-ruleset @FR-006 @vm-firewall-ruleset @SC-004", async () => {
   const { exit } = await run(() => ({ ok: false, cause: "nft: syntax error at line 3" }));
   expect(exit._tag).toBe("Failure");
   const failure = exit._tag === "Failure" ? exit.cause.toString() : "";
@@ -64,7 +64,7 @@ test("a refused apply fails with the VM, the agent's cause and a fix", async () 
 });
 
 // FR-005: an invalid declared port is refused before anything is sent to the VM.
-test("an invalid declared port is refused before any ruleset is sent", async () => {
+test("an invalid declared port is refused before any ruleset is sent @vm-firewall-ruleset @FR-005", async () => {
   const bad: ReadonlyArray<FirewallReplica> = [
     { vmId: "vm-1", envId: ENV, ip: "10.96.0.2", port: 70000, live: true },
   ];
@@ -76,7 +76,7 @@ test("an invalid declared port is refused before any ruleset is sent", async () 
 });
 
 // FR-004: an edge registration re-sends the ruleset of every VM with a live replica, once per VM, and skips stopped replicas.
-test("the live VMs get one ruleset each, and a VM with only stopped replicas gets none", async () => {
+test("the live VMs get one ruleset each, and a VM with only stopped replicas gets none @vm-firewall-ruleset @FR-004", async () => {
   const twoVms: ReadonlyArray<FirewallReplica> = [
     { vmId: "vm-1", envId: ENV, ip: "10.96.0.2", port: 8080, live: true },
     { vmId: "vm-1", envId: ENV, ip: "10.96.0.3", port: 8080, live: true },

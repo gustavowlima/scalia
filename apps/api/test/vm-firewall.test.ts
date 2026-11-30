@@ -29,7 +29,7 @@ const text = (result: ReturnType<typeof vmRuleset>): string => {
 };
 
 // FR-001: one pair per environment on the VM, its bridge, its replica addresses and its declared ports.
-test("the ruleset of a VM has one pair per environment, with its bridge, addresses and declared ports", () => {
+test("the ruleset of a VM has one pair per environment, with its bridge, addresses and declared ports @vm-firewall-ruleset @FR-001", () => {
   const out = text(
     vmRuleset(
       VM_1,
@@ -54,7 +54,7 @@ test("the ruleset of a VM has one pair per environment, with its bridge, address
 });
 
 // FR-004: a stopped replica is no longer in the ruleset; the next apply drops it.
-test("a stopped replica leaves the ruleset", () => {
+test("a stopped replica leaves the ruleset @vm-firewall-ruleset @FR-004", () => {
   const out = text(vmRuleset(VM_1, [replica({ ip: "10.96.0.2", live: false })], vms));
   expect(out).not.toContain("10.96.0.2");
 });
@@ -66,7 +66,7 @@ test("replicas on other VMs are not in this VM's ruleset", () => {
 });
 
 // FR-009: the edges are the wgIp of the edge VMs only, never of a worker.
-test("the edge set holds the wgIp of the edge VMs, and nothing else", () => {
+test("the edge set holds the wgIp of the edge VMs, and nothing else @vm-firewall-ruleset @FR-009 @vm-firewall-ruleset @SC-001", () => {
   const out = text(vmRuleset(VM_1, [replica({})], vms));
   expect(out).toContain("set edges {");
   expect(out).toContain("elements = { 10.200.0.9 }");
@@ -74,7 +74,7 @@ test("the edge set holds the wgIp of the edge VMs, and nothing else", () => {
 });
 
 // FR-002: a VM with no edge listed opens no declared port to the mesh.
-test("a VM with no edge in the mesh opens no declared port", () => {
+test("a VM with no edge in the mesh opens no declared port @vm-firewall-ruleset @FR-002 @vm-firewall-ruleset @SC-001", () => {
   const withoutEdge = vms.filter((vm) => vm.id !== EDGE);
   const out = text(vmRuleset(VM_1, [replica({})], withoutEdge));
   expect(out).not.toContain("tcp dport");

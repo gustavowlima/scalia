@@ -657,7 +657,7 @@ test.skipIf(!hasDb)(
 // spec vm-firewall-ruleset (FR-004): a rollback stops the replicas and re-applies their VM's ruleset without them, so the
 // stopped replicas' addresses leave the VM's firewall. The ruleset sent before the rollback named them.
 test.skipIf(!hasDb)(
-  "a rollback re-applies the VM's ruleset without the stopped replicas",
+  "a rollback re-applies the VM's ruleset without the stopped replicas @vm-firewall-ruleset @FR-004",
   async () => {
     const sql = new Bun.SQL(url);
     try {
@@ -679,28 +679,31 @@ test.skipIf(!hasDb)(
 );
 
 // spec vm-firewall-ruleset (FR-004): once the superseded replicas are stopped, their VM's ruleset is re-applied without them.
-test.skipIf(!hasDb)("a superseded replica leaves its VM's ruleset when it is stopped", async () => {
-  const sql = new Bun.SQL(url);
-  try {
-    const seeded = await seed(sql);
-    await sql`update service set exposed = false where id = ${seeded.serviceId}`;
-    const oldReleaseId = crypto.randomUUID();
-    const oldReplicaId = `${oldReleaseId}-0`;
-    await sql`insert into release (id, service_id, number, image_digest, status)
+test.skipIf(!hasDb)(
+  "a superseded replica leaves its VM's ruleset when it is stopped @vm-firewall-ruleset @FR-004 @vm-firewall-ruleset @SC-003",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const seeded = await seed(sql);
+      await sql`update service set exposed = false where id = ${seeded.serviceId}`;
+      const oldReleaseId = crypto.randomUUID();
+      const oldReplicaId = `${oldReleaseId}-0`;
+      await sql`insert into release (id, service_id, number, image_digest, status)
         values (${oldReleaseId}, ${seeded.serviceId}, 0, ${DIGEST}, 'live')`;
-    await sql`insert into replica (id, release_id, vm_id, ip, status)
+      await sql`insert into replica (id, release_id, vm_id, ip, status)
         values (${oldReplicaId}, ${oldReleaseId}, ${seeded.vmId}, '10.96.16.250', 'running')`;
-    const { published, driver } = await driverFor(() => ({ ok: true }));
-    expect(await driver.shiftTraffic(seeded.serviceId, DIGEST)).toEqual({ ok: true });
-    const rulesets = sentOperations(published).flatMap((op) =>
-      op.op === "nftables.apply" ? [op.ruleset] : [],
-    );
-    expect(rulesets.length).toBeGreaterThanOrEqual(1);
-    expect(rulesets[rulesets.length - 1]).not.toContain("10.96.16.250");
-  } finally {
-    await sql.close();
-  }
-});
+      const { published, driver } = await driverFor(() => ({ ok: true }));
+      expect(await driver.shiftTraffic(seeded.serviceId, DIGEST)).toEqual({ ok: true });
+      const rulesets = sentOperations(published).flatMap((op) =>
+        op.op === "nftables.apply" ? [op.ruleset] : [],
+      );
+      expect(rulesets.length).toBeGreaterThanOrEqual(1);
+      expect(rulesets[rulesets.length - 1]).not.toContain("10.96.16.250");
+    } finally {
+      await sql.close();
+    }
+  },
+);
 
 // Bug (assessed 2026-11-28, sc004 run): a successful deploy marked the previous release superseded, but its replicas kept running.
 // Once traffic has moved to the new replicas (the traffic step), the replicas of the release that was live are stopped; the

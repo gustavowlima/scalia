@@ -28,7 +28,7 @@ test("the ruleset file survives a reboot, and the boot unit loads the file the p
   expect(unit).toContain("Before=network-pre.target");
 });
 
-test("the file adds then deletes the table before its definition, so every apply replaces it whole", () => {
+test("the file adds then deletes the table before its definition, so every apply replaces it whole @vm-firewall-ruleset @FR-007", () => {
   const contents = planNftables(table).files[0]?.contents ?? "";
   expect(contents).toBe(`add table inet scalia\ndelete table inet scalia\n${table}`);
 });
