@@ -38,7 +38,7 @@ import type { KeyBytes } from "@/crypto/envelope";
 import { failedTest } from "@/databases/backup-storage";
 import { createManagedDatabase } from "@/databases/create";
 import type { RestoreDriver, SwitchConfirmation } from "@/databases/restore";
-import { applyRestoreStep, createRestoreJob } from "@/databases/restore";
+import { applyRestoreStep, createRestoreJob, walGapOf } from "@/databases/restore";
 import { promote, replicaActions, runEngine } from "@/deploy/deploy-run";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { stepsFor, unconfiguredReplicaDriver } from "@/deploy/driver";
@@ -1193,7 +1193,13 @@ export const buildHandlers = (store: Store, ports: Ports) => {
         const pointInTime = new Date(payload.pointInTime);
         const id = newId();
         // ponytail: the restore id doubles as the instance id; restore_job has no instance column.
-        const created = createRestoreJob({ id, instanceId: id, pointInTime, now: new Date() });
+        const created = createRestoreJob({
+          id,
+          instanceId: id,
+          pointInTime,
+          now: new Date(),
+          walGap: walGapOf(database),
+        });
         if (!created.ok) {
           return yield* deny(
             principal,

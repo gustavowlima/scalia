@@ -31,6 +31,9 @@ const allDatabases = (store: Store): Effect.Effect<ReadonlyArray<DatabaseRecord>
     return lists.flat();
   });
 
+const instant = (iso: string | null | undefined): Date | null =>
+  iso === null || iso === undefined ? null : new Date(iso);
+
 // A database's facts: the store's fields, and storage reachability from the probe when one is given.
 const toMonitored = (
   store: Store,
@@ -54,6 +57,11 @@ const toMonitored = (
         lastBackupAt: database.lastBackupAt ? new Date(database.lastBackupAt) : null,
         walLagSeconds: database.walLagS ?? 0,
         storageReachable: reachable,
+        factsReportedAt: instant(database.factsReportedAt),
+        // The Postgres store always carries it; a record with none (the in-memory store) is old, so it gets no grace.
+        createdAt: instant(database.createdAt) ?? new Date(0),
+        walGapFrom: instant(database.walGapFrom),
+        walGapTo: instant(database.walGapTo),
       },
     };
   });

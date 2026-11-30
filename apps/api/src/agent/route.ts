@@ -4,11 +4,11 @@
 // panel listens on the private side only). A request without a valid VM subject gets 401 before any upgrade. The
 // protocol's fibers live in the request's scope, which the HTTP server keeps open for the life of the socket.
 
-import { AgentLogsRpc, AgentMetricsRpc, AgentRpc } from "@scalia/contracts";
-import { Effect } from "effect";
+import { AgentBackupFactsRpc, AgentLogsRpc, AgentMetricsRpc, AgentRpc } from "@scalia/contracts";
+import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcServer } from "effect/rpc";
-import { agentHandlers, vmIdFromSubject } from "@/agent/rpc";
+import { agentBackupFactsHandlers, agentHandlers, vmIdFromSubject } from "@/agent/rpc";
 import { PanelStore } from "@/rpc/store";
 
 export const AGENT_SYNC_PATH = "/agent/sync";
@@ -26,9 +26,9 @@ export const agentSyncRoute = HttpRouter.add(
     const vm = yield* Effect.promise(() => store.vms.get(vmId));
     if (vm?.state === "decommissioned") return HttpServerResponse.empty({ status: 403 });
     const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-    yield* RpcServer.make(AgentRpc.merge(AgentLogsRpc, AgentMetricsRpc)).pipe(
+    yield* RpcServer.make(AgentRpc.merge(AgentLogsRpc, AgentMetricsRpc, AgentBackupFactsRpc)).pipe(
       Effect.provideService(RpcServer.Protocol, protocol),
-      Effect.provide(agentHandlers(vmId)),
+      Effect.provide(Layer.mergeAll(agentHandlers(vmId), agentBackupFactsHandlers(vmId))),
       Effect.forkScoped,
     );
     return yield* httpEffect;

@@ -66,9 +66,54 @@ test("the backup adapter lists every database under an organization that owns a 
   );
   const byId = new Map(databases.map((database) => [database.id, database.state]));
   expect([...byId.keys()].sort()).toEqual(["d-1", "d-2"]);
-  expect(byId.get("d-1")).toEqual({ lastBackupAt: null, walLagSeconds: 3, storageReachable: true });
+  // A record in the in-memory store has no creation time and has not reported: the database is old and silent.
+  expect(byId.get("d-1")).toEqual({
+    lastBackupAt: null,
+    walLagSeconds: 3,
+    storageReachable: true,
+    factsReportedAt: null,
+    createdAt: new Date(0),
+    walGapFrom: null,
+    walGapTo: null,
+  });
   expect(byId.get("d-2")?.walLagSeconds).toBe(0);
   expect(byId.get("d-2")?.lastBackupAt).toBeInstanceOf(Date);
+});
+
+// Spec 005-database-backup-reliability: the facts the agent reported, and the creation time, reach the alert rules as dates.
+test("the backup adapter hands the reported facts, the creation time and the WAL interval to the rules as dates @005-database-backup-reliability @FR-007", async () => {
+  const store = await seededStore();
+  await store.databases.put({
+    id: "d-3",
+    envId: "e-1",
+    version: "18",
+    sizeClass: "small",
+    storageId: null,
+    status: "running",
+    lastBackupAt: "2026-11-30T09:00:00.000Z",
+    walLagS: 4,
+    factsReportedAt: "2026-11-30T12:00:00.000Z",
+    createdAt: "2026-11-01T00:00:00.000Z",
+    walGapFrom: "2026-11-30T10:00:00.000Z",
+    walGapTo: null,
+  });
+  const databases = await Effect.runPromise(
+    Effect.gen(function* () {
+      const health = yield* BackupHealth;
+      return yield* health.databases;
+    }).pipe(
+      Effect.provide(storeBackupHealth().pipe(Layer.provide(Layer.succeed(PanelStore, store)))),
+    ),
+  );
+  expect(databases.find((database) => database.id === "d-3")?.state).toEqual({
+    lastBackupAt: new Date("2026-11-30T09:00:00.000Z"),
+    walLagSeconds: 4,
+    storageReachable: true,
+    factsReportedAt: new Date("2026-11-30T12:00:00.000Z"),
+    createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    walGapFrom: new Date("2026-11-30T10:00:00.000Z"),
+    walGapTo: null,
+  });
 });
 
 // Bug preview-backup-alert: a preview database may have no backup storage, so it never has a backup, and the job logged
@@ -102,7 +147,15 @@ test("the backup job evaluates each database and runs once per schedule step wit
   // The stale database (no backup yet) is the one the evaluation alerts on; the job itself must finish cleanly.
   const now = new Date();
   const stale = evaluateBackup(
-    { lastBackupAt: null, walLagSeconds: 3, storageReachable: true },
+    {
+      lastBackupAt: null,
+      walLagSeconds: 3,
+      storageReachable: true,
+      factsReportedAt: now,
+      createdAt: new Date(0),
+      walGapFrom: null,
+      walGapTo: null,
+    },
     now,
   );
   expect(stale.map((alert) => alert.kind)).toEqual(["backup_stale"]);

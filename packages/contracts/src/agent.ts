@@ -159,6 +159,50 @@ export const AgentMetricsRpc = RpcGroup.make(
   }),
 );
 
+// The facts of one managed database's backup (spec 005-database-backup-reliability, contracts/rpc.md). Times are ISO 8601 in UTC
+// with a trailing Z: pgBackRest and Postgres give such times, and the panel never has to guess a zone. The lag is a duration, so the
+// difference between the agent's clock and the panel's never moves an alert. An unknown field is dropped on decode, like in every
+// contract here (additive evolution), and a field that breaks the shape refuses the whole report.
+const UtcTime = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/),
+);
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+export const DatabaseBackupFacts = Schema.Struct({
+  // The id of the database, the same as the instance of db.create. The panel refuses one that is not on the VM that sent it.
+  databaseId: Id,
+  // Null while the repository has no backup yet.
+  lastBackup: Schema.NullOr(
+    Schema.Struct({ type: Schema.Literals(["full", "diff", "incr"]), finishedAt: UtcTime }),
+  ),
+  // The end of the latest FULL backup, which can be older than lastBackup. It closes a WAL gap: only a full backup does (FR-018), and a
+  // differential or incremental made in the same minute would hide it if the report carried only the latest backup.
+  lastFullBackupAt: Schema.NullOr(UtcTime),
+  archive: Schema.Struct({
+    // How long the oldest WAL segment waiting to be archived has waited; 0 when none waits.
+    lagSeconds: Count,
+    // Postgres' failed_count while the last failure is newer than the last archived segment, and 0 once archiving works again.
+    failedSinceLastSuccess: Count,
+    lastArchivedAt: Schema.NullOr(UtcTime),
+  }),
+  // The most recent warning, in the last 30 minutes of the database's log, that pgBackRest dropped WAL (archive-push-queue-max).
+  walDroppedAt: Schema.NullOr(UtcTime),
+});
+export type DatabaseBackupFacts = typeof DatabaseBackupFacts.Type;
+
+export const AgentBackupFactsPayload = Schema.Struct({
+  facts: Schema.Array(DatabaseBackupFacts).check(Schema.isMaxLength(100)),
+});
+
+// Pushed by the agent every minute, on a connection of its own like the metrics (apps/agent/src/net/backup-facts-push.ts).
+export const AgentBackupFactsRpc = RpcGroup.make(
+  Rpc.make("agent.backupFacts", {
+    payload: AgentBackupFactsPayload,
+    success: Schema.Void,
+    error: AgentRefusal,
+  }),
+);
+
 // Registration (FR-060): the one-time call a new VM makes over HTTPS, before it has a certificate. The agent sends the
 // token it was issued, the public half of its CSR key, its host facts, the OS image digest, and the two public keys the
 // panel needs: the P-256 delivery key (secret bundles are sealed to it) and the WireGuard public key (the peer key).

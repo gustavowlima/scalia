@@ -31,6 +31,7 @@ import type { KeyBytes } from "@/crypto/envelope";
 import { KeyEncryptionKey } from "@/crypto/kek";
 import { scopeKeysPostgres } from "@/crypto/scope-keys";
 import { routedRestoreDriver } from "@/databases/agent-restore-driver";
+import { BackupFactsRows, backupFactsRowsPostgres } from "@/databases/backup-facts-rows";
 import { databaseUrlsFor } from "@/databases/consumer-url";
 import { DatabaseRows, databaseRowsPostgres } from "@/databases/database-rows";
 import { type BackupHealth, backupAlertJob } from "@/databases/monitor";
@@ -355,7 +356,13 @@ export const runPanel = (config: StartupConfig, checks: Preflight) =>
           ? unconfiguredMetricsStore
           : yield* MetricsStore.pipe(Effect.provide(victoriaMetricsStore(config.metricsUrl)));
 
+      // The rows that keep the backup facts the agents report (spec 005-database-backup-reliability).
+      const backupFacts = yield* BackupFactsRows.pipe(
+        Effect.provide(backupFactsRowsPostgres.pipe(Layer.provide(PanelDbLive), Layer.orDie)),
+      );
+
       const server = makeServerLayer(config.port, {
+        backupFacts,
         replicas: replicaDriver,
         issue: issueFirstCertificate,
         metrics,

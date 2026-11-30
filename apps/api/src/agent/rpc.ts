@@ -3,16 +3,18 @@
 // (apps/api/src/pki) signs the renewal, and that wiring is not part of this module.
 
 import {
+  AgentBackupFactsRpc,
   AgentLogsRpc,
   AgentMetricsRpc,
   type AgentRefusal,
   AgentRpc,
   type RenewedCertificate,
 } from "@scalia/contracts";
-import { Context, Effect, Layer, Ref, Stream } from "effect";
+import { Clock, Context, Effect, Layer, Ref, Stream } from "effect";
 import { contactWhileOpen } from "@/agent/contact";
 import { AgentHub, type CursorBehind, type VmRevoked } from "@/agent/hub";
 import { linesToStore } from "@/agent/logs-batch";
+import { BackupFactsRows } from "@/databases/backup-facts-rows";
 import { MetricsStore } from "@/observability/metrics-store";
 import { guardDefects } from "@/rpc/defects";
 import { PanelStore, type Store } from "@/rpc/store";
@@ -86,6 +88,32 @@ const agentMetricsHandlers = (vmId: string) =>
                   ),
                 ),
               );
+          }),
+      });
+    }),
+  );
+
+// One connection's backup facts handler (spec 005-database-backup-reliability, FR-007, FR-009, FR-010). A report is stored with the VM's
+// id and the panel's own clock, and only when the database is on this VM (BackupFactsRows.record checks it in the statement). A report
+// for another VM's database, or one the panel does not know, is refused with its cause and fix, and nothing is stored for it; the
+// reports of the same call that belong to the VM are stored anyway, so one stale database on a VM never hides the healthy ones. It is a
+// group of its own, joined in the route, so a handler set that predates it needs no BackupFactsRows.
+export const agentBackupFactsHandlers = (vmId: string) =>
+  AgentBackupFactsRpc.toLayer(
+    Effect.gen(function* () {
+      const rows = yield* BackupFactsRows;
+      return guardDefects({
+        "agent.backupFacts": ({ facts }) =>
+          Effect.gen(function* () {
+            const now = new Date(yield* Clock.currentTimeMillis);
+            const refused: Array<string> = [];
+            for (const report of facts)
+              if (!(yield* rows.record(vmId, report, now))) refused.push(report.databaseId);
+            if (refused.length > 0)
+              return yield* Effect.fail({
+                _tag: "AgentRefusal" as const,
+                cause: `database ${refused.join(", ")} is not on VM ${vmId}, so its backup facts are not accepted. Fix: report only the databases the panel placed on this VM, and delete the leftovers of any other`,
+              });
           }),
       });
     }),

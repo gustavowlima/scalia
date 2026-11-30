@@ -78,3 +78,38 @@ test.skipIf(!isTestDb)(
   },
   120_000,
 );
+
+// Spec 005-database-backup-reliability (data-model.md): the backup facts the agent reports. Six columns on managed_database, every one
+// nullable and with no default, so the rows that exist stay as they are. last_backup_at and wal_lag_seconds were already there.
+test.skipIf(!isTestDb)(
+  "managed_database has the six backup facts columns, all nullable and without a default @005-database-backup-reliability @FR-007",
+  async () => {
+    const sql = new Bun.SQL(url);
+    try {
+      const rows =
+        (await sql`select column_name, data_type, is_nullable, column_default from information_schema.columns
+        where table_schema = 'public' and table_name = 'managed_database'
+        and column_name in ('last_backup_type', 'archive_failed_count', 'last_archived_at', 'facts_reported_at', 'wal_gap_from', 'wal_gap_to')
+        order by column_name`) as Array<{
+          column_name: string;
+          data_type: string;
+          is_nullable: string;
+          column_default: string | null;
+        }>;
+      expect(rows.map((row) => `${row.column_name}:${row.data_type}`)).toEqual([
+        "archive_failed_count:integer",
+        "facts_reported_at:timestamp with time zone",
+        "last_archived_at:timestamp with time zone",
+        "last_backup_type:text",
+        "wal_gap_from:timestamp with time zone",
+        "wal_gap_to:timestamp with time zone",
+      ]);
+      for (const row of rows) {
+        expect(row.is_nullable).toBe("YES");
+        expect(row.column_default).toBeNull();
+      }
+    } finally {
+      await sql.close();
+    }
+  },
+);

@@ -8,6 +8,7 @@ import { AgentHub } from "@/agent/hub";
 import { agentSyncRoute } from "@/agent/route";
 import { CertificateIssuer, vmIdFromSubject } from "@/agent/rpc";
 import { makeAgentTransport } from "@/agent/transport";
+import { BackupFactsRows, unconfiguredBackupFactsRows } from "@/databases/backup-facts-rows";
 import { MetricsStore, unconfiguredMetricsStore } from "@/observability/metrics-store";
 import { createInMemoryStore, PanelStore } from "@/rpc/store";
 
@@ -93,6 +94,7 @@ test("GET /agent/sync without a VM subject is refused with 401", async () => {
     Layer.provideMerge(Layer.succeed(CertificateIssuer, { renew: () => Effect.die("unused") })),
     Layer.provideMerge(Layer.succeed(PanelStore, createInMemoryStore())),
     Layer.provideMerge(Layer.succeed(MetricsStore, unconfiguredMetricsStore)),
+    Layer.provideMerge(Layer.succeed(BackupFactsRows, unconfiguredBackupFactsRows)),
   );
   const status = await Effect.runPromise(
     Effect.scoped(
@@ -159,6 +161,7 @@ test("GET /agent/sync from a decommissioned VM is refused with 403, even with a 
     Layer.provideMerge(Layer.succeed(CertificateIssuer, { renew: () => Effect.die("unused") })),
     Layer.provideMerge(Layer.succeed(PanelStore, store)),
     Layer.provideMerge(Layer.succeed(MetricsStore, unconfiguredMetricsStore)),
+    Layer.provideMerge(Layer.succeed(BackupFactsRows, unconfiguredBackupFactsRows)),
   );
   const status = await Effect.runPromise(
     Effect.scoped(

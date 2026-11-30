@@ -51,11 +51,27 @@ const refuse = (cause: string, fix: string) => ({ ok: false as const, cause, fix
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-// Checks the point in time against now and the retention window. Both bounds are inclusive.
+// The interval with no WAL in the repository after a drop (spec 005-database-backup-reliability, FR-020, data-model.md): from the
+// first dropped segment until a full backup finished after it. Open while `to` is null. A point in time inside it cannot be restored:
+// the WAL that would carry the database to it is not in the repository.
+export type WalGap = { readonly from: Date | null; readonly to: Date | null };
+
+// The interval of a database record, as dates.
+export const walGapOf = (record: {
+  readonly walGapFrom?: string | null | undefined;
+  readonly walGapTo?: string | null | undefined;
+}): WalGap => ({
+  from: record.walGapFrom ? new Date(record.walGapFrom) : null,
+  to: record.walGapTo ? new Date(record.walGapTo) : null,
+});
+
+// Checks the point in time against now, the retention window and the interval with no WAL. Both bounds of the window are inclusive;
+// the interval holds its start and not its end, because the WAL is missing from the first dropped segment until the full backup ends.
 export const restoreAt = (
   pointInTime: Date,
   now: Date,
   retentionDays: number = RESTORE_RETENTION_DAYS,
+  walGap?: WalGap,
 ): Result<Date> => {
   if (Number.isNaN(pointInTime.getTime()))
     return refuse(
@@ -78,6 +94,19 @@ export const restoreAt = (
       `point in time ${pointInTime.toISOString()} is outside the ${retentionDays} day retention window`,
       `Choose a point in time after ${earliest.toISOString()}`,
     );
+  if (
+    walGap?.from != null &&
+    pointInTime.getTime() >= walGap.from.getTime() &&
+    (walGap.to === null || pointInTime.getTime() < walGap.to.getTime())
+  ) {
+    const from = walGap.from.toISOString();
+    return refuse(
+      `point in time ${pointInTime.toISOString()} is inside the interval with no WAL, from ${from} until ${walGap.to?.toISOString() ?? "the next full backup"}: the storage could not be reached and the WAL was dropped`,
+      walGap.to === null
+        ? `Choose a point in time before ${from}, or run a full backup and choose one after it`
+        : `Choose a point in time before ${from}, or at or after ${walGap.to.toISOString()}`,
+    );
+  }
   return { ok: true, value: pointInTime };
 };
 
@@ -87,8 +116,9 @@ export const createRestoreJob = (input: {
   readonly pointInTime: Date;
   readonly now: Date;
   readonly retentionDays?: number | undefined;
+  readonly walGap?: WalGap | undefined;
 }): Result<RestoreJob> => {
-  const checked = restoreAt(input.pointInTime, input.now, input.retentionDays);
+  const checked = restoreAt(input.pointInTime, input.now, input.retentionDays, input.walGap);
   if (!checked.ok) return checked;
   return {
     ok: true,

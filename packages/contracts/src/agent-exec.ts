@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   AgentLogLine,
   Capabilities,
+  DatabaseBackupFacts,
   DeliveryPublicKey,
   HostOs,
   ReplicaWire,
@@ -26,6 +27,7 @@ export const QUERY_NAMES = [
   "replica.logs",
   "replica.stats",
   "registry.credentials",
+  "db.backupFacts",
 ] as const;
 
 const Query = <Op extends string>(op: Op) => Schema.Struct({ op: Schema.Literal(op) });
@@ -83,6 +85,7 @@ export const ExecQuery = Schema.Union([
   ReplicaLogsQuery,
   ReplicaStatsQuery,
   RegistryCredentialsQuery,
+  Query("db.backupFacts"),
 ]);
 export type ExecQuery = typeof ExecQuery.Type;
 
@@ -158,6 +161,18 @@ export const ExecReply = Schema.Union([
     ok: Schema.Literal(true),
     op: Schema.Literal("replica.stats"),
     stats: ReplicaStats,
+  }),
+  // The backup facts of every managed database with backups on this VM (spec 005-database-backup-reliability, FR-007, FR-008, FR-016):
+  // the last backup from pgBackRest, the archive state from Postgres, the WAL drop warning from the log. A query, not an operation: it
+  // answers with data, and the panel cannot send it. agent-net asks every minute and pushes `facts` with agent.backupFacts. A database
+  // that could not be read is named in `unreadable` with the cause, so one broken database never hides the others.
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    op: Schema.Literal("db.backupFacts"),
+    facts: Schema.Array(DatabaseBackupFacts).check(Schema.isMaxLength(100)),
+    unreadable: Schema.Array(
+      Schema.Struct({ databaseId: DatabaseBackupFacts.fields.databaseId, cause: Schema.String }),
+    ),
   }),
   // Operations (the panel's, and secrets.restore) answer with their name only. The names are literal, so a reply narrows.
   Schema.Struct({ ok: Schema.Literal(true), op: Schema.Literals(ACKNOWLEDGED) }),

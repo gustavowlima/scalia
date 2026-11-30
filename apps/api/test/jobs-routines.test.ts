@@ -38,7 +38,16 @@ test("a failed run is logged and the schedule still runs the job again", async (
   expect(runs).toBe(3);
 });
 
-test("the backup routine alerts on a stale backup, a lagging WAL and an unreachable storage", async () => {
+// Spec 005-database-backup-reliability (FR-011): a backup is stale only when none was ever recorded, so the stale database here has
+// none. Every database has reported a few seconds ago and is old, so only the rules under test apply.
+const reported = {
+  factsReportedAt: new Date(NOW.getTime() - 10_000),
+  createdAt: new Date(0),
+  walGapFrom: null,
+  walGapTo: null,
+};
+
+test("the backup routine alerts on a missing backup, a lagging WAL and an unreachable storage", async () => {
   const alerts: Array<readonly [string, BackupAlert["kind"]]> = [];
   const health = Layer.succeed(BackupHealth, {
     now: Effect.succeed(NOW),
@@ -46,9 +55,10 @@ test("the backup routine alerts on a stale backup, a lagging WAL and an unreacha
       {
         id: "db-stale",
         state: {
-          lastBackupAt: new Date(NOW.getTime() - 10 * MIN_MS),
+          lastBackupAt: null,
           walLagSeconds: 0,
           storageReachable: true,
+          ...reported,
         },
       },
       {
@@ -57,6 +67,7 @@ test("the backup routine alerts on a stale backup, a lagging WAL and an unreacha
           lastBackupAt: new Date(NOW.getTime() - MIN_MS),
           walLagSeconds: 5,
           storageReachable: true,
+          ...reported,
         },
       },
       {
@@ -65,6 +76,7 @@ test("the backup routine alerts on a stale backup, a lagging WAL and an unreacha
           lastBackupAt: new Date(NOW.getTime() - MIN_MS),
           walLagSeconds: 400,
           storageReachable: false,
+          ...reported,
         },
       },
     ]),

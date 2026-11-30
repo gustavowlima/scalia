@@ -15,6 +15,7 @@ import { CertificateIssuer } from "@/agent/rpc";
 import type { AuditSink } from "@/audit/pipeline";
 import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
+import { BackupFactsRows, unconfiguredBackupFactsRows } from "@/databases/backup-facts-rows";
 import type { RestoreDriver } from "@/databases/restore";
 import type { ReplicaDriver } from "@/deploy/driver";
 import type { DomainStore } from "@/domains/custom";
@@ -102,6 +103,8 @@ export type ServerOptions = {
   readonly issue?: ((host: string) => Effect.Effect<void>) | undefined;
   // The metrics store (VictoriaMetrics, ADR-034). Absent: pushed samples are dropped and metrics.query is refused with the fix.
   readonly metrics?: MetricsStoreShape | undefined;
+  // The rows that keep the backup facts of each managed database (spec 005-database-backup-reliability). Absent: every report is refused.
+  readonly backupFacts?: BackupFactsRows["Service"] | undefined;
   // The full replica move of a drain (deploy/replica-move.ts). Absent: the in-memory move (start on target, stop source).
   readonly replicaMove?: VmFleetShape["moveReplica"] | undefined;
   // The replicas a drain moves (deploy/replica-move.ts drainableReplicas). Absent: the store's replica list.
@@ -246,10 +249,12 @@ const agentRoutes = (agent: NonNullable<ServerOptions["agent"]>) =>
 const agentDependencies = (
   agent: NonNullable<ServerOptions["agent"]>,
   metrics: MetricsStoreShape | undefined,
+  backupFacts: BackupFactsRows["Service"] | undefined,
 ) =>
   Layer.mergeAll(
     RpcSerialization.layerJson,
     Layer.succeed(MetricsStore, metrics ?? unconfiguredMetricsStore),
+    Layer.succeed(BackupFactsRows, backupFacts ?? unconfiguredBackupFactsRows),
     agent.hub,
     agent.issuer,
     Layer.succeed(PanelStore, agent.store),
@@ -293,7 +298,7 @@ export const makeServerLayer = (port: number, options: ServerOptions = {}) => {
         ...(options.hostname === undefined ? {} : { hostname: options.hostname }),
       }),
     ),
-    Layer.provideMerge(agentDependencies(agent, options.metrics)),
+    Layer.provideMerge(agentDependencies(agent, options.metrics, options.backupFacts)),
   );
 };
 

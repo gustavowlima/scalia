@@ -153,6 +153,14 @@ export type DatabaseRecord = {
   // Set by the backup monitor; absent until the first backup (spec 002-web FR-051).
   readonly lastBackupAt?: string | null;
   readonly walLagS?: number | null;
+  // What the agent's reports left on the row (spec 005-database-backup-reliability, data-model.md): the panel's clock at the last report,
+  // and the interval with no WAL in the repository after a drop (open while walGapTo is null). Absent until the first report.
+  readonly factsReportedAt?: string | null;
+  readonly walGapFrom?: string | null;
+  readonly walGapTo?: string | null;
+  // When the row was created, for the grace of a database's first backup. The Postgres store always sets it; a record put in the
+  // in-memory store may not, and the monitor then treats the database as old.
+  readonly createdAt?: string;
   // Backup schedule and CLI tunnel switch (spec 002-web FR-027, FR-056). Absent means the schema defaults.
   readonly backup?: typeof BackupSchedule.Type;
   readonly tunnel?: boolean;

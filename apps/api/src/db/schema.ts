@@ -520,8 +520,18 @@ export const managedDatabase = pgTable("managed_database", {
   // The instance's address on its environment's pair bridge, allocated with the VM (databases/provision.ts).
   ip: text("ip"),
   status: text("status").notNull(),
+  // The backup facts the agent reports every minute (spec 005-database-backup-reliability, data-model.md). All nullable: a database
+  // that has reported nothing has none. lastBackupAt and lastBackupType come from the repository, the archive fields from Postgres,
+  // factsReportedAt is the panel's own clock, and the gap is the interval with no WAL in the repository after a drop (open while
+  // walGapTo is null).
   lastBackupAt: timestamp("last_backup_at", { withTimezone: true }),
+  lastBackupType: text("last_backup_type", { enum: ["full", "diff", "incr"] }),
   walLagSeconds: integer("wal_lag_seconds"),
+  archiveFailedCount: integer("archive_failed_count"),
+  lastArchivedAt: timestamp("last_archived_at", { withTimezone: true }),
+  factsReportedAt: timestamp("facts_reported_at", { withTimezone: true }),
+  walGapFrom: timestamp("wal_gap_from", { withTimezone: true }),
+  walGapTo: timestamp("wal_gap_to", { withTimezone: true }),
   // Backup schedule chosen in the database drawer (spec 002-web FR-027). The time applies to daily and weekly only.
   backupFullEvery: text("backup_full_every", { enum: ["6h", "12h", "daily", "weekly"] })
     .notNull()
