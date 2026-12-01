@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components";
+import { refusalText } from "@/lib/refusal";
 import { toUiError, type UiError } from "@/rpc/errors";
 
 // FR-060: exports the events the Activity screen filters on, through audit.export. The download is made in the browser
@@ -47,7 +48,7 @@ export function ExportTrail({ run, filters }: { run: ExportRun; filters: ExportF
       )}
       {status.kind === "failed" && (
         <span role="alert" className="max-w-[420px] text-small text-danger">
-          {status.error.cause} {status.error.fix}
+          {refusalText(status.error)}
         </span>
       )}
       <Button

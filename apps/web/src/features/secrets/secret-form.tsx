@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components";
 import { choiceOf } from "@/lib/choice";
+import { refusalText } from "@/lib/refusal";
 import type { UiError } from "@/rpc/errors";
 
 export type SecretScope = "org" | "project" | "service";
@@ -51,8 +52,7 @@ export function SecretForm({
   const [serviceId, setServiceId] = useState<string>(fixed?.serviceId ?? services[0]?.id ?? "");
   const [name, setName] = useState(fixed?.name ?? "");
   const [value, setValue] = useState("");
-  const onField = (field: string) =>
-    error?.field === field ? `${error.cause} ${error.fix}` : undefined;
+  const onField = (field: string) => (error?.field === field ? refusalText(error) : undefined);
   const notice = error && error.field === undefined ? error : undefined;
   const needsService = scopeType === "service";
   const serviceMissing = needsService && serviceId === "";

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Callout, Field, Input } from "@/components";
 import { secretOf } from "@/features/account/account-api";
 import type { Refusal } from "@/lib/auth-http";
+import { refusalText } from "@/lib/refusal";
 
 // The steps of the second-factor set-up. Each step is a form the screen drives; nothing here is stored (FR-003).
 
@@ -36,7 +37,7 @@ export function PasswordStep({
           autoComplete="current-password"
         />
       </Field>
-      {refusal && <Callout tone="danger">{`${refusal.cause} ${refusal.fix}`}</Callout>}
+      {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
       <div className="flex justify-end">
         <Button type="submit" tone="primary" size="sm" disabled={pending || password === ""}>
           {pending ? "Working…" : label}
@@ -93,7 +94,7 @@ export function TotpVerifyStep({
           onChange={(e) => setCode(e.target.value)}
         />
       </Field>
-      {refusal && <Callout tone="danger">{`${refusal.cause} ${refusal.fix}`}</Callout>}
+      {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
       <div className="flex justify-end">
         <Button type="submit" tone="primary" size="sm" disabled={pending || code.trim() === ""}>
           {pending ? "Checking…" : "Turn on"}

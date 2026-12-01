@@ -12,6 +12,7 @@ import {
   NO_ORGANIZATION,
 } from "@/features/device/device-api";
 import type { Refusal } from "@/lib/auth-http";
+import { refusalText } from "@/lib/refusal";
 import { useSession } from "@/lib/scope";
 
 // S02 Approve CLI sign-in (wO8evkPsg9, l8AkXtfuOC). Opened from the link the CLI prints, with the code in the URL.
@@ -161,11 +162,7 @@ export function RequestDetails({ request }: { request?: DeviceVerification | und
 }
 
 function Refused({ refusal }: { refusal: Refusal }) {
-  return (
-    <Callout tone="warning">
-      {refusal.cause} {refusal.fix}
-    </Callout>
-  );
+  return <Callout tone="warning">{refusalText(refusal)}</Callout>;
 }
 
 export function Connected({ name }: { name?: string | undefined }) {

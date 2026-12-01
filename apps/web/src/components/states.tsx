@@ -3,15 +3,12 @@ import type * as React from "react";
 import { cloneElement, useState } from "react";
 import { Callout, CodeBlock, Status } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
+import { refusalText } from "@/lib/refusal";
 import type { UiError } from "@/rpc/errors";
 
 // FR-010: the cause and the fix the panel sent, never a stack trace.
 export function ErrorNotice({ error }: { error: UiError }) {
-  return (
-    <Callout tone="danger">
-      {error.cause} {error.fix}
-    </Callout>
-  );
+  return <Callout tone="danger">{refusalText(error)}</Callout>;
 }
 
 // FR-012: written but not converged yet. Never says "done" until the panel reports it.

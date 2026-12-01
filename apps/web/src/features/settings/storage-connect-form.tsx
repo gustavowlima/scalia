@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Callout, ErrorNotice, Field, Input, Switch } from "@/components";
+import { refusalText } from "@/lib/refusal";
 import type { UiError } from "@/rpc/errors";
 
 export type StorageFormInput = {
@@ -52,8 +53,7 @@ export function StorageConnectForm({
     credentialSecretName: "",
   });
   const [objectLock, setObjectLock] = useState(true);
-  const fieldError = (key: string) =>
-    error?.field === key ? `${error.cause} ${error.fix}` : undefined;
+  const fieldError = (key: string) => (error?.field === key ? refusalText(error) : undefined);
   // A refusal on a field this form has goes under it; any other (no field, or one such as "storage") above the button.
   const notice = error && !FIELDS.some((f) => f.key === error.field) ? error : undefined;
   const required = FIELDS.every((f) => values[f.key].trim() !== "");

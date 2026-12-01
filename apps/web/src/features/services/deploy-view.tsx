@@ -13,6 +13,7 @@ import {
 } from "@/components";
 import { DEPLOY_PHASES, isRollingBack } from "@/features/services/phases";
 import { isImageDigest } from "@/features/services/validate";
+import { refusalText } from "@/lib/refusal";
 import { dayTime } from "@/lib/when";
 import type { UiError } from "@/rpc/errors";
 
@@ -49,7 +50,7 @@ export function DeployImageForm({
       ? refusal
       : undefined;
   const elsewhere = refusal && !onField ? refusal : undefined;
-  const fieldError = local ?? (onField ? `${onField.cause} ${onField.fix}` : undefined);
+  const fieldError = local ?? (onField ? refusalText(onField) : undefined);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

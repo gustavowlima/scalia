@@ -20,6 +20,7 @@ import {
   replicasError,
   secondsError,
 } from "@/features/services/validate";
+import { refusalText } from "@/lib/refusal";
 import type { LinkTarget } from "@/lib/routes";
 import { toUiError, type UiError } from "@/rpc/errors";
 
@@ -107,7 +108,7 @@ export function NewServiceForm({
   const onField = (field: string) =>
     refusal !== undefined &&
     (refusal.field === field || (field === "name" && refusal.tag === "SlugTaken"))
-      ? `${refusal.cause} ${refusal.fix}`
+      ? refusalText(refusal)
       : undefined;
   const elsewhere =
     refusal !== undefined &&

@@ -22,6 +22,7 @@ import {
   Status,
 } from "@/components";
 import { domainStatus, renewalAlert } from "@/features/domains/domain-status";
+import { refusalText } from "@/lib/refusal";
 import { roleAtLeast, type ServiceScope, useMyRole } from "@/lib/scope";
 import type { Panel } from "@/rpc/client";
 import { toUiError, type UiError } from "@/rpc/errors";
@@ -280,9 +281,7 @@ export function AddDomainForm({
 }) {
   const [host, setHost] = useState("");
   const fieldError =
-    error && (error.field === "host" || error.tag === "HostTaken")
-      ? `${error.cause} ${error.fix}`
-      : undefined;
+    error && (error.field === "host" || error.tag === "HostTaken") ? refusalText(error) : undefined;
   const notice = error && fieldError === undefined ? error : undefined;
   return (
     <form

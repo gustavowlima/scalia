@@ -52,7 +52,7 @@ test("a typed error shows the cause and the fix from the panel, no stack @002-we
   const ui = toUiError(new NotFound({ cause: "no project p1", fix: "Check the project id" }));
   expect(ui).toEqual({ tag: "NotFound", cause: "no project p1", fix: "Check the project id" });
   render(<ErrorNotice error={ui} />);
-  expect(screen.getByRole("alert").textContent).toBe("no project p1 Check the project id");
+  expect(screen.getByRole("alert").textContent).toBe("no project p1. Check the project id.");
   expect(toUiError(new Error("boom at x.ts:12")).cause).not.toContain("x.ts");
 });
 

@@ -10,6 +10,8 @@ import {
   Input,
   RoleAction,
 } from "@/components";
+import { refusalText } from "@/lib/refusal";
+
 import { roleAtLeast, useMyRole, useOrgId } from "@/lib/scope";
 import { toUiError, type UiError } from "@/rpc/errors";
 import { rpcMutation } from "@/rpc/query";
@@ -95,7 +97,7 @@ export function CreateEnvironment({ projectId }: { projectId: string }) {
           id="environment-name"
           label="Name"
           hint={error === undefined ? "For example staging." : undefined}
-          error={error === undefined ? undefined : `${error.cause} ${error.fix}`}
+          error={error === undefined ? undefined : refusalText(error)}
         >
           <Input
             id="environment-name"

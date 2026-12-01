@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { Button, Callout, Field, Input, Logo } from "@/components";
 import { signInWithEmail, verifyRecoveryCode, verifyTotp } from "@/features/auth/auth-api";
 import { logEvent } from "@/lib/log";
+import { refusalText } from "@/lib/refusal";
 import { routes } from "@/lib/routes";
 import { safeNext } from "@/lib/session";
 
@@ -57,11 +58,7 @@ export function LoginForm({
       title="Sign in to Beyond the Bytes"
       hint="Use your company account. A second factor is required."
     >
-      {refusal && (
-        <Callout tone="danger">
-          {refusal.cause} {refusal.fix}
-        </Callout>
-      )}
+      {refusal && <Callout tone="danger">{refusalText(refusal)}</Callout>}
       {/* L-1: SSO is not offered by the API yet (email and password only). The state is visible, not a working flow. */}
       <div className="flex flex-col gap-2">
         <Button
@@ -157,7 +154,7 @@ export function TwoFactorForm({
         <Field
           id="two-factor-code"
           label={recovery ? "Recovery code" : "Code"}
-          error={refusal ? `${refusal.cause} ${refusal.fix}` : undefined}
+          error={refusal ? refusalText(refusal) : undefined}
         >
           <Input
             id="two-factor-code"

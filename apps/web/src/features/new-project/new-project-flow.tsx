@@ -21,6 +21,7 @@ import {
   repositoryOf,
   slugFrom,
 } from "@/features/new-project/new-project-rules";
+import { refusalText } from "@/lib/refusal";
 import { routes } from "@/lib/routes";
 import { toUiError, type UiError } from "@/rpc/errors";
 
@@ -278,7 +279,7 @@ function ConfigureStep({
   error: UiError | undefined;
 }) {
   const slugMessage = slugError
-    ? `${slugError.cause} ${slugError.fix}`
+    ? refusalText(slugError)
     : slug !== "" && !isSlug(slug)
       ? "Use 3 to 40 lowercase letters, digits or hyphens."
       : undefined;
