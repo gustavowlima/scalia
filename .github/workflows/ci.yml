@@ -68,4 +68,9 @@ jobs:
       - name: Podman, the local object store and the image
         run: sudo tests/integration/support/pgbackrest-env.sh "$GITHUB_ENV"
       - name: Backup reliability and point-in-time restore
-        run: sudo --preserve-env env "PATH=$PATH" bun test tests/integration/backup-reliability.test.ts apps/agent/test/vm-database-restore.test.ts
+        # sudo -E keeps the settings pgbackrest-env.sh wrote to GITHUB_ENV (--preserve-env is ignored by sudo, and every test was skipped).
+        # A skipped test here is a failure: this job exists to run them.
+        run: |
+          set -o pipefail
+          sudo -E env "PATH=$PATH" bun test tests/integration/backup-reliability.test.ts apps/agent/test/vm-database-restore.test.ts 2>&1 | tee "$RUNNER_TEMP/pgbackrest-tests.txt"
+          if grep -q "(skip)" "$RUNNER_TEMP/pgbackrest-tests.txt"; then echo "a test was skipped in the job that must run them" >&2; exit 1; fi
