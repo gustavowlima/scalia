@@ -48,22 +48,21 @@ The Docker build also produced BuildKit provenance (`provenance: mode=max`) and 
 
 ## Tests with a database (spec 005)
 
-Status: **written, not run on GitHub.** The `ci` job of `.github/workflows/ci.yml` has a Postgres service (the image of `images/postgres`'s base, by digest, database
+Status: **run on GitHub (2026-12-01), green.** The `ci` job of `.github/workflows/ci.yml` has a Postgres service (the image of `images/postgres`'s base, by digest, database
 `scalia_test`) and `SCALIA_DB_URL` in its environment, so the `skipIf(!hasDb)` tests run in CI. Without the service 150 of them were skipped. The suite does not create
 the schema: on an empty database 10 tests fail, so the job runs `bun run --cwd apps/api db:migrate` before the tests (`specs/005-database-backup-reliability/baseline.txt`).
-Checked locally with the same steps on a fresh database: `bun run test` exits 0 (1403 pass and 38 skip at the root, 337 pass in `apps/web`). The first GitHub run still has to confirm
-the service starts in time (health check) and that `ubuntu-latest` reaches it on `127.0.0.1:5432`.
+Checked locally with the same steps on a fresh database: `bun run test` exits 0 (1403 pass and 38 skip at the root, 337 pass in `apps/web`). The GitHub run confirmed the service starts in time and that `ubuntu-latest` reaches it on `127.0.0.1:5432`.
 
 `bunfig.toml` ignores `repos/**`: the read-only Effect clone is outside git and Biome, and `bun test` was running its 700 tests from a checkout that has it (CI does not).
 
 ## Backup reliability against the real tools (spec 005)
 
-Status: **written and run by hand on the Magalu test VM, not on GitHub.** The job `pgbackrest-integration` of `ci.yml` runs
+Status: **run on GitHub (2026-12-01), green, and by hand on the Magalu test VM.** The job `pgbackrest-integration` of `ci.yml` runs
 `tests/integration/support/pgbackrest-env.sh` (rootful Podman set up as agent-exec expects, a local SeaweedFS with a throwaway TLS certificate, the Scalia Postgres image
 with that certificate's CA, held by digest in a local registry) and then `tests/integration/backup-reliability.test.ts` and
 `apps/agent/test/vm-database-restore.test.ts`, as root. The Magalu test VM (Ubuntu 24.04, Podman 4.9.3, AppArmor on) ran the same script and the same two files:
-6 tests pass (the five scenes and the PITR) in about 15 minutes. What only the first GitHub run can confirm: that `ubuntu-latest` has rootful Podman 4.4 or newer
-with the Quadlet generator, that the store's host-network ports are free, and that the job fits its 45 minute limit.
+6 tests pass (the five scenes and the PITR) in about 15 minutes. On GitHub (`ubuntu-latest`, Podman 5.7, AppArmor on) the same 6 tests pass, about 15 minutes in all, inside the 45 minute limit. The runner's sudo ignores `--preserve-env` and `-E`,
+so the step hands the `SCALIA_*` settings to `env` by name, and it fails if any test is skipped (the first run was green with all 6 skipped).
 
 ## Open before the first run
 
