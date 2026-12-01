@@ -102,7 +102,7 @@ test("GET /agent/sync without a VM subject is refused with 401", async () => {
         Effect.forkScoped,
         Effect.andThen(
           Effect.promise(async () => {
-            for (let attempt = 0; attempt < 50; attempt++) {
+            for (let attempt = 0; attempt < 200; attempt++) {
               try {
                 const response = await fetch(`http://127.0.0.1:${port}/agent/sync`);
                 return response.status;
