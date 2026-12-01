@@ -67,7 +67,7 @@ export const createManagedDatabase = (input: {
   // A preview database may skip backups. Any other environment needs a validated storage connection.
   if (storageConnection === null && !preview)
     return refuse(
-      `environment ${environment.name} is not a preview and has no storage connection`,
+      `environment ${environment.name} is not a preview and has no storage connection.`,
       "Connect an S3 storage with storage connect, validate it, then create the database",
     );
   if (storageConnection !== null && storageConnection.status !== "validated")

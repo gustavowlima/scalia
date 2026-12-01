@@ -109,3 +109,15 @@ test("a viewer sees Switch and Discard disabled, with the role they need @002-we
   expect(switchButton.disabled).toBe(true);
   expect(screen.getAllByText("Needs admin").length).toBeGreaterThan(0);
 });
+
+test("a database with no recovery point yet does not say 'From None yet to None yet' @002-web @FR-044", async () => {
+  await renderInRouter(
+    <RestoreView
+      {...base({
+        recovery: { kind: "ok", window: { oldest: null, latest: null, lastFull: null } },
+      })}
+    />,
+  );
+  expect(screen.queryByText(/None yet to None yet/)).toBeNull();
+  expect(screen.getByText("Pick the minute to restore to.")).toBeTruthy();
+});

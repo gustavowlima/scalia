@@ -147,7 +147,7 @@ for (const scheme of ["dark", "light"] as const) {
       await page.getByLabel("Bucket", { exact: true }).fill(`scalia-${scheme}`);
       await page.getByLabel("Region", { exact: true }).fill("sa-east-1");
       // The panel wants the prefix as org/project/env/resource (see .specify/bugs/storage-refusal-hidden).
-      await page.getByLabel("Folder (optional)").fill(`acme/demo/${scheme}/backups`);
+      await page.getByLabel("Path in the bucket").fill(`acme/demo/${scheme}/backups`);
       await page.getByLabel("Credential secret").fill(secret);
       await page.getByRole("button", { name: "Connect bucket" }).click();
       await expect(page.getByText(`backups-${scheme}`).first()).toBeVisible({ timeout: 15_000 });

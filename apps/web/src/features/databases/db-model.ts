@@ -34,4 +34,4 @@ export const expiryError = (text: string): string | undefined => {
 };
 
 export const formatPoint = (iso: string | null): string =>
-  iso === null ? "None yet" : new Date(iso).toLocaleString();
+  iso === null ? "None yet" : new Date(iso).toLocaleString(undefined, { hour12: false });

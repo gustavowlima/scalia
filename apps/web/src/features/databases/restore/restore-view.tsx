@@ -115,7 +115,7 @@ export function RestoreView(props: RestoreViewProps) {
 
   const shownError = failure ?? props.error;
   const windowText =
-    recovery.kind === "ok"
+    recovery.kind === "ok" && recovery.window.oldest !== null && recovery.window.latest !== null
       ? `From ${formatPoint(recovery.window.oldest)} to ${formatPoint(recovery.window.latest)}`
       : undefined;
 

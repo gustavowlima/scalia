@@ -23,8 +23,8 @@ const FIELDS = [
   { key: "region", label: "Region", hint: "The bucket's region, such as sa-east-1." },
   {
     key: "prefix",
-    label: "Folder (optional)",
-    hint: "Backups go under this prefix in the bucket.",
+    label: "Path in the bucket",
+    hint: "Four lowercase segments, organization/project/environment/resource, such as acme/shop/prod/db. Backups go under this path.",
   },
   {
     key: "credentialSecretName",
@@ -56,9 +56,7 @@ export function StorageConnectForm({
     error?.field === key ? `${error.cause} ${error.fix}` : undefined;
   // A refusal on a field this form has goes under it; any other (no field, or one such as "storage") above the button.
   const notice = error && !FIELDS.some((f) => f.key === error.field) ? error : undefined;
-  const required = FIELDS.filter((f) => f.key !== "prefix").every(
-    (f) => values[f.key].trim() !== "",
-  );
+  const required = FIELDS.every((f) => values[f.key].trim() !== "");
   return (
     <form
       className="flex flex-col gap-3"

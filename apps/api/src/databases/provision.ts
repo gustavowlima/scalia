@@ -169,7 +169,7 @@ export const provisionDatabase = Effect.fnUntraced(function* (
   if (storageId === null && environment.kind !== "preview")
     return yield* Effect.fail(
       refuse(
-        `database ${databaseId} is outside a preview environment and has no storage connection for its backups`,
+        `database ${databaseId} is outside a preview environment and has no storage connection for its backups.`,
         "Delete it and create it again with --storage <connection>",
       ),
     );

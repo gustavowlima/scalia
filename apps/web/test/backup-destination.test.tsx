@@ -148,3 +148,22 @@ test("a refusal on a field the form does not have is shown above the button @002
   );
   expect(screen.getByText(/prefix "" is not org\/project\/env\/resource/)).toBeTruthy();
 });
+
+test("the bucket path is required and tells the four segments the panel asks for @002-web @FR-026", () => {
+  render(<StorageConnectForm pending={false} onSubmit={() => {}} />);
+  for (const [label, value] of [
+    ["Name", "backups-prod"],
+    ["Endpoint", "https://s3.sa-east-1.amazonaws.com"],
+    ["Bucket", "backups-prod"],
+    ["Region", "sa-east-1"],
+    ["Credential secret", "STORAGE_KEY"],
+  ] as const)
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const submit = screen.getByRole("button", { name: /connect|save/i }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Path in the bucket"), {
+    target: { value: "acme/shop/prod/db" },
+  });
+  expect(submit.disabled).toBe(false);
+  expect(screen.getByText(/organization\/project\/environment\/resource/)).toBeTruthy();
+});
