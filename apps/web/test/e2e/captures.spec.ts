@@ -1,6 +1,6 @@
 // T054: captures of the screens a11y.spec.ts does not reach (S01, S02, S13, S14, Dashboard, New project steps 2 and 3,
-// the drawers, the failed deploy, New service, the project Deploy) and of S12, S15 and S18 with data. S16 needs a
-// server, and only an agent registering makes one, which the e2e panel does not run, in dark and light, for the comparison with their
+// the drawers, the failed deploy, New service, the project Deploy) and of S12, S15, S16 and S18 with data. S15 and S16 use the
+// server the seed writes (no agent runs in e2e), in dark and light, for the comparison with their
 // Doop frames (specs/002-web/fidelity.md). Data is made through the real panel, as deploy.spec.ts does: the screens
 // first, and the panel's /rpc only for what no screen makes yet (an organization secret).
 import path from "node:path";
@@ -181,6 +181,16 @@ for (const scheme of ["dark", "light"] as const) {
       await page.goto(`${page.url().replace(/\/$/, "")}/restore`);
       await expect(page.locator("main")).toBeVisible();
       await shot(page, "restore");
+    });
+
+    test(`S15 servers with a server and S16 its detail @002-web @SC-007`, async ({ page }) => {
+      await signIn(page, account);
+      await page.goto("/servers");
+      await expect(page.getByText("worker-1")).toBeVisible();
+      await shot(page, "servers-list");
+      await page.goto(`/servers/${account.vmId}`);
+      await expect(page.getByRole("heading", { name: /worker-1/ })).toBeVisible();
+      await shot(page, "server-detail");
     });
 
     test(`S15 servers and S18 tokens with data @002-web @SC-007`, async ({ page }) => {

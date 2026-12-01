@@ -98,6 +98,22 @@ await store.services.put({
   resourceClass: "default",
 });
 
+// A server that has registered and reported, so the Servers list and the server detail have data (S15, S16). No agent runs in e2e:
+// the row is what an agent registering would leave.
+const vmId = crypto.randomUUID();
+await store.vms.put({
+  id: vmId,
+  orgId,
+  name: "worker-1",
+  roles: ["worker"],
+  state: "ready",
+  lastSeenAt: new Date().toISOString(),
+  versions: { agent: "0.1.0", edge: null, docker: null },
+  capacity: { cpus: 4, memoryMb: 8192, diskMb: 102400 },
+  address: "10.200.0.2",
+  bootedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+});
+
 // Enable the second factor. The secret comes from the TOTP URI; the first code confirms it.
 const enabled = await auth.api.enableTwoFactor({ headers, body: { password } });
 // The plugin answers "otp" (email code) or "totp"; only "totp" carries the secret for an authenticator app.
@@ -115,6 +131,7 @@ await Bun.write(
     orgId,
     projectSlug: `demo-${suffix}`,
     serviceId,
+    vmId,
     envName: "production",
   }),
 );

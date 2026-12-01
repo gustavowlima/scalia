@@ -28,5 +28,6 @@ export type Fixture = {
   readonly orgId: string;
   readonly projectSlug: string;
   readonly serviceId: string;
+  readonly vmId: string;
   readonly envName: string;
 };
