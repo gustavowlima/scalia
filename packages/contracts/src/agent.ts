@@ -129,6 +129,11 @@ export const AgentLogsRpc = RpcGroup.make(
       lines: Schema.Array(AgentLogLine).check(Schema.isMaxLength(500)),
       dropped: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
       missed: Schema.optional(Schema.Boolean),
+      // One value per run of the agent process. With it the panel keeps what it has taken from a replica across connections, so the
+      // agent can send its whole window again after a reconnect (a restarted panel then refills its window) without a line being
+      // stored twice. An agent that restarts sends a new one, and its numbers start over. Optional: an agent from before it is
+      // counted per connection, as it always was.
+      session: Schema.optional(Schema.String),
     }),
     success: Schema.Void,
     error: AgentRefusal,

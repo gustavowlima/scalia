@@ -182,3 +182,35 @@ test("a batch that carries a gap stores a marker that states no number", async (
   expect(stored[0]).not.toMatch(/\d/);
   expect(stored.slice(1)).toEqual(["line 0", "line 1"]);
 });
+
+// A window the agent sends again on a new connection (so a restarted panel gets its window back) keeps the lines the panel already
+// holds once, and an agent that restarted (a new session, numbers from 1) is stored whole.
+test("a window sent again in the same agent session stores only what is new, and a new session stores all @002-web @logs-resend", async () => {
+  const stored = await asVm("vm_1", (client, hub) =>
+    Effect.gen(function* () {
+      yield* client["agent.logs"]({
+        replicaId: REPLICA,
+        fromSeq: 1,
+        lines: lines(3),
+        session: "s1",
+      });
+      yield* client["agent.logs"]({
+        replicaId: REPLICA,
+        fromSeq: 1,
+        lines: lines(5),
+        session: "s1",
+      });
+      const sameSession = (yield* hub.readLogs(REPLICA, {})).map((line) => line.line);
+      yield* client["agent.logs"]({
+        replicaId: REPLICA,
+        fromSeq: 1,
+        lines: lines(2, 10),
+        session: "s2",
+      });
+      const all = (yield* hub.readLogs(REPLICA, {})).map((line) => line.line);
+      return { sameSession, all };
+    }),
+  );
+  expect(stored.sameSession).toEqual(["line 0", "line 1", "line 2", "line 3", "line 4"]);
+  expect(stored.all).toEqual([...stored.sameSession, "line 10", "line 11"]);
+});

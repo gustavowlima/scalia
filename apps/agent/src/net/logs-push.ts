@@ -80,10 +80,14 @@ const session = (
   url: string,
   tls: LinkTls | undefined,
   say: (text: string) => Effect.Effect<void>,
+  run: string,
 ): Effect.Effect<never, LogPushError, LogWindows> =>
   Effect.scoped(
     Effect.gen(function* () {
       const client = yield* RpcClient.make(AgentLogsRpc);
+      // A new connection may be to a panel that restarted and lost its window: the whole window goes again, and the panel keeps
+      // the lines it already holds once.
+      yield* (yield* LogWindows).resend();
       const send = (
         replicaId: string,
         batch: ReadonlyArray<WindowLine>,
@@ -93,6 +97,7 @@ const session = (
         client["agent.logs"]({
           replicaId,
           fromSeq: batch[0]?.seq ?? 1,
+          session: run,
           lines: batch.map((line) => ({ at: line.at, line: line.line })),
           // Sent only when there is something to report: a panel from before the fields ignores them.
           ...(dropped > 0 ? { dropped } : {}),
@@ -127,11 +132,14 @@ export const runLogPush = (options: {
   readonly say: (text: string) => Effect.Effect<void>;
   // The wait after a lost connection (a Schedule: the caller decides the backoff; main passes the sync's RECONNECT).
   readonly retry?: Schedule.Schedule<unknown, unknown>;
-}): Effect.Effect<never, never, LogWindows> =>
-  session(options.url, options.tls, options.say).pipe(
+}): Effect.Effect<never, never, LogWindows> => {
+  // One value for the run of the process, kept across reconnects: the panel tells a resent window from a restarted agent by it.
+  const run = crypto.randomUUID();
+  return session(options.url, options.tls, options.say, run).pipe(
     Effect.tapError((error) =>
       options.say(`log push stopped: ${error.cause}. Fix: ${error.fix}. Retrying with backoff.`),
     ),
     Effect.retry({ schedule: options.retry ?? RECONNECT }),
     Effect.orDie,
   );
+};

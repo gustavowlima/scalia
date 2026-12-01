@@ -116,6 +116,9 @@ export class LogWindows extends Context.Service<
       missed?: number,
     ) => Effect.Effect<void>;
     readonly replicas: () => Effect.Effect<ReadonlyArray<string>>;
+    // A new connection to the panel: every line still in a window becomes unacknowledged again, so a panel that restarted gets its
+    // window back. The panel keeps what it already holds once (contracts agent.logs `session`).
+    readonly resend: () => Effect.Effect<void>;
     // Drops the window of a replica that is no longer running, once the panel holds all its lines and every loss.
     readonly release: (replicaId: string) => Effect.Effect<void>;
   }
@@ -153,6 +156,16 @@ export class LogWindows extends Context.Service<
       acknowledge: (replicaId, seq, reported, missed = 0) =>
         update(replicaId, (window) => acknowledged(window, seq, reported, missed)),
       replicas: () => Ref.get(state).pipe(Effect.map((s) => [...s.windows.keys()])),
+      resend: () =>
+        Ref.update(state, (s) => ({
+          ...s,
+          windows: new Map(
+            [...s.windows].map(([id, window]) => [
+              id,
+              { ...window, pushedSeq: (window.lines[0]?.seq ?? window.nextSeq) - 1 },
+            ]),
+          ),
+        })),
       release: (replicaId) =>
         Ref.update(state, (s) => {
           const window = s.windows.get(replicaId);

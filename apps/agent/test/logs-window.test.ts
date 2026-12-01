@@ -161,3 +161,18 @@ test("a released replica that is added again goes on from its numbering, so no n
     [5, "line 4"],
   ]);
 });
+
+test("resend makes every line still in the window unacknowledged again @002-web @logs-resend", async () => {
+  const pending = await Effect.runPromise(
+    Effect.gen(function* () {
+      const windows = yield* LogWindows;
+      yield* windows.append("r1", numbered(3));
+      yield* windows.acknowledge("r1", 3, 0);
+      const before = yield* windows.pending("r1", 10);
+      yield* windows.resend();
+      return { before, after: yield* windows.pending("r1", 10) };
+    }).pipe(Effect.provide(LogWindows.layer)),
+  );
+  expect(pending.before).toEqual([]);
+  expect(pending.after.map((line) => line.line)).toEqual(["line 0", "line 1", "line 2"]);
+});

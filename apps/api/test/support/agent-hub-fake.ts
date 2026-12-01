@@ -29,6 +29,8 @@ export const recordingAgentHub = (answer: (event: PublishedEvent) => OperationOu
     ack: () => Effect.void,
     follow: () => Stream.empty,
     pushLogs: () => Effect.void,
+    takenLogs: () => Effect.succeed(undefined),
+    markLogsTaken: () => Effect.void,
     readLogs: () => Effect.succeed([]),
     revoke: () => Effect.void,
     isRevoked: () => Effect.succeed(false),

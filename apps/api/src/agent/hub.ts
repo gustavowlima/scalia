@@ -81,6 +81,14 @@ export class AgentHub extends Context.Service<
       replicaId: string,
       lines: ReadonlyArray<AgentLogLine>,
     ) => Effect.Effect<void>;
+    // The next agent line number the panel holds for a replica in an agent session, or undefined when it holds none of that session
+    // (a restarted panel, or an agent that restarted). Kept across connections, so a window sent again is not stored twice.
+    readonly takenLogs: (replicaId: string, session: string) => Effect.Effect<number | undefined>;
+    readonly markLogsTaken: (
+      replicaId: string,
+      session: string,
+      next: number,
+    ) => Effect.Effect<void>;
     // The window's lines from `from`, oldest first.
     readonly readLogs: (
       replicaId: string,
@@ -100,6 +108,8 @@ export class AgentHub extends Context.Service<
           { readonly lines: ReadonlyArray<StoredLogLine>; readonly nextSeq: number }
         >(),
       );
+
+      const taken = yield* Ref.make(new Map<string, { session: string; next: number }>());
 
       // Creates the channel on first use. A follower must store its channel before it waits on the signal.
       const channelOf = (vmId: string): Effect.Effect<Channel> =>
@@ -205,6 +215,15 @@ export class AgentHub extends Context.Service<
               lines: [...window.lines, ...added].slice(-LOG_WINDOW_LINES),
             });
           }),
+        takenLogs: (replicaId, session) =>
+          Ref.get(taken).pipe(
+            Effect.map((map) => {
+              const held = map.get(replicaId);
+              return held?.session === session ? held.next : undefined;
+            }),
+          ),
+        markLogsTaken: (replicaId, session, next) =>
+          Ref.update(taken, (map) => new Map(map).set(replicaId, { session, next })),
         readLogs: (replicaId, from) =>
           Ref.get(logs).pipe(
             Effect.map((map) =>

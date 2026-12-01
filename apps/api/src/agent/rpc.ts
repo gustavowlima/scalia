@@ -127,22 +127,27 @@ const agentLogsHandlers = (vmId: string) =>
       const store = yield* PanelStore;
       const taken = yield* Ref.make(new Map<string, number>());
       return guardDefects({
-        "agent.logs": ({ replicaId, fromSeq, lines, dropped, missed }) =>
+        "agent.logs": ({ replicaId, fromSeq, lines, dropped, missed, session }) =>
           Effect.gen(function* () {
             if (!(yield* Effect.promise(() => replicaOnVm(store, replicaId, vmId))))
               return yield* Effect.fail({
                 _tag: "AgentRefusal" as const,
                 cause: `replica ${replicaId} is not on VM ${vmId}, so its lines are not accepted`,
               });
-            const next = (yield* Ref.get(taken)).get(replicaId);
+            // With a session the panel remembers across connections; without one (an older agent) only this connection counts.
+            const next =
+              session === undefined
+                ? (yield* Ref.get(taken)).get(replicaId)
+                : yield* hub.takenLogs(replicaId, session);
             // `dropped` and `missed` are absent from an agent before the fields: no loss was reported by it.
             const fresh = linesToStore(next, fromSeq, lines, {
               dropped: dropped ?? 0,
               missed: missed ?? false,
             });
-            yield* Ref.update(taken, (map) =>
-              new Map(map).set(replicaId, Math.max(next ?? 0, fromSeq + lines.length)),
-            );
+            const upTo = Math.max(next ?? 0, fromSeq + lines.length);
+            if (session === undefined)
+              yield* Ref.update(taken, (map) => new Map(map).set(replicaId, upTo));
+            else yield* hub.markLogsTaken(replicaId, session, upTo);
             if (fresh.length > 0) yield* hub.pushLogs(replicaId, fresh);
           }),
       });
