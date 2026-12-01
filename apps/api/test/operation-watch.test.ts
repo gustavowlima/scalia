@@ -110,6 +110,49 @@ test("the event of a rolled-back operation carries the cause and fix the panel r
   });
   const events = await Effect.runPromise(Stream.runCollect(watch(store, "tok-owner")));
   expect([...events]).toEqual([
-    { operationId: "op1", phase: "rolled_back", step: "pending", error },
+    {
+      operationId: "op1",
+      phase: "rolled_back",
+      step: "pending",
+      error,
+      phaseTimes: expect.any(Object),
+    },
   ]);
+});
+
+// Each event carries when every phase began, so a client shows how long each one took.
+test("the events carry the start time of each phase the operation went through @002-web @phase-times", async () => {
+  const store = await seed();
+  const put = (phase: "scaling_new" | "done", completedSteps: Array<"scaleNew">) =>
+    Effect.promise(() =>
+      store.operations.put({
+        id: "op1",
+        kind: "deploy",
+        targetId: "svc_web",
+        phase,
+        completedSteps,
+      }),
+    );
+  const advance = Effect.sleep(Duration.millis(60)).pipe(
+    Effect.andThen(put("scaling_new", [])),
+    Effect.andThen(Effect.sleep(Duration.millis(60))),
+    Effect.andThen(
+      Effect.promise(() =>
+        store.operations.put({
+          id: "op1",
+          kind: "deploy",
+          targetId: "svc_web",
+          phase: "done",
+          completedSteps: ["scaleNew", "awaitHealth", "shiftTraffic"],
+        }),
+      ),
+    ),
+  );
+  const [events] = await Effect.runPromise(
+    Effect.all([Stream.runCollect(watch(store, "tok-owner")), advance], {
+      concurrency: "unbounded",
+    }),
+  );
+  const last = [...events].at(-1);
+  expect(Object.keys(last?.phaseTimes ?? {})).toEqual(["pending", "scaling_new", "done"]);
 });

@@ -121,6 +121,8 @@ export type StoredOperation = OperationRecord & {
   readonly targetId: string;
   // Set when the operation ended without completing: the cause and fix the engine reported.
   readonly error?: { readonly cause: string; readonly fix: string };
+  // When each phase began (ISO), written by the store the first time the phase is persisted.
+  readonly phaseTimes?: Readonly<Record<string, string>>;
 };
 
 // A secret is one name inside one org or project. Versions are sealed and never edited (secrets/versions.ts).
@@ -511,7 +513,9 @@ export const createInMemoryStore = (): Store => {
     },
     operations: {
       put: async (record) => {
-        operations.set(record.id, record);
+        const times = { ...operations.get(record.id)?.phaseTimes, ...record.phaseTimes };
+        times[record.phase] ??= new Date().toISOString();
+        operations.set(record.id, { ...record, phaseTimes: times });
       },
       get: async (operationId) => operations.get(operationId),
       list: async (targetId) => [...operations.values()].filter((o) => o.targetId === targetId),

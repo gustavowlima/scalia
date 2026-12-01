@@ -49,6 +49,7 @@ export const operationWatchProcedures = (
               phase: operation.phase,
               step,
               ...(operation.error === undefined ? {} : { error: operation.error }),
+              ...(operation.phaseTimes === undefined ? {} : { phaseTimes: operation.phaseTimes }),
             };
             return {
               events: changed ? [event] : [],

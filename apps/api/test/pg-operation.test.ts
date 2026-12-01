@@ -27,6 +27,21 @@ describe.skipIf(!hasDb)("postgres: deploy operations keep their completed steps"
     await sql.close();
   });
 
+  test("each phase keeps the time it first began, and a resumed step does not move it @002-web @phase-times", async () => {
+    const id = crypto.randomUUID();
+    operationIds.push(id);
+    const base = { id, kind: "deploy", targetId: crypto.randomUUID() } as const;
+    await store.operations.put({ ...base, phase: "scaling_new", completedSteps: [] });
+    const first = (await store.operations.get(id))?.phaseTimes?.scaling_new;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await store.operations.put({ ...base, phase: "scaling_new", completedSteps: [] });
+    await store.operations.put({ ...base, phase: "health_wait", completedSteps: ["scaleNew"] });
+    const times = (await store.operations.get(id))?.phaseTimes ?? {};
+    expect(first).toBeDefined();
+    expect(times.scaling_new).toBe(first);
+    expect(Date.parse(times.health_wait ?? "")).toBeGreaterThan(Date.parse(first ?? ""));
+  });
+
   test("the completed steps come back in order after a restart", async () => {
     const id = crypto.randomUUID();
     operationIds.push(id);

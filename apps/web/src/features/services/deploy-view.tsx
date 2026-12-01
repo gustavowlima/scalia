@@ -114,14 +114,20 @@ export function DeployImageForm({
   );
 }
 
+// The phase a failed deploy stopped in: the last forward phase the panel stored a start time for.
+const failedPhase = (times: Readonly<Record<string, string>> | undefined): string =>
+  [...DEPLOY_PHASES].reverse().find((p) => times?.[p.name] !== undefined)?.name ?? "pending";
+
 // FR-013 / FR-059: the phases of the live deploy. rolling_back names the release that keeps serving and shows the
 // cause the server sent. The cause is never written here.
 export function DeployProgress({
   phase,
   keeping,
   cause,
+  times,
 }: {
   phase: string;
+  times?: Readonly<Record<string, string>> | undefined;
   keeping?: number | undefined;
   cause?: UiError | undefined;
 }) {
@@ -135,12 +141,13 @@ export function DeployProgress({
             : `Release ${keeping} keeps serving traffic.`}
         </Callout>
         {cause && <ErrorNotice error={cause} />}
+        <OperationPhases phases={DEPLOY_PHASES} current={failedPhase(times)} failed times={times} />
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-3">
-      <OperationPhases phases={DEPLOY_PHASES} current={phase} />
+      <OperationPhases phases={DEPLOY_PHASES} current={phase} times={times} />
       {phase !== "done" && (
         <Callout tone="info">
           The current release keeps serving traffic until the new replicas pass their health checks.

@@ -637,6 +637,11 @@ export const operation = pgTable("operation", {
   step: integer("step").notNull().default(0),
   // The steps already completed, in order. A resumed operation skips them (deploy/operation.ts).
   completedSteps: jsonb("completed_steps").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  // When each phase of the operation began, as ISO times keyed by phase; the first time a phase is stored is kept.
+  phaseTimes: jsonb("phase_times")
+    .$type<Record<string, string>>()
+    .notNull()
+    .default(sql`'{}'::jsonb`),
   idempotencyKey: text("idempotency_key").notNull().unique(),
   deadline: timestamp("deadline", { withTimezone: true }),
   error: jsonb("error"),

@@ -63,7 +63,11 @@ function OverviewBody({
       {releases.isSuccess && (
         <>
           {running && active !== undefined && (
-            <DeployProgress phase={active.phase} keeping={serving?.number} />
+            <DeployProgress
+              phase={active.phase}
+              times={active.phaseTimes}
+              keeping={serving?.number}
+            />
           )}
           {failed !== undefined && (
             <FailedDeploy

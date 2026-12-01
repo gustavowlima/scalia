@@ -15,13 +15,18 @@ export function useActiveOperation(resourceId: string, watchOperation: typeof wa
   const active = data?.find((op) => op.phase !== "done" && op.phase !== "failed");
   const activeId = active?.id;
   const [watched, setWatched] = useState<
-    { readonly id: string; readonly phase: string } | undefined
+    | {
+        readonly id: string;
+        readonly phase: string;
+        readonly phaseTimes: Readonly<Record<string, string>> | undefined;
+      }
+    | undefined
   >(undefined);
   useEffect(() => {
     if (activeId === undefined) return;
     const stop = watchOperation(
       (panel) => panel["operation.watch"]({ operationId: activeId }),
-      (event) => setWatched({ id: activeId, phase: event.phase }),
+      (event) => setWatched({ id: activeId, phase: event.phase, phaseTimes: event.phaseTimes }),
     );
     // Clearing here, not only on a new id: an operation that leaves the list and comes back must not answer with the
     // phase it last reported before it left.
@@ -32,5 +37,12 @@ export function useActiveOperation(resourceId: string, watchOperation: typeof wa
   }, [activeId, watchOperation]);
   if (active === undefined) return undefined;
   const phase = watched?.id === active.id ? watched.phase : active.phase;
-  return { id: active.id, kind: active.kind, phase };
+  return {
+    id: active.id,
+    kind: active.kind,
+    phase,
+    ...(watched?.id === active.id && watched.phaseTimes !== undefined
+      ? { phaseTimes: watched.phaseTimes }
+      : {}),
+  };
 }

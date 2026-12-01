@@ -2,7 +2,7 @@
 // Queries run through the Effect Drizzle client in db/client.ts, on one runtime that owns the connection layer.
 // Ids pass through unchanged. The schema types them as uuid, so an id that is not a UUID is refused by Postgres.
 // A put writes the fields its record carries. Columns the record lacks stay NULL (see db/schema.ts), so no value is invented.
-import { and, asc, desc, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { Effect, ManagedRuntime } from "effect";
 import type { DrainContext } from "evlog";
 import { tenantOf } from "@/audit/tenant";
@@ -450,6 +450,7 @@ const toOperation = (row: typeof schema.operation.$inferSelect): StoredOperation
     completedSteps: row.completedSteps as ReadonlyArray<ForwardStep>,
     kind: row.kind,
     targetId: row.targetId,
+    phaseTimes: row.phaseTimes,
     ...(error === undefined ? {} : { error }),
   };
 };
@@ -965,6 +966,7 @@ export const createPostgresStore = (): Store => {
           error: record.error ?? null,
           updatedAt: new Date(),
         };
+        const startedAt = new Date().toISOString();
         await run((db) =>
           db
             .insert(schema.operation)
@@ -973,9 +975,17 @@ export const createPostgresStore = (): Store => {
               kind: record.kind,
               targetId: record.targetId,
               idempotencyKey: record.id,
+              phaseTimes: { [record.phase]: startedAt },
               ...fields,
             })
-            .onConflictDoUpdate({ target: schema.operation.idempotencyKey, set: fields }),
+            .onConflictDoUpdate({
+              target: schema.operation.idempotencyKey,
+              // The first time a phase is stored is when it began: a resumed step keeps it.
+              set: {
+                ...fields,
+                phaseTimes: sql`case when jsonb_exists(${schema.operation.phaseTimes}, ${record.phase}) then ${schema.operation.phaseTimes} else ${schema.operation.phaseTimes} || jsonb_build_object(${record.phase}::text, ${startedAt}::text) end`,
+              },
+            }),
         );
       },
     },

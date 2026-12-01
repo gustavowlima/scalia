@@ -64,14 +64,30 @@ export function OneTimeSecret({ value }: { value: string }) {
 export type Phase = { readonly name: string; readonly label: string };
 
 // FR-013: the phases of a long operation, in order; the current one is in progress, a failure is named.
+// How long a phase took: from when it began to when the next phase of the operation began (any phase stored after it, rolling_back
+// included). Undefined while it is the newest one, or when the panel sent no times.
+export const phaseSeconds = (
+  times: Readonly<Record<string, string>> | undefined,
+  name: string,
+): number | undefined => {
+  const start = times?.[name] === undefined ? Number.NaN : Date.parse(times[name]);
+  if (Number.isNaN(start)) return undefined;
+  const later = Object.values(times ?? {})
+    .map((time) => Date.parse(time))
+    .filter((time) => time > start);
+  return later.length === 0 ? undefined : Math.round((Math.min(...later) - start) / 1000);
+};
+
 export function OperationPhases({
   phases,
   current,
   failed = false,
+  times,
 }: {
   phases: ReadonlyArray<Phase>;
   current: string;
   failed?: boolean;
+  times?: Readonly<Record<string, string>> | undefined;
 }) {
   const at = phases.findIndex((p) => p.name === current);
   return (
@@ -93,6 +109,11 @@ export function OperationPhases({
             >
               {phase.label}
             </Status>
+            {phaseSeconds(times, phase.name) !== undefined && (
+              <span className="ml-2 text-xs text-muted-foreground">
+                {phaseSeconds(times, phase.name)} s
+              </span>
+            )}
           </li>
         );
       })}
