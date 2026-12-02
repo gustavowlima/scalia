@@ -44,12 +44,14 @@ export function ServicesBody({
   );
 }
 
-function ServiceRow({
+export function ServiceRow({
   service,
   overview,
+  envName,
 }: {
   service: typeof Service.Type;
   overview: ProjectOverview;
+  envName?: string;
 }) {
   const release = currentRelease(service.id, overview.releases);
   const status = serviceStatus(release);
@@ -57,11 +59,12 @@ function ServiceRow({
     release === undefined
       ? "No release yet · publish an image by digest"
       : `Release ${release.number} · ${pluralize(service.replicas, "replica", "replicas")}`;
+  const where = envName === undefined ? desc : `${envName} · ${desc}`;
   return (
     <ListRow
       lead={<Avatar initials={initialsOf(service.name)} size={28} />}
       title={service.name}
-      desc={desc}
+      desc={where}
       trailing={<Status tone={status.tone}>{status.label}</Status>}
     />
   );

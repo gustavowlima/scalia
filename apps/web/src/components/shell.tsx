@@ -113,10 +113,14 @@ function Sidebar({ current, org }: { current: NavKey; org: string }) {
   );
 }
 
-const width = { narrow: "w-[712px]", wide: "w-[880px]" } as const;
+// The frames are 1200 px wide; on a large screen the column grows instead of leaving the island empty on both sides.
+const width = {
+  narrow: "w-full max-w-[712px] min-[1500px]:max-w-[900px]",
+  wide: "w-full max-w-[880px] min-[1500px]:max-w-[1280px]",
+} as const;
 
 // The frame of every signed-in screen: sidebar, top bar (crumbs, title, actions) and the island panel with the
-// content in a centred column, narrow (712px) for lists, wide (880px) for two columns and charts.
+// content in a centred column, narrow (712px) for lists, wide (880px) for two columns and charts, both wider from 1500 px.
 export function AppShell({
   current,
   crumbs,
