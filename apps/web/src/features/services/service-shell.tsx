@@ -1,12 +1,13 @@
+import { IconRocket } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { useState } from "react";
 import {
   AppShell,
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
+  Drawer,
+  DrawerClose,
+  DrawerContent,
   NavTabs,
   RoleAction,
 } from "@/components";
@@ -110,27 +111,30 @@ export function ServiceShell({
         ]}
       />
       {children({ active, canDeploy, openDeploy: () => setDeployOpen(true) })}
-      <Dialog open={deployOpen} onOpenChange={setDeployOpen}>
-        {/* 46jL4UPz6C: "Deploy checkout-api to production"; by digest only in phase 1 (C-03), so no source switch. */}
-        <DialogContent
+      <Drawer open={deployOpen} onOpenChange={setDeployOpen}>
+        {/* 46jL4UPz6C: the drawer "Deploy checkout-api to production"; by digest only in phase 1 (C-03), so no source switch. */}
+        <DrawerContent
+          icon={<IconRocket size={20} stroke={1.8} className="text-text-2" />}
           title={`Deploy ${scope.service.name} to ${scope.env.name}`}
-          description="Scalia runs the image you name by digest. The release that serves now keeps serving until the new one is healthy."
-          className="w-[440px]"
+          sub="The release that serves now keeps serving until the new one is healthy."
         >
-          <DeployImageControl
-            serviceId={scope.service.id}
-            canDeploy={canDeploy}
-            onAccepted={() => setDeployOpen(false)}
-            cancel={
-              <DialogClose asChild>
-                <Button tone="ghost" size="sm">
-                  Cancel
-                </Button>
-              </DialogClose>
-            }
-          />
-        </DialogContent>
-      </Dialog>
+          <div className="flex flex-col gap-3">
+            <p className="text-small text-text-muted">Scalia runs the image you name by digest.</p>
+            <DeployImageControl
+              serviceId={scope.service.id}
+              canDeploy={canDeploy}
+              onAccepted={() => setDeployOpen(false)}
+              cancel={
+                <DrawerClose asChild>
+                  <Button tone="ghost" size="sm">
+                    Cancel
+                  </Button>
+                </DrawerClose>
+              }
+            />
+          </div>
+        </DrawerContent>
+      </Drawer>
       {/* Mounted only while open: the drawer reads the service's settings and domains, which no tab needs until then. */}
       {drawerOpen && <ServiceDrawer scope={scope} open onOpenChange={setDrawerOpen} />}
     </AppShell>
