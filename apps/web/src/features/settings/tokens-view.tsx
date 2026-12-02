@@ -23,6 +23,7 @@ import {
 import { SettingsShell } from "@/features/settings/settings-nav";
 import { choiceOf } from "@/lib/choice";
 import { MEMBER_ROLES, type MemberRole } from "@/lib/scope";
+import { shortDate } from "@/lib/when";
 import { toUiError, type UiError } from "@/rpc/errors";
 
 export type TokenRow = typeof ApiTokenMeta.Type;
@@ -46,8 +47,6 @@ export type TokensViewProps = {
   readonly onCreate: (input: TokenInput) => Promise<IssuedToken | undefined>;
   readonly onRevoke: (tokenId: string) => Promise<void>;
 };
-
-const dateOf = (iso: string) => new Date(iso).toLocaleDateString();
 
 // S18 API tokens (GJo0-CUOoh). The token value is shown once, in the create dialog; the list never has it (FR-030).
 // A token past its expiry is listed as inactive and cannot be used (FR-030, US2 #6).
@@ -97,7 +96,7 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
                   <ListRow
                     key={t.id}
                     title={t.name}
-                    desc={`${scopeLabel(t, projects)} · ${t.role} · expires ${dateOf(t.expiresAt)}`}
+                    desc={`${scopeLabel(t, projects)} · ${t.role} · expires ${shortDate(t.expiresAt)}`}
                     trailing={
                       <Button tone="ghost" size="xs" onClick={() => void revoke(t.id)}>
                         Revoke
@@ -115,7 +114,7 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
                   <ListRow
                     key={t.id}
                     title={t.name}
-                    desc={`${scopeLabel(t, projects)} · ${t.role} · expired ${dateOf(t.expiresAt)}`}
+                    desc={`${scopeLabel(t, projects)} · ${t.role} · expired ${shortDate(t.expiresAt)}`}
                     trailing={<Status tone="muted">Expired</Status>}
                   />
                 ))}

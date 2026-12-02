@@ -86,6 +86,7 @@ const shellOf = (title: string, children: ReactNode) => (
 export function ServerDetailView(props: ServerDetailProps) {
   const { vm, missing, canManage, range, onRange, metrics, onAct, error, services, servicesError } =
     props;
+  const shared = sharedChartError(metrics);
   const [failure, setFailure] = useState<{ action: VmAction; error: UiError } | undefined>(
     undefined,
   );
@@ -220,6 +221,7 @@ export function ServerDetailView(props: ServerDetailProps) {
           >
             Resources
           </GroupLabel>
+          {shared !== undefined && <ErrorNotice error={shared} />}
           <div className="grid grid-cols-3 gap-2.5">
             {SERIES.map(({ key, label }) => (
               <div
@@ -227,7 +229,12 @@ export function ServerDetailView(props: ServerDetailProps) {
                 className="flex min-w-0 flex-col gap-2 rounded-card bg-card p-3.5 shadow-[inset_0_0_0_1px_var(--color-border)]"
               >
                 <span className="text-small text-text-muted">{label}</span>
-                <MetricChart label={label} range={range} state={metrics[key]} />
+                <MetricChart
+                  label={label}
+                  range={range}
+                  state={metrics[key]}
+                  quiet={shared !== undefined}
+                />
               </div>
             ))}
           </div>
@@ -440,9 +447,36 @@ function VersionText({ value }: { value: string | null | undefined }) {
   return <span className="font-mono">{value ?? "—"}</span>;
 }
 
-function MetricChart({ label, range, state }: { label: string; range: Range; state: ChartState }) {
+// The one error every chart failed with (the same cause and fix), so the page says it once and the cards keep their place.
+const sharedChartError = (metrics: Record<Series, ChartState>): UiError | undefined => {
+  const states = SERIES.map(({ key }) => metrics[key]);
+  const first = states[0];
+  if (first?.kind !== "error") return undefined;
+  const same = states.every(
+    (s) =>
+      s.kind === "error" && s.error.cause === first.error.cause && s.error.fix === first.error.fix,
+  );
+  return same ? first.error : undefined;
+};
+
+function MetricChart({
+  label,
+  range,
+  state,
+  quiet,
+}: {
+  label: string;
+  range: Range;
+  state: ChartState;
+  quiet: boolean;
+}) {
   if (state.kind === "loading") return <p className="text-small text-text-dim">Loading…</p>;
-  if (state.kind === "error") return <ErrorNotice error={state.error} />;
+  if (state.kind === "error")
+    return quiet ? (
+      <p className="text-small text-text-dim">No data</p>
+    ) : (
+      <ErrorNotice error={state.error} />
+    );
   const now = Date.now();
   return (
     <AreaChart

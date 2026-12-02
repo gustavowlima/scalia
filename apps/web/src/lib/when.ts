@@ -25,5 +25,9 @@ export const dayTime = (iso: string, now: number = Date.now()): string => {
   return `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${clock(at)}`;
 };
 
+// "Feb 27, 2027": an absolute date as the frames write it (S18 token expiry).
+export const shortDate = (iso: string): string =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
 // The absolute time, for a title attribute.
 export const exactTime = (iso: string): string => new Date(iso).toLocaleString();

@@ -26,12 +26,19 @@ import { routes } from "@/lib/routes";
 import { roleAtLeast, useMyRole, useOrgId } from "@/lib/scope";
 
 // FR-040: creating a project needs admin+. Below that the action stays, disabled, with the role it needs (FR-016).
-export function NewProjectButton({ canCreate }: { canCreate: boolean }) {
+// The "+" is on the Projects frame (rbThO1EwAd) and not on the Dashboard one (9xI28jo4cm).
+export function NewProjectButton({
+  canCreate,
+  icon = true,
+}: {
+  canCreate: boolean;
+  icon?: boolean;
+}) {
   if (!canCreate) {
     return (
       <RoleAction allowed={false} need="admin">
         <Button tone="primary" size="sm">
-          <IconPlus />
+          {icon && <IconPlus />}
           New project
         </Button>
       </RoleAction>
@@ -40,7 +47,7 @@ export function NewProjectButton({ canCreate }: { canCreate: boolean }) {
   return (
     <Button asChild tone="primary" size="sm">
       <Link {...routes.newProject}>
-        <IconPlus />
+        {icon && <IconPlus />}
         New project
       </Link>
     </Button>

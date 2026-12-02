@@ -63,7 +63,11 @@ export function DashboardScreen() {
       current="dashboard"
       title="Dashboard"
       width="wide"
-      actions={list.entries.length > 0 ? <NewProjectButton canCreate={canCreate} /> : undefined}
+      actions={
+        list.entries.length > 0 ? (
+          <NewProjectButton canCreate={canCreate} icon={false} />
+        ) : undefined
+      }
     >
       <DashboardBody summary={summary.data} entries={list.entries} canCreate={canCreate} />
     </AppShell>
@@ -90,7 +94,7 @@ export function DashboardBody({
             ? "Run a Docker image to start. Scalia sets up the services for you."
             : "You have no project yet. Ask an admin to add you to one."
         }
-        action={<NewProjectButton canCreate={canCreate} />}
+        action={<NewProjectButton canCreate={canCreate} icon={false} />}
       />
     );
   }

@@ -99,7 +99,8 @@ function ServerGroups({ vms }: { vms: ReadonlyArray<VmRow> }) {
         className="flex flex-wrap items-center gap-5 px-1 text-small text-text-muted"
       >
         <span>
-          <b className="font-semibold text-text">{vms.length}</b> servers
+          <b className="font-semibold text-text">{vms.length}</b>{" "}
+          {vms.length === 1 ? "server" : "servers"}
         </span>
         <span>
           <b className="font-semibold text-text">{count("ready")}</b> online
