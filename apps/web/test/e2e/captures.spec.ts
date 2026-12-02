@@ -7,7 +7,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { rpc } from "./support/rpc";
 import { fixture, signIn } from "./support/session";
-import { SCREENS } from "./support/stack";
+import { BASE_URL, SCREENS } from "./support/stack";
 
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 // The e2e panel fails the health check of this digest (apps/api/test/support/e2e-panel.ts).
@@ -219,6 +219,64 @@ for (const scheme of ["dark", "light"] as const) {
       await page.goto("/settings/tokens");
       await expect(page.getByText(`ci-${scheme}`).first()).toBeVisible();
       await shot(page, "settings-tokens");
+    });
+
+    // The states the frames draw and the captures above do not reach: a CLI code, a refused second factor, field errors,
+    // the last owner, a bucket test, the Environments tab and Activity with events (second review, 2026-12-01).
+    test(`states the frames draw @002-web @SC-007`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.goto("/login");
+      await page.getByLabel("Email").fill(account.email);
+      await page.getByLabel("Password").fill(account.password);
+      await page.getByRole("button", { name: /^sign in$/i }).click();
+      await expect(page).toHaveURL(/\/login\/2fa/);
+      await page.getByLabel(/code/i).first().fill("000000");
+      await page
+        .getByRole("button", { name: /verify|continue|sign in/i })
+        .first()
+        .click();
+      await expect(page.getByText(/not accepted/)).toBeVisible();
+      await shot(page, "login-2fa-error");
+
+      await signIn(page, account);
+      // A real device code, as the CLI asks for it.
+      const code = (await (
+        await page.request.post("/api/auth/device/code", {
+          headers: { origin: BASE_URL },
+          data: { client_id: "scalia-cli", device_name: `capture-${scheme}` },
+        })
+      ).json()) as { user_code: string };
+      await page.goto(`/device?user_code=${code.user_code}`);
+      await expect(page.getByRole("button", { name: /approve/i })).toBeVisible();
+      await shot(page, "device-code");
+
+      await page.goto(`${env}/new-service`);
+      await page.getByLabel("Port").fill("70000");
+      await page.getByLabel("Replicas").fill("0");
+      await page.getByLabel("Name").fill(`bad-${scheme}`);
+      await page.getByLabel("Replicas").blur();
+      await expect(page.getByText(/65535/).first()).toBeVisible();
+      await shot(page, "new-service-errors");
+
+      await page.goto(project);
+      await page.getByRole("link", { name: "Environments" }).click();
+      await shot(page, "project-environments");
+
+      await page.goto("/settings/members");
+      await page.getByRole("button", { name: "Remove" }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Remove member" }).click();
+      await shot(page, "settings-members-last-owner");
+
+      await page.goto("/settings/storage");
+      await page.getByRole("button", { name: "Test" }).first().click();
+      await expect(page.getByText(/tested|failed|could not/i).first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await shot(page, "settings-storage-test");
+
+      await page.goto("/activity");
+      await expect(page.getByText(/deploy|created|signed/i).first()).toBeVisible();
+      await shot(page, "activity-data");
     });
   });
 }
