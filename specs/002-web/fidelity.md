@@ -248,3 +248,12 @@ Aplicado: rótulos duplicados no deploy falho viraram um; Cancel ao lado do prim
 - Restore sem ponto de recuperação não mostra mais "From None yet to None yet", e os horários dos pontos saem em 24 h (2026-11-30). Texto de erro: muitas causas do servidor ainda são frases em minúsculas sem ponto (ex.: `database.create` sem storage: "…has no storage connection Connect an S3 storage…"). A junção "causa correção" é fixada por teste (FR-010), então a correção é texto a texto no servidor; feito para métricas e defeitos, o resto fica listado.
 - S12 (resolvido em 2026-11-30): o campo agora é "Path in the bucket", obrigatório, e a dica diz as quatro partes que o servidor exige (`org/project/env/resource`). A regra do servidor não mudou.
 - Capturas sem dados possíveis no e2e: S15 lista e S16 (precisam de agente), S02 com código (precisa da CLI).
+
+## Segunda revisão · 2026-12-01
+
+Fonte: as capturas `e2e-dark-*.png` regeneradas hoje contra os mesmos frames. A maior parte dos achados de 29/11 está corrigida (SettingsNav, abas do serviço, cor do `Status`, botões ghost, "Current", StatTiles, Filter, linha de ambiente). Corrigido nesta revisão: data de expiração do token ("Feb 27, 2027"), ícone "+" fora do botão do Dashboard, "1 server" no singular, "Go to project" neutro, um aviso só para os três gráficos do servidor, Filter com 34 px, hora em 24 h, texto de abertura de Secrets com o recuo do frame, texto do subdomínio privado.
+
+Ainda abertos, e por que não foram mexidos:
+- **Deploy como drawer à direita** (frame `46jL4UPz6C`): hoje é um modal central. Troca de componente, com o foco e o teclado a refazer.
+- **Capturas que faltam** para comparar: S02 com código, Activity com dados, S12 com teste falho, S17 LastOwner, S01 2FA com erro, S07 com deploy em andamento, S06 com erros de campo, Logs com linhas, Restore passo 3.
+- **Dependem de dado ou decisão** (já em `coverage.md`): subtítulos dos StatTiles, linha "Signs in with", Registry no passo 1, CPU/serviços por servidor, fases e causa do deploy falho, aba Database do drawer editável, seletor de ambiente em segmentado no projeto, contagem do Domains com a linha automática.

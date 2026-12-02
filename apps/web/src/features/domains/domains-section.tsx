@@ -199,7 +199,7 @@ export function DomainList({
           desc={
             exposed
               ? "Assigned at the first deploy, under the panel's base domain"
-              : "None: the service is private, reached only inside its environment"
+              : "No public address: the service is private, reached only inside its environment"
           }
           trailing={<Status tone="muted">{exposed ? "Not assigned yet" : "Private"}</Status>}
         />

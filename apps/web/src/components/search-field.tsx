@@ -42,7 +42,7 @@ export function SearchField({
         placeholder={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-[30px] min-h-0 py-1 pr-9 pl-9"
+        className="h-[34px] min-h-0 py-1 pr-9 pl-9"
       />
       <kbd
         aria-hidden

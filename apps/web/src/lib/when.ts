@@ -1,7 +1,8 @@
 // Times in words, as the frames write them. Both take `now` so tests fix the clock; the absolute date goes in a tooltip.
 
 const DAY = 86_400_000;
-const clock = (date: Date) => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (date: Date) =>
+  date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 
 // "just now", "12 min ago", "3 h ago", "2 days ago", then the date (S03 sessions).
