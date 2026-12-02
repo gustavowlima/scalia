@@ -53,6 +53,8 @@ export type TokensViewProps = {
 export function TokensView({ tokens, error, projects, onCreate, onRevoke }: TokensViewProps) {
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState<UiError | undefined>(undefined);
+  // GJo0-CUOoh: the new token sits in a banner on the page, not in the dialog that made it. Shown once.
+  const [issued, setIssued] = useState<{ name: string; token: string } | undefined>(undefined);
   const now = Date.now();
   const active = (tokens ?? []).filter((t) => Date.parse(t.expiresAt) > now);
   const inactive = (tokens ?? []).filter((t) => Date.parse(t.expiresAt) <= now);
@@ -78,6 +80,20 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
       <div className="flex w-full flex-col gap-2.5">
         {error && <ErrorNotice error={error} />}
         {failure && <ErrorNotice error={failure} />}
+        {issued && (
+          <section
+            aria-label="New token"
+            className="flex flex-col gap-2.5 rounded-card bg-card p-4 shadow-[inset_0_0_0_1px_var(--color-border)]"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-body font-semibold text-text">{issued.name} created</span>
+              <Button tone="ghost" size="xs" onClick={() => setIssued(undefined)}>
+                Done
+              </Button>
+            </div>
+            <OneTimeSecret value={issued.token} />
+          </section>
+        )}
         {tokens === undefined && !error && <LoadingRows />}
         {empty && (
           <EmptyState
@@ -126,6 +142,7 @@ export function TokensView({ tokens, error, projects, onCreate, onRevoke }: Toke
       {creating && (
         <CreateTokenDialog
           onClose={() => setCreating(false)}
+          onIssued={(name, token) => setIssued({ name, token })}
           projects={projects}
           onCreate={onCreate}
         />
@@ -158,10 +175,12 @@ const scopeLabel = (t: TokenRow, projects: ReadonlyArray<ProjectOption>) =>
 // Name, scope, role and a required expiry (ExpiryRequired). The token is shown here once; closing drops it.
 function CreateTokenDialog({
   onClose,
+  onIssued,
   projects,
   onCreate,
 }: {
   onClose: () => void;
+  onIssued: (name: string, token: string) => void;
   projects: ReadonlyArray<ProjectOption>;
   onCreate: (input: TokenInput) => Promise<IssuedToken | undefined>;
 }) {
@@ -172,7 +191,6 @@ function CreateTokenDialog({
   const [date, setDate] = useState("");
   const [errors, setErrors] = useState<{ name?: string; expiresAt?: string }>({});
   const [pending, setPending] = useState(false);
-  const [issued, setIssued] = useState<IssuedToken | undefined>(undefined);
   const [error, setError] = useState<UiError | undefined>(undefined);
 
   const submit = async () => {
@@ -192,8 +210,8 @@ function CreateTokenDialog({
         expiresAt: new Date(`${date}T23:59:59`).toISOString(),
         idempotencyKey,
       });
-      if (result) setIssued(result);
-      else onClose();
+      if (result) onIssued(name.trim(), result.token);
+      onClose();
     } catch (cause) {
       const ui = toUiError(cause);
       if (ui.field === "expiresAt") setErrors({ expiresAt: ui.cause });
@@ -210,82 +228,72 @@ function CreateTokenDialog({
         title="New API token"
         description="Use it in a script or a CI job. It is shown once."
         actions={
-          issued ? (
-            <Button tone="primary" onClick={onClose}>
-              Done
+          <>
+            <Button tone="ghost" onClick={onClose}>
+              Cancel
             </Button>
-          ) : (
-            <>
-              <Button tone="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button tone="primary" disabled={pending} onClick={() => void submit()}>
-                Create token
-              </Button>
-            </>
-          )
+            <Button tone="primary" disabled={pending} onClick={() => void submit()}>
+              Create token
+            </Button>
+          </>
         }
       >
         {error && <ErrorNotice error={error} />}
-        {issued ? (
-          <OneTimeSecret value={issued.token} />
-        ) : (
-          <div className="flex flex-col gap-4">
-            <Field id="token-name" label="Name" error={errors.name}>
-              <Input id="token-name" value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-small font-medium text-text-2">Scope</span>
-              <Select value={scope} onValueChange={setScope}>
-                <SelectTrigger aria-label="Scope">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ORG_SCOPE}>Whole organization</SelectItem>
-                  {projects.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-small font-medium text-text-2">Role</span>
-              <Select
-                value={role}
-                onValueChange={(v) => {
-                  const next = choiceOf(MEMBER_ROLES, v);
-                  if (next !== undefined) setRole(next);
-                }}
-              >
-                <SelectTrigger aria-label="Role">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MEMBER_ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {r}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <Field
-              id="token-expiry"
-              label="Expires on"
-              hint="Every token has an end date. Pick the last day it works."
-              error={errors.expiresAt}
-            >
-              <Input
-                id="token-expiry"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </Field>
+        <div className="flex flex-col gap-4">
+          <Field id="token-name" label="Name" error={errors.name}>
+            <Input id="token-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-small font-medium text-text-2">Scope</span>
+            <Select value={scope} onValueChange={setScope}>
+              <SelectTrigger aria-label="Scope">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ORG_SCOPE}>Whole organization</SelectItem>
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        )}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-small font-medium text-text-2">Role</span>
+            <Select
+              value={role}
+              onValueChange={(v) => {
+                const next = choiceOf(MEMBER_ROLES, v);
+                if (next !== undefined) setRole(next);
+              }}
+            >
+              <SelectTrigger aria-label="Role">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MEMBER_ROLES.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {r}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Field
+            id="token-expiry"
+            label="Expires on"
+            hint="Every token has an end date. Pick the last day it works."
+            error={errors.expiresAt}
+          >
+            <Input
+              id="token-expiry"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </Field>
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -266,3 +266,7 @@ Corrigido: tokens claros de `primary-faint`, `success-soft` e `danger-soft` (est
 
 Ficam abertos (também em `docs/debt.md` quando são defeito): Deploy como drawer, abas Backups, Connect e Recovery points do drawer do banco, aba Services do servidor e passo 3 do Restore sem captura, Activity com frases, estados que o harness não produz (teste de bucket falho, deploy em andamento, domínio pendente), colunas de CPU e IP em Servidores, "..." no cabeçalho dos drawers e o "soon" no Monitors (decisão FR-034).
 
+### Aplicado depois da terceira passada · 2026-12-02
+
+Deploy abre como drawer à direita (`46jL4UPz6C`), o token novo aparece num banner na página de API tokens (`GJo0-CUOoh`) em vez de um modal, as colunas de conteúdo crescem a partir de 1500 px, e a Overview do projeto mostra os totais de serviços e a lista dos serviços ao lado dos ambientes.
+
