@@ -89,7 +89,7 @@ export function SecretsScreen({ orgId, project }: { orgId: string; project: type
       actions={nothing ? undefined : newSecret}
     >
       <ProjectTabs slug={project.slug} section="secrets" />
-      <div className="flex w-full flex-col gap-2.5 pb-[22px]">
+      <div className="flex w-full flex-col gap-2.5 pt-3 pb-[22px]">
         <p className="px-1 text-small text-text-muted">
           Values are never shown again after you save them. Services read them at start.
         </p>

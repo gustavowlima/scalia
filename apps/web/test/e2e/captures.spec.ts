@@ -274,8 +274,11 @@ for (const scheme of ["dark", "light"] as const) {
       });
       await shot(page, "settings-storage-test");
 
-      await page.goto("/activity");
-      await expect(page.getByText(/deploy|created|signed/i).first()).toBeVisible();
+      // The audit drain writes in batches: reload until the first events are in.
+      await expect(async () => {
+        await page.goto("/activity");
+        await expect(page.getByText("No activity yet")).toHaveCount(0, { timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
       await shot(page, "activity-data");
     });
   });

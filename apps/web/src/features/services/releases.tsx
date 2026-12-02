@@ -57,7 +57,7 @@ export function ReleasesView({
   }
   const busy = rollingBack !== undefined;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 pt-3">
       <p className="px-1 text-small text-text-muted">
         The last 10 releases are kept. Roll back to any of them.
       </p>

@@ -125,7 +125,7 @@ export function DashboardBody({
       <div className="flex flex-col gap-2.5">
         <GroupLabel
           end={
-            <Link {...routes.projects} className="font-medium text-text no-underline">
+            <Link {...routes.projects} className="font-semibold text-text-muted no-underline">
               All projects
             </Link>
           }

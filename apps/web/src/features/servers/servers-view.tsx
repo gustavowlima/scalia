@@ -115,7 +115,7 @@ function ServerGroups({ vms }: { vms: ReadonlyArray<VmRow> }) {
           label="Filter servers"
           value={filter}
           onChange={setFilter}
-          className="ml-auto w-[220px]"
+          className="ml-auto w-[280px]"
         />
       </section>
       {shown.length === 0 && (

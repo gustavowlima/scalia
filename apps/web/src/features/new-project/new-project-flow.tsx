@@ -155,7 +155,7 @@ export function NewProjectFlow({
         </Button>
       </RoleAction>
     ) : phase === "done" ? (
-      <Button asChild tone="secondary" size="sm">
+      <Button asChild tone="primary" size="sm">
         <Link {...routes.projectHome({ project: slug })}>Go to project</Link>
       </Button>
     ) : undefined;

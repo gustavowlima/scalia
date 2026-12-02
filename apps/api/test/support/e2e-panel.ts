@@ -3,11 +3,12 @@
 // deploy path here proves the UI and the operation engine, not a real VM.
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
+import { installAuditDrain } from "@/audit/pipeline";
 import { createAuth, makeAuthDb, panelAuthenticator } from "@/auth";
 import { generateKey } from "@/crypto/envelope";
 import type { ReplicaDriver } from "@/deploy/driver";
 import { createPostgresStore } from "@/rpc/pg-store";
-import { makeServerLayer } from "@/server";
+import { auditSinkFor, makeServerLayer } from "@/server";
 
 const url = process.env.SCALIA_DB_URL ?? "";
 if (!url.endsWith("_test"))
@@ -62,6 +63,8 @@ const simulatedStorage = () => ({
 const db = makeAuthDb(url);
 const auth = createAuth({ db, secret: process.env.BETTER_AUTH_SECRET ?? "", baseURL: publicUrl });
 const store = createPostgresStore();
+// As in the production boot (index.ts): audit records reach the database, so the Activity screen has events to show.
+installAuditDrain(auditSinkFor(store), await store.auditChain.heads());
 
 const server = makeServerLayer(port, {
   store,

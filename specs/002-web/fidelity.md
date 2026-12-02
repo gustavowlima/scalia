@@ -257,3 +257,12 @@ Ainda abertos, e por que não foram mexidos:
 - **Deploy como drawer à direita** (frame `46jL4UPz6C`): hoje é um modal central. Troca de componente, com o foco e o teclado a refazer.
 - **Capturas que faltam** para comparar: S02 com código, Activity com dados, S12 com teste falho, S17 LastOwner, S01 2FA com erro, S07 com deploy em andamento, S06 com erros de campo, Logs com linhas, Restore passo 3.
 - **Dependem de dado ou decisão** (já em `coverage.md`): subtítulos dos StatTiles, linha "Signs in with", Registry no passo 1, CPU/serviços por servidor, fases e causa do deploy falho, aba Database do drawer editável, seletor de ambiente em segmentado no projeto, contagem do Domains com a linha automática.
+
+### Terceira passada · 2026-12-02
+
+Capturas novas dos estados que faltavam (código de CLI, código recusado, erros de campo, LastOwner, teste de bucket, aba Environments, Activity com eventos), nos dois temas, e revisão do tema claro. O painel do e2e passou a instalar o escoador de auditoria como o boot de produção, então a Activity tem eventos para mostrar.
+
+Corrigido: tokens claros de `primary-faint`, `success-soft` e `danger-soft` (estavam no valor escuro), linhas do pedido de CLI com divisor e valor à direita, "New environment" sem "+", "Go to project" primário no projeto já no ar, Filter de Servidores com 280 px, "All projects" em cinza, Select de papel com 132 px, e o espaço entre abas e conteúdo em Releases, Secrets e Services.
+
+Ficam abertos (também em `docs/debt.md` quando são defeito): Deploy como drawer, abas Backups, Connect e Recovery points do drawer do banco, aba Services do servidor e passo 3 do Restore sem captura, Activity com frases, estados que o harness não produz (teste de bucket falho, deploy em andamento, domínio pendente), colunas de CPU e IP em Servidores, "..." no cabeçalho dos drawers e o "soon" no Monitors (decisão FR-034).
+

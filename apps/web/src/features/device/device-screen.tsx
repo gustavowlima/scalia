@@ -152,11 +152,17 @@ export function RequestDetails({ request }: { request?: DeviceVerification | und
       ? "Requested time not recorded"
       : `Requested ${new Date(request.requestedAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small">
-      <dt className="text-text-muted">Device</dt>
-      <dd className="text-text-2">{request.deviceName ?? "The CLI sent no device name"}</dd>
-      <dt className="text-text-muted">Request</dt>
-      <dd className="text-text-2">{when}</dd>
+    <dl className="mb-4 divide-y divide-border text-small">
+      <div className="flex items-center justify-between gap-4 py-3">
+        <dt className="text-text-muted">Device</dt>
+        <dd className="text-right text-text-2">
+          {request.deviceName ?? "The CLI sent no device name"}
+        </dd>
+      </div>
+      <div className="flex items-center justify-between gap-4 py-3">
+        <dt className="text-text-muted">Request</dt>
+        <dd className="text-right text-text-2">{when}</dd>
+      </div>
     </dl>
   );
 }
@@ -183,7 +189,7 @@ export function Connected({ name }: { name?: string | undefined }) {
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-frame p-6 text-text">
-      <section className="w-full max-w-[440px] rounded-panel border border-border bg-card p-6">
+      <section className="w-full max-w-[440px] rounded-panel border border-border bg-card p-8">
         <h1 className="mb-1 text-title font-semibold">{title}</h1>
         {children}
       </section>

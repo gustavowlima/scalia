@@ -1,4 +1,3 @@
-import { IconPlus } from "@tabler/icons-react";
 import { useState } from "react";
 import {
   Button,
@@ -33,7 +32,6 @@ export function NewEnvironment({ projectId }: { projectId: string }) {
     return (
       <RoleAction allowed={false} need="admin">
         <Button tone="primary" size="sm">
-          <IconPlus />
           New environment
         </Button>
       </RoleAction>
@@ -68,7 +66,6 @@ export function CreateEnvironment({ projectId }: { projectId: string }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button tone="primary" size="sm">
-          <IconPlus />
           New environment
         </Button>
       </DialogTrigger>

@@ -141,7 +141,7 @@ export function MembersView(props: MembersViewProps) {
                         >
                           <SelectTrigger
                             aria-label={`Role of ${member.name ?? member.userId}`}
-                            className="w-[150px]"
+                            className="w-[132px]"
                           >
                             <SelectValue />
                           </SelectTrigger>

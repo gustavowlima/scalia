@@ -24,7 +24,7 @@ export function ServicesBody({
 }) {
   const services = overview.services.filter((s) => s.envId === env.id);
   return (
-    <div className="flex w-full flex-col gap-2.5">
+    <div className="flex w-full flex-col gap-2.5 pt-2.5">
       <GroupLabel>Services · {services.length}</GroupLabel>
       {services.length === 0 ? (
         <EmptyState
