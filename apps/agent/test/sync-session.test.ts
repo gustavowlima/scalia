@@ -17,7 +17,10 @@ let port = 0;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "scalia-sync-"));
-  port = 33000 + Math.floor(Math.random() * 20000);
+  // A port the system hands out, never one picked at random that another test may hold.
+  const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  port = probe.port;
+  probe.stop(true);
 });
 
 afterEach(async () => {
@@ -108,12 +111,29 @@ const runAgent = (log: string[], cursorPath: string) =>
     ),
   );
 
+const listening = async () => {
+  for (let i = 0; i < 100; i++) {
+    const open = await Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } }).then(
+      (socket) => {
+        socket.end();
+        return true;
+      },
+      () => false,
+    );
+    if (open) return;
+    await Bun.sleep(50);
+  }
+  throw new Error(`the fake panel never listened on ${port}`);
+};
+
 const withPanel = <A>(body: (fake: ReturnType<typeof panel>) => Promise<A>) => {
   const fake = panel();
   return Effect.runPromise(
     Effect.scoped(
       Layer.launch(fake.server).pipe(
         Effect.forkScoped,
+        // The agent's window starts only once the fake panel accepts connections.
+        Effect.andThen(Effect.promise(() => listening())),
         Effect.andThen(Effect.promise(() => body(fake))),
       ),
     ),
